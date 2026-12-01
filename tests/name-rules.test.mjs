@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { getSubdomainService } from "../lib/free-subdomains.js";
-import { hasInsult, isSlugRefused, passesForBrand } from "../lib/name-rules.js";
+import { hasInsult, isSenderNameRefused, isSlugRefused, passesForBrand } from "../lib/name-rules.js";
 
 // What MailCheap Cloud refuses before anything reaches the email provider: insults in a newsletter's name or slug, a
 // slug that passes for a brand's support team, and a domain from a free subdomain service.
@@ -26,6 +26,11 @@ describe("names MailCheap Cloud refuses", () => {
 		}
 		assert.equal(isSlugRefused("fuck-news"), true);
 		assert.equal(isSlugRefused("field-notes"), false);
+	});
+
+	test("the name before the @ of a shared address reads as the brand's with the brand anywhere in it", () => {
+		for (const name of ["paypal", "google-ads", "amazon.seller", "paypalsecurity", "shit"]) assert.equal(isSenderNameRefused(name), true, name);
+		for (const name of ["jane", "pineapple", "googleads-tips", "chase"]) assert.equal(isSenderNameRefused(name), false, name);
 	});
 });
 

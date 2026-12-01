@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
+import sharp from "sharp";
 import { getConfirmationContent } from "../lib/confirmation-content.js";
 import { MAX_TAG_LENGTH } from "../lib/contact-fields.js";
 import { toDraftEmail } from "../lib/newsletter-emails.js";
-import { activate, addAuthor, as, callApi, catchRedirect, form, jsonRequest, signIn, startTestApp, withEnv } from "./helpers/app.mjs";
+import { activate, addAuthor, as, callApi, catchRedirect, form, jsonRequest, mockService, signIn, startTestApp, withEnv } from "./helpers/app.mjs";
 import { flushAfter } from "./stubs/next-server.mjs";
 import { published } from "./stubs/qstash.mjs";
 import { remoteImages } from "./stubs/remote-image.mjs";
@@ -817,6 +818,52 @@ describe("newsletters and images", () => {
 		assertError(await api(user.key, "POST", "/images", { base64: Buffer.from("<svg/>").toString("base64") }), 400, "validation_failed");
 		assertError(await api(user.key, "POST", "/images", {}), 400, "validation_failed");
 		assertError(await api(user.key, "POST", "/images", { url: "https://images.example.com/missing.png" }), 400, "validation_failed");
+	});
+
+	test("a YouTube or Vimeo link becomes a video block: its picture with a play button, stored like an upload, linking to the video", async () => {
+		const user = await customer("videos-api@example.com");
+		const picture = new Uint8Array(await sharp({ create: { width: 480, height: 360, channels: 3, background: "#336699" } }).jpeg().toBuffer());
+		mockService("https://www.youtube.com/oembed", (url) =>
+			url.searchParams.get("url") === "https://www.youtube.com/watch?v=abcDEF12345" ? { title: 'Spring "garden" <tour>' } : null
+		);
+		remoteImages.set("https://i.ytimg.com/vi/abcDEF12345/hqdefault.jpg", picture);
+
+		const youtube = await withEnv(S3_ENV, () => api(user.key, "POST", "/videos", { url: "https://youtu.be/abcDEF12345?si=shared" }));
+		assert.equal(youtube.status, 201);
+		const { url, title, imageUrl, html } = youtube.body;
+		assert.equal(url, "https://www.youtube.com/watch?v=abcDEF12345");
+		assert.equal(title, 'Spring "garden" <tour>');
+		const object = s3Objects.at(-1);
+		assert.match(object.Key, new RegExp(`^accounts/${user.accountId}/images/video-abcdef12345-[0-9a-f]{16}\\.jpg$`));
+		assert.equal(imageUrl, `https://cdn.example.com/${object.Key}`);
+		assert.deepEqual(
+			await sharp(object.Body).metadata().then(({ format, width, height }) => ({ format, width, height })),
+			{ format: "jpeg", width: 1280, height: 720 },
+			"the largest picture YouTube has, cropped to the video's shape"
+		);
+		assert.equal(
+			html,
+			`<div data-video=""><a href="${url}"><img src="${imageUrl}" alt="Spring &quot;garden&quot; &lt;tour&gt;" width="600" height="338"></a></div>`
+		);
+		assert.equal((await m.Upload.findOne({ accountId: user.accountId, url: imageUrl }).lean()).contentType, "image/jpeg", "in the library, purged with the account");
+
+		mockService("https://vimeo.com/api/oembed.json", (link) => {
+			const video = link.searchParams.get("url");
+			if (video === "https://vimeo.com/76979871") return { title: "Studio visit", thumbnail_url: "https://i.vimeocdn.com/video/452001751-1280x720" };
+			if (video === "https://vimeo.com/76979872") return { title: "Elsewhere", thumbnail_url: "https://images.example.com/vimeo.jpg" };
+			return null;
+		});
+		remoteImages.set("https://i.vimeocdn.com/video/452001751-1280x720", picture);
+		remoteImages.set("https://images.example.com/vimeo.jpg", picture);
+		const vimeo = await api(user.key, "POST", "/videos", { url: "https://vimeo.com/channels/staffpicks/76979871" });
+		assert.equal(vimeo.status, 201);
+		assert.deepEqual([vimeo.body.url, vimeo.body.title], ["https://vimeo.com/76979871", "Studio visit"]);
+
+		const uploads = await m.Upload.countDocuments({ accountId: user.accountId });
+		assert.match(assertError(await api(user.key, "POST", "/videos", { url: "https://example.com/watch?v=abcDEF12345" }), 400, "validation_failed"), /YouTube or Vimeo/);
+		assert.match(assertError(await api(user.key, "POST", "/videos", { url: "https://youtu.be/privateVid1" }), 400, "validation_failed"), /public or unlisted/);
+		assertError(await api(user.key, "POST", "/videos", { url: "https://vimeo.com/76979872" }), 400, "validation_failed");
+		assert.equal(await m.Upload.countDocuments({ accountId: user.accountId }), uploads, "nothing stored for a link that isn't a video");
 	});
 
 	test("with an S3 bucket, new images go there and are served from its CDN; older ones keep their URL", async () => {

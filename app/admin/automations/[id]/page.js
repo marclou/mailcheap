@@ -118,7 +118,9 @@ function SectionEmail({ step, number, automation, newsletter, ownerEmail, stagge
 	const stepId = getStepId(step);
 	const review = getCurrentEmailReview(automation, newsletter, step);
 	const waitMs = getWaitBefore(automation.steps, stepId);
-	const anchor = { enter: "they enter", email: "the email before", condition: "the condition before" }[getWaitAnchor(automation.steps, stepId)];
+	const anchor = { enter: "they enter", email: "the email before", condition: "the condition before", action: "the action before" }[
+		getWaitAnchor(automation.steps, stepId)
+	];
 	const email = toAutomationEmail(step);
 	const { html } = renderEmail({ ...email, html: withAllSections(email.html), newsletter });
 	return (

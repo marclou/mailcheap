@@ -2,7 +2,7 @@
 
 import { memo, useState } from "react";
 import { BaseEdge, EdgeLabelRenderer, Handle, Position, getSmoothStepPath, getStraightPath } from "@xyflow/react";
-import { CircleAlert, Clock, Flag, ListPlus, Mail, MousePointerClick, Plus, Split, Tag, Trash2, UserPlus } from "lucide-react";
+import { CircleAlert, Clock, Flag, ListPlus, Mail, MousePointerClick, Plus, Split, Tag, TagPlus, TagX, TextCursorInput, Trash2, UserPlus, Zap } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { formatNumber, formatRate } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -15,6 +15,7 @@ export const NODE_SIZES = {
 	email: { width: 320, height: 116 },
 	wait: { width: 200, height: 48 },
 	condition: { width: 300, height: 100 },
+	action: { width: 300, height: 100 },
 	end: { width: 120, height: 40 },
 };
 
@@ -22,9 +23,11 @@ export const STEP_LOOKS = {
 	email: { icon: Mail, label: "Email", description: "Send an email" },
 	wait: { icon: Clock, label: "Wait", description: "Pause before the next step" },
 	condition: { icon: Split, label: "Condition", description: "Split the path in two" },
+	action: { icon: Zap, label: "Action", description: "Tag them, or update a field" },
 };
 
 export const TRIGGER_ICONS = { joined: UserPlus, tagged: Tag, clicked: MousePointerClick, added: ListPlus };
+export const ACTION_ICONS = { add_tag: TagPlus, remove_tag: TagX, set_field: TextCursorInput };
 // The platform's notice colors, the only colors on the canvas besides the live dot: amber for what to fix before it can go
 // on, red for an email that can't be sent. Icons in them take the text's color.
 export const PROBLEM_TONES = {
@@ -199,6 +202,26 @@ export const NodeCondition = memo(function NodeCondition({ data, selected, dragg
 	);
 });
 
+export const NodeAction = memo(function NodeAction({ data, selected, dragging }) {
+	const { type, description, done, waiting, problem, onRemove } = data;
+	return (
+		<div className={cn(cardClass({ selected, dragging }), "cursor-grab active:cursor-grabbing")}>
+			<Handles />
+			<ButtonRemove onRemove={onRemove} label="Delete this action" />
+			<CardBody icon={ACTION_ICONS[type] ?? Zap}>
+				<span className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+					<span>Then</span>
+					{waiting > 0 && <span className="shrink-0 tabular-nums">{formatNumber(waiting)} waiting</span>}
+				</span>
+				<span className={cn("truncate font-medium", problem && "text-muted-foreground")}>{description}</span>
+			</CardBody>
+			<CardFooter tone={problem ? "warning" : null}>
+				{problem ? <TextProblem>{problem}</TextProblem> : done > 0 ? <span>{formatNumber(done)} done</span> : <span>Nobody yet</span>}
+			</CardFooter>
+		</div>
+	);
+});
+
 export const NodeWait = memo(function NodeWait({ data, selected, dragging }) {
 	const { label, problem, onRemove } = data;
 	return (
@@ -331,5 +354,5 @@ function ButtonInsert({ onInsert, label, types }) {
 	);
 }
 
-export const NODE_TYPES = { trigger: NodeTrigger, email: NodeEmail, wait: NodeWait, condition: NodeCondition, end: NodeEnd, slot: NodeSlot };
+export const NODE_TYPES = { trigger: NodeTrigger, email: NodeEmail, wait: NodeWait, condition: NodeCondition, action: NodeAction, end: NodeEnd, slot: NodeSlot };
 export const EDGE_TYPES = { insert: EdgeInsert };

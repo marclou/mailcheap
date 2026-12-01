@@ -1,5 +1,6 @@
 import Link from "next/link";
 import ArticleHelp from "@/components/ArticleHelp";
+import FigureHelp from "@/components/FigureHelp";
 import LinkApp from "@/components/LinkApp";
 import {
 	AUTOMATION_LIMITS,
@@ -24,8 +25,9 @@ export default function AutomationsPage() {
 		<ArticleHelp slug="automations">
 			<p>
 				An automation sends a series of emails on its own: when someone joins your newsletter, gets a tag or clicks a link in an
-				issue, they get its first email, then the next ones, with the waits you choose between them, and conditions can send each
-				person down a path of their own. Each newsletter has its own, on the <LinkApp href="/automations">Automations page</LinkApp>,
+				issue, they get its first email, then the next ones, with the waits you choose between them. Conditions can send each
+				person down a path of their own, and actions tag them or update their fields on the way. Each newsletter has its own, on
+				the <LinkApp href="/automations">Automations page</LinkApp>,
 				and each one is a path you draw: who enters at the top, then its steps, one under the other.
 			</p>
 
@@ -53,12 +55,12 @@ export default function AutomationsPage() {
 			</p>
 			<ul>
 				<li>
-					<strong>Add a step</strong> by dragging Email, Wait or Condition from the panel on the left onto the path: a space opens
+					<strong>Add a step</strong> by dragging Email, Wait, Condition or Action from the panel on the left onto the path: a space opens
 					where it lands. Clicking one adds it after the step you selected, or at the end, and the + between two steps adds one
 					right there.
 				</li>
 				<li>
-					<strong>Move an email or a wait</strong> by dragging it along the path, into either branch of a condition too.
+					<strong>Move an email, a wait or an action</strong> by dragging it along the path, into either branch of a condition too.
 				</li>
 				<li>
 					<strong>Edit a step</strong> by clicking it: its settings open on the right, and an email opens in the same{" "}
@@ -132,9 +134,35 @@ export default function AutomationsPage() {
 				deletes the steps in its branches too, after asking.
 			</p>
 
+			<h2 id="actions">Actions</h2>
+			<p>An action changes the contact of each person who reaches it, then they go on to the next step. It does one of these:</p>
+			<ul>
+				<li>
+					<strong>Add a tag</strong>, picked from your tags or a new one. It starts the automations that start when someone gets
+					that tag: at the end of an onboarding series, a tag like &ldquo;onboarded&rdquo; can move people on to the next one.
+				</li>
+				<li>
+					<strong>Remove a tag</strong>, like the &ldquo;not-onboarded&rdquo; they had on the way.
+				</li>
+				<li>
+					<strong>Update a field</strong>: one of your <Link href={getHelpHref("contacts", "fields")}>fields</Link> gets the value you
+					give it, or nothing when you leave it empty.
+				</li>
+			</ul>
+			<p>
+				The conditions after an action see what it changed, and each action shows how many people went past it. An automation can
+				be only actions, like one that tags the people who click a link. A field an action updates can&apos;t be deleted until you
+				change the action.
+			</p>
+			<FigureHelp
+				src="/help/automations/actions.webp"
+				alt="An automation's canvas with an onboarding series: two emails, then actions that remove the tag not-onboarded, add the tag onboarded and set the Plan field, the selected action open on the right."
+				caption="Actions at the end of an onboarding series"
+			/>
+
 			<h2 id="timing">Emails and waits</h2>
 			<p>
-				A wait counts from the step before it, an email or the condition its branch starts from, in hours or days, up to{" "}
+				A wait counts from the step before it, an email, an action or the condition its branch starts from, in hours or days, up to{" "}
 				{AUTOMATION_LIMITS.maxWait.days} days. An automation has {AUTOMATION_LIMITS.emails} emails at most, {AUTOMATION_LIMITS.contentTotal / 1000}{" "}
 				KB in all. On every path, its emails
 				go at least {MIN_GAP_HOURS} hour apart, and each person gets {EMAILS_PER_PERSON_PER_DAY} automation emails a day at most,
@@ -229,7 +257,7 @@ export default function AutomationsPage() {
 			<h2 id="api">From the API or an AI assistant</h2>
 			<p>
 				Everything here works from the <Link href={getHelpHref("api-and-ai")}>API and AI assistants</Link> too: create_automation
-				from a template or your own steps, conditions with their branches included, update_automation, turn_on_automation and
+				from a template or your own steps, conditions with their branches and actions included, update_automation, turn_on_automation and
 				turn_off_automation, list_automation_people, add_to_automation and remove_from_automation. An assistant shows you who
 				enters it and what it sends, and asks you to confirm, before it turns one on.
 			</p>

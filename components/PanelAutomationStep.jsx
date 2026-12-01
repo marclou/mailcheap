@@ -3,15 +3,27 @@
 import { useId, useRef, useState } from "react";
 import Link from "next/link";
 import { CircleAlert, FlaskConical, Trash2, X } from "lucide-react";
+import ButtonAddField from "@/components/ButtonAddField";
 import DialogSendTest from "@/components/DialogSendTest";
 import EditorEmail from "@/components/EditorEmail";
 import InputTags from "@/components/InputTags";
 import LinkHelp from "@/components/LinkHelp";
-import { IconStep, PROBLEM_TONES, STEP_LOOKS, TRIGGER_ICONS } from "@/components/NodesAutomation";
+import { ACTION_ICONS, IconStep, PROBLEM_TONES, STEP_LOOKS, TRIGGER_ICONS } from "@/components/NodesAutomation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { AUTOMATION_LIMITS, CHECK_LABELS, CHECK_TYPES, EMAILS_PER_PERSON_PER_DAY, MIN_GAP_HOURS, TRIGGER_LABELS, TRIGGER_TYPES } from "@/lib/automation-rules";
+import {
+	ACTION_LABELS,
+	ACTION_TYPES,
+	AUTOMATION_LIMITS,
+	CHECK_LABELS,
+	CHECK_TYPES,
+	EMAILS_PER_PERSON_PER_DAY,
+	MIN_GAP_HOURS,
+	TRIGGER_LABELS,
+	TRIGGER_TYPES,
+} from "@/lib/automation-rules";
+import { MAX_FIELD_TEXT } from "@/lib/contact-fields";
 import { formatNumber, formatRate } from "@/lib/format";
 import { isHtmlDocument } from "@/lib/render-email";
 import { REVIEW_REPLY } from "@/lib/review-reply";
@@ -33,8 +45,15 @@ const CHECK_HINTS = {
 	segment: "One of your segments, as they are when they reach it",
 };
 
+const ACTION_HINTS = {
+	add_tag: "Gives them a tag, which can start another automation",
+	remove_tag: "Takes a tag off them",
+	set_field: "Gives one of your fields a value",
+};
+const FIELD_INPUT_TYPES = { text: "text", number: "number", date: "date" };
+
 // What the canvas's selected node edits (components/CanvasAutomation.jsx), docked on its right: who enters, a wait, a
-// condition, or an email in the campaign editor. Every change saves as it's made.
+// condition, an action, or an email in the campaign editor. Every change saves as it's made.
 export default function PanelAutomationStep({ selection, revision, onClose, ...props }) {
 	const look = selection.type === "trigger" ? { icon: TRIGGER_ICONS[props.trigger.type], label: "Trigger" } : STEP_LOOKS[selection.type];
 	const title = selection.type === "email" ? `Email ${selection.number}` : look.label;
@@ -54,6 +73,7 @@ export default function PanelAutomationStep({ selection, revision, onClose, ...p
 				{selection.type === "trigger" && <EditTrigger key={revision} {...props} />}
 				{selection.type === "wait" && <EditWait key={`${selection.step.id}:${revision}`} selection={selection} {...props} />}
 				{selection.type === "condition" && <EditCondition key={`${selection.step.id}:${revision}`} selection={selection} {...props} />}
+				{selection.type === "action" && <EditAction key={`${selection.step.id}:${revision}`} selection={selection} {...props} />}
 				{selection.type === "email" && <EditEmail key={`${selection.step.id}:${revision}`} selection={selection} {...props} />}
 			</div>
 		</aside>
@@ -226,6 +246,7 @@ function EditWait({ selection, onStepChange }) {
 	const counts = {
 		enter: "Counts from when each person enters.",
 		condition: "Counts from when each person reaches the condition before it.",
+		action: "Counts from when each person reaches the action before it.",
 		email: `Counts from the email before. Emails go at least ${MIN_GAP_HOURS} hour apart, and each person gets ${EMAILS_PER_PERSON_PER_DAY} automation emails a day at most.`,
 	}[anchor];
 	return (
@@ -335,6 +356,94 @@ function EditCondition({ selection, onStepChange, onRemove, segments, tags }) {
 	);
 }
 
+function EditAction({ selection, onStepChange, onRemove, tags, contactFields }) {
+	const { step, problem, done, waiting } = selection;
+	const action = step.action ?? {};
+	const field = contactFields.find(({ key }) => key === action.field) ?? null;
+	const valueId = useId();
+
+	function changeAction(changes) {
+		onStepChange(step.id, { action: { ...action, ...changes } });
+	}
+
+	return (
+		<>
+			{problem && <Notice>{problem}</Notice>}
+			{done + waiting > 0 && (
+				<ListStats
+					items={[
+						{ label: "Done", value: formatNumber(done) },
+						{ label: "Waiting", value: formatNumber(waiting) },
+					]}
+				/>
+			)}
+			<CardsChoice
+				legend="Then"
+				name={`action-${step.id}`}
+				value={action.type}
+				onChange={(type) => changeAction({ type })}
+				options={ACTION_TYPES.map((type) => ({ value: type, icon: ACTION_ICONS[type], label: ACTION_LABELS[type], hint: ACTION_HINTS[type] }))}
+			/>
+			{(action.type === "add_tag" || action.type === "remove_tag") && (
+				<div className="flex flex-col gap-2">
+					<span className="text-sm font-medium">The tag</span>
+					<PickerTag value={action.tag} onChange={(tag) => changeAction({ tag })} tags={tags} />
+				</div>
+			)}
+			{action.type === "set_field" &&
+				(contactFields.length === 0 ? (
+					<div className="flex flex-col items-start gap-2 rounded-xl bg-muted/50 p-3">
+						<p className="text-xs text-pretty text-muted-foreground">You have no fields yet.</p>
+						<ButtonAddField className="-ml-2" />
+					</div>
+				) : (
+					<>
+						<div className="flex flex-col gap-2">
+							<span className="text-sm font-medium">The field</span>
+							<Select value={field?.key ?? ""} onValueChange={(key) => changeAction({ field: key, value: "" })}>
+								<SelectTrigger className="w-full">
+									<SelectValue placeholder="Pick a field" />
+								</SelectTrigger>
+								<SelectContent>
+									{contactFields.map(({ key, label }) => (
+										<SelectItem key={key} value={key}>
+											{label}
+										</SelectItem>
+									))}
+								</SelectContent>
+							</Select>
+						</div>
+						{field && (
+							<div className="flex flex-col gap-2">
+								<label htmlFor={valueId} className="text-sm font-medium">
+									Its new value
+								</label>
+								<Input
+									id={valueId}
+									type={FIELD_INPUT_TYPES[field.type] ?? "text"}
+									value={action.value ?? ""}
+									maxLength={field.type === "text" ? MAX_FIELD_TEXT : undefined}
+									placeholder="Empty clears it"
+									onChange={(event) => changeAction({ value: event.target.value })}
+								/>
+							</div>
+						)}
+					</>
+				))}
+			<Note>
+				Each person who reaches it gets the change on their contact, then goes on to the next step.{" "}
+				<LinkHelp article="automations" section="actions" />
+			</Note>
+			<div className="flex justify-end">
+				<Button type="button" variant="ghost" size="sm" onClick={() => onRemove(step.id)} className="text-muted-foreground">
+					<Trash2 />
+					Delete action
+				</Button>
+			</div>
+		</>
+	);
+}
+
 function EditEmail({ selection, automationId, onStepChange, onRemove, newsletter, previewNewsletter, sender, contactFields, testRecipients, isSendingEnabled, onSendTest }) {
 	const { step, number, stats, review, problem, waiting } = selection;
 	const paywall = usePaywall();
@@ -422,7 +531,7 @@ function EditEmail({ selection, automationId, onStepChange, onRemove, newsletter
 
 function ListStats({ items }) {
 	return (
-		<dl className={cn("grid divide-x divide-border/60 rounded-xl bg-card shadow-border", items.length === 4 ? "grid-cols-4" : "grid-cols-3")}>
+		<dl className={cn("grid divide-x divide-border/60 rounded-xl bg-card shadow-border", { 2: "grid-cols-2", 4: "grid-cols-4" }[items.length] ?? "grid-cols-3")}>
 			{items.map(({ label, value }) => (
 				<div key={label} className="flex flex-col gap-0.5 px-3 py-2.5">
 					<dt className="text-xs text-muted-foreground">{label}</dt>

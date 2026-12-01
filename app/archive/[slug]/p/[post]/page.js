@@ -12,7 +12,7 @@ import TrackView from "@/components/TrackView";
 import TriggerSubscribe from "@/components/TriggerSubscribe";
 import { getArchiveAuthor } from "@/lib/archive-author";
 import { renderIssueBody } from "@/lib/archive-content";
-import { countReaders, getArchiveIssue, getArchiveNewsletter, listArchiveIssues } from "@/lib/archive-data";
+import { countReaders, getArchiveIssue, getArchiveNewsletter, listArchiveIssues, toSubscribePitch } from "@/lib/archive-data";
 import { getArchiveUrls } from "@/lib/archive-hosts";
 import { getIssueDate } from "@/lib/archive-issues";
 import { getIssueSeo } from "@/lib/archive-seo";
@@ -50,12 +50,7 @@ export default async function IssuePage({ params }) {
 	const date = getIssueDate(issue);
 	const views = issue.webViews ?? 0;
 	const author = getArchiveAuthor(newsletter);
-	const pitch = {
-		name: newsletter.name,
-		slug: newsletter.slug,
-		imageUrl: newsletter.imageUrl,
-		description: newsletter.description,
-	};
+	const pitch = toSubscribePitch(newsletter);
 
 	return (
 		<>

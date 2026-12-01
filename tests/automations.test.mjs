@@ -245,7 +245,7 @@ describe("a person on their way", () => {
 		await m.state.addEmailStats(email, { sent: 1, "sent.x": 1, $where: 1, constructor: 1, nope: 1 });
 		const stored = await m.Automation.findOne({ accountId: user.accountId, _id: automation.id }).lean();
 		assert.equal(stored.steps[0].stats.sent, 1);
-		assert.deepEqual(Object.keys(stored.steps[0].stats).sort(), ["bounced", "clicked", "complained", "delivered", "failed", "no", "opened", "sent", "unsubscribed", "yes"]);
+		assert.deepEqual(Object.keys(stored.steps[0].stats).sort(), ["bounced", "clicked", "complained", "delivered", "done", "failed", "no", "opened", "sent", "unsubscribed", "yes"]);
 		assert.equal(m.state.addEmailStats({ ...email, stepId: "steps.$" }, { sent: 1 }), null, "nor a step that isn't an ID");
 	});
 
@@ -545,6 +545,95 @@ describe("branches", () => {
 		});
 		assert.equal(edited.status, 200, JSON.stringify(edited.body));
 		assert.equal((await findRun(user, automation.id, contact.id)).status, "finished");
+	});
+});
+
+describe("actions", () => {
+	test("change each person's contact as they reach them: a tag it adds starts that tag's automation, and the conditions after it see it", async () => {
+		const user = await customer("actions@example.com");
+		for (const field of [{ label: "Plan", type: "text" }, { label: "Level", type: "number" }]) {
+			const created = await callApi("POST", "/api/v1/contacts/fields", { key: user.key, body: field });
+			assert.equal(created.status, 201, JSON.stringify(created.body));
+		}
+		const club = await createAutomation(user, { trigger: { type: "tagged", tag: "onboarded" }, steps: [{ type: "email", subject: "Welcome to the club", content: "<p>x</p>" }] });
+		await turnOn(user, club.id);
+		const automation = await createAutomation(user, {
+			steps: [
+				{ type: "email", subject: "Lesson 1", content: "<p>x</p>" },
+				{ type: "wait", amount: 1, unit: "days" },
+				{ type: "action", action: { type: "remove_tag", tag: "not-onboarded" } },
+				{ type: "action", action: { type: "add_tag", tag: "Onboarded" } },
+				{ type: "action", action: { type: "set_field", field: "plan", value: "member" } },
+				{ type: "action", action: { type: "set_field", field: "level", value: "2" } },
+				{ type: "condition", check: { type: "tagged", tag: "onboarded" }, yes: [{ type: "email", subject: "You're in", content: "<p>x</p>" }] },
+			],
+		});
+		assert.deepEqual(
+			automation.steps.slice(2, 6).map(({ action }) => action.description),
+			["Remove the tag “not-onboarded”", "Add the tag “onboarded”", "Set Plan to “member”", "Set Level to “2”"]
+		);
+		assert.deepEqual(automation.problems, []);
+		await turnOn(user, automation.id);
+
+		const contact = await signUp(user, "learner@example.com", { tags: ["not-onboarded"] });
+		await run(user, automation.id);
+		const people = await callApi("GET", `/api/v1/automations/${automation.id}/people`, { key: user.key });
+		assert.equal(people.body.people[0].atAction, automation.steps[2].id, "after the email, they wait at the first action");
+
+		const later = new Date(Date.now() + DAY_MS + MINUTE_MS);
+		await run(user, automation.id, later);
+		const changed = await m.Contact.findOne({ accountId: user.accountId, _id: contact.id }).lean();
+		assert.deepEqual(changed.tags, ["onboarded"]);
+		assert.deepEqual(changed.fields, { plan: "member", level: 2 });
+		assert.deepEqual(emailsTo("learner@example.com").filter((subject) => subject !== "Welcome aboard"), ["Lesson 1", "You're in"], "the condition saw the tag added in the same job");
+		assert.equal((await findRun(user, automation.id, contact.id)).status, "finished");
+		const stored = await callApi("GET", `/api/v1/automations/${automation.id}`, { key: user.key });
+		assert.deepEqual(stored.body.steps.slice(2, 6).map(({ done }) => done), [1, 1, 1, 1]);
+
+		assert.ok(await findRun(user, club.id, contact.id), "the tag it added started the club's automation");
+		await run(user, club.id, later);
+		assert.ok(emailsTo("learner@example.com").includes("Welcome to the club"));
+	});
+
+	test("need what they change to turn on, refuse a field that isn't there or a value of the wrong type, and keep their field from being deleted", async () => {
+		const user = await customer("action-rules@example.com");
+		await callApi("POST", "/api/v1/contacts/fields", { key: user.key, body: { label: "Level", type: "number" } });
+
+		const unfinished = await createAutomation(user, {
+			steps: [{ type: "action", action: { type: "add_tag" } }, { type: "action", action: { type: "set_field" } }, { type: "action" }],
+		});
+		assert.deepEqual(
+			unfinished.problems.map(({ message }) => message),
+			["Pick the tag it adds", "Pick the field it updates", "Pick what it does"],
+			"an automation that only changes contacts needs no email"
+		);
+		assert.equal((await callApi("POST", `/api/v1/automations/${unfinished.id}/on`, { key: user.key })).status, 400);
+
+		const missing = await callApi("POST", "/api/v1/automations", {
+			key: user.key,
+			body: { newsletter: user.slug, steps: [{ type: "action", action: { type: "set_field", field: "plan", value: "x" } }] },
+		});
+		assert.equal(missing.status, 400);
+		assert.match(missing.body.error.message, /action\.field: no such field \(the account has level\)/);
+		const wrongType = await callApi("POST", "/api/v1/automations", {
+			key: user.key,
+			body: { newsletter: user.slug, steps: [{ type: "action", action: { type: "set_field", field: "level", value: "high" } }] },
+		});
+		assert.equal(wrongType.status, 400);
+		assert.match(wrongType.body.error.message, /action\.value: level needs a number/);
+		const badTag = await callApi("POST", "/api/v1/automations", {
+			key: user.key,
+			body: { newsletter: user.slug, steps: [{ type: "action", action: { type: "add_tag", tag: ",," } }] },
+		});
+		assert.equal(badTag.status, 400);
+		assert.match(badTag.body.error.message, /^action\.tag: /);
+
+		const clearing = await createAutomation(user, { name: "Reset", steps: [{ type: "action", action: { type: "set_field", field: "level", value: "" } }] });
+		assert.equal(clearing.steps[0].action.description, "Clear Level");
+		assert.deepEqual(clearing.problems, []);
+		const deleted = await callApi("DELETE", "/api/v1/contacts/fields/level", { key: user.key });
+		assert.equal(deleted.status, 409);
+		assert.match(deleted.body.error.message, /"Reset" automation updates this field/);
 	});
 });
 

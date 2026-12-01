@@ -21,6 +21,7 @@ import {
 	TRIGGER_LABELS,
 	cleanLink,
 	countConditionLevels,
+	describeAction,
 	describeCheck,
 	describeWait,
 	findAutomationProblems,
@@ -55,10 +56,13 @@ const TOP_SPACE_SMALL = 96;
 const PANEL_WIDTH = 576;
 // The slot a drag opened stays where it is until another place is clearly nearer: opening it moves the steps around it.
 const SLOT_STICKINESS = 40;
+// The steps a drag moves along the path: a condition holds its branches where it is.
+const MOVABLE_TYPES = ["email", "wait", "action"];
 
 // An automation's builder: who enters it, then its steps down a path on a canvas that pans and zooms, each condition
 // splitting it in two branches side by side. Steps come from the palette, dragged onto the path or added after the step
-// selected, or from a + on the path; an email or a wait dragged along it moves there, the path opening where it would land.
+// selected, or from a + on the path; an email, a wait or an action dragged along it moves there, the path opening where it
+// would land.
 // Clicking a step edits it in the panel; everything saves as it changes.
 export default function CanvasAutomation(props) {
 	return (
@@ -103,9 +107,13 @@ function Builder({ automation, newsletter, previewNewsletter, sender, segments, 
 		if (error) toast.error(error);
 	}, [error]);
 
-	const problems = useMemo(() => findAutomationProblems({ trigger: values.trigger, steps: values.steps }), [values]);
+	const problems = useMemo(
+		() => findAutomationProblems({ trigger: values.trigger, steps: values.steps, fields: contactFields }),
+		[values, contactFields]
+	);
 	const known = useMemo(() => new Map(fromStepTree(server.steps).map((step) => [step.id, step])), [server.steps]);
 	const segmentNames = useMemo(() => new Map(segments.map(({ id, name }) => [id, name])), [segments]);
+	const fields = useMemo(() => new Map(contactFields.map((field) => [field.key, field])), [contactFields]);
 
 	const changeSteps = useCallback((change) => setValues((current) => ({ ...current, steps: change(current.steps) })), [setValues]);
 
@@ -121,7 +129,8 @@ function Builder({ automation, newsletter, previewNewsletter, sender, segments, 
 		[changeSteps, values.steps]
 	);
 
-	// A new email opens to be written, a new wait to be timed, and a new condition to pick what it checks.
+	// A new email opens to be written, a new wait to be timed, a new condition to pick what it checks, and a new action to
+	// pick what it changes.
 	const insertStep = useCallback(
 		(place, type) => {
 			if (type === "email" && listEmails(values.steps).length >= AUTOMATION_LIMITS.emails) {
@@ -166,8 +175,8 @@ function Builder({ automation, newsletter, previewNewsletter, sender, segments, 
 	}, [values.trigger, segmentNames, confirms, isOn, server.people.entered, problems]);
 
 	const context = useMemo(
-		() => ({ trigger, known, problems, segmentNames, isOn, finished: server.people.finished, onRemove: removeStep, onInsert: insertStep }),
-		[trigger, known, problems, segmentNames, isOn, server.people.finished, removeStep, insertStep]
+		() => ({ trigger, known, problems, segmentNames, fields, isOn, finished: server.people.finished, onRemove: removeStep, onInsert: insertStep }),
+		[trigger, known, problems, segmentNames, fields, isOn, server.people.finished, removeStep, insertStep]
 	);
 	const layout = useMemo(() => layoutFlow({ ...context, steps: shownSteps, isDragging: Boolean(drag || drop) }), [context, shownSteps, drag, drop]);
 	// The step being dragged keeps its own card, number included, where the pointer has it.
@@ -195,7 +204,7 @@ function Builder({ automation, newsletter, previewNewsletter, sender, segments, 
 	}
 
 	function startNodeDrag(_event, node) {
-		if (node.type !== "email" && node.type !== "wait") return;
+		if (!MOVABLE_TYPES.includes(node.type)) return;
 		const step = values.steps.find((item) => item.id === node.id);
 		if (!step) return;
 		setDrag({ id: node.id, position: node.position });
@@ -701,10 +710,13 @@ function toValues(automation) {
 	};
 }
 
-function toValueStep({ id, type, parentId, branch, amount, unit, subject, previewText, content, check }) {
+function toValueStep({ id, type, parentId, branch, amount, unit, subject, previewText, content, check, action }) {
 	const place = { id, type, parentId: parentId ?? null, branch: branch ?? null };
 	if (type === "wait") return { ...place, amount: amount ?? 1, unit: unit ?? "days" };
 	if (type === "condition") return { ...place, check: { type: check?.type ?? null, tag: check?.tag ?? "", segment: check?.segment?.id ?? null } };
+	if (type === "action") {
+		return { ...place, action: { type: action?.type ?? null, tag: action?.tag ?? "", field: action?.field ?? "", value: String(action?.value ?? "") } };
+	}
 	return { ...place, subject: subject ?? "", previewText: previewText ?? "", content: content ?? "" };
 }
 
@@ -721,9 +733,10 @@ function toInput({ name, trigger, steps }) {
 	};
 }
 
-function toInputStep({ id, type, amount, unit, subject, previewText, content, check }) {
+function toInputStep({ id, type, amount, unit, subject, previewText, content, check, action }) {
 	if (type === "wait") return { id, type, amount, unit };
 	if (type === "email") return { id, type, subject, previewText, content };
+	if (type === "action") return { id, type, ...(action?.type && { action: toInputAction(action) }) };
 	if (!check?.type) return { id, type };
 	return {
 		id,
@@ -736,6 +749,11 @@ function toInputStep({ id, type, amount, unit, subject, previewText, content, ch
 	};
 }
 
+function toInputAction({ type, tag, field, value }) {
+	if (type !== "set_field") return { type, ...(tag?.trim() && { tag: tag.trim() }) };
+	return { type, ...(field && { field, value }) };
+}
+
 // A step's ID, made here so the canvas and the server name it the same from the start: 24 hex digits, like a database ID.
 function newStepId() {
 	return Array.from(crypto.getRandomValues(new Uint8Array(12)), (byte) => byte.toString(16).padStart(2, "0")).join("");
@@ -745,6 +763,7 @@ function newStep(type) {
 	const place = { id: newStepId(), type, parentId: null, branch: null };
 	if (type === "wait") return { ...place, amount: 1, unit: "days" };
 	if (type === "condition") return { ...place, check: { type: "opened", tag: "", segment: null } };
+	if (type === "action") return { ...place, action: { type: "add_tag", tag: "", field: "", value: "" } };
 	return { ...place, subject: "", previewText: "", content: "" };
 }
 
@@ -841,6 +860,7 @@ function getSelection(selectedId, values, known, problems) {
 	const server = known.get(step.id);
 	if (step.type === "wait") return { type: "wait", step, problem, anchor: getWaitAnchor(values.steps, step.id) };
 	if (step.type === "condition") return { type: "condition", step, problem, branches: server?.branches ?? null, waiting: server?.waiting ?? 0 };
+	if (step.type === "action") return { type: "action", step, problem, done: server?.done ?? 0, waiting: server?.waiting ?? 0 };
 	return {
 		type: "email",
 		step,
@@ -855,7 +875,7 @@ function getSelection(selectedId, values, known, problems) {
 // The nodes down the path from the trigger at x = 0, each condition's branches side by side under it and an end under each
 // path, the path between them, and the places a step can go (a + between two nodes, or the slot a drag opened), each with
 // where it is. isDragging: something is dragged onto it, so the path's + buttons step aside.
-function layoutFlow({ steps, trigger, known, problems, segmentNames, isOn, finished, onRemove, onInsert, isDragging = false }) {
+function layoutFlow({ steps, trigger, known, problems, segmentNames, fields, isOn, finished, onRemove, onInsert, isDragging = false }) {
 	const nodes = [];
 	const edges = [];
 	const places = [];
@@ -886,7 +906,7 @@ function layoutFlow({ steps, trigger, known, problems, segmentNames, isOn, finis
 			width: size.width,
 			height: size.height,
 			measured: { width: size.width, height: size.height },
-			draggable: type === "email" || type === "wait",
+			draggable: MOVABLE_TYPES.includes(type),
 			selectable: type !== "end" && type !== "slot",
 			deletable: false,
 		});
@@ -894,7 +914,7 @@ function layoutFlow({ steps, trigger, known, problems, segmentNames, isOn, finis
 
 	// The path from one node to the next, and the place between them: index, the steps before it in its list.
 	const connect = (from, to, place, branchLabel) => {
-		const types = ["email", "wait", ...(canSplitAt(real, place) ? ["condition"] : [])];
+		const types = ["email", "wait", ...(canSplitAt(real, place) ? ["condition"] : []), "action"];
 		edges.push({
 			id: `${from.id}-${to.id}`,
 			source: from.id,
@@ -914,6 +934,10 @@ function layoutFlow({ steps, trigger, known, problems, segmentNames, isOn, finis
 		if (step.type === "condition") {
 			const segmentName = step.check?.segment ? (segmentNames.get(step.check.segment) ?? null) : null;
 			return { description: describeCheck(step.check, segmentName), branches: stored?.branches ?? null, waiting: stored?.waiting ?? 0, problem, onRemove: remove };
+		}
+		if (step.type === "action") {
+			const description = describeAction(step.action, fields.get(step.action?.field) ?? null);
+			return { type: step.action?.type, description, done: stored?.done ?? 0, waiting: stored?.waiting ?? 0, problem, onRemove: remove };
 		}
 		return {
 			step,

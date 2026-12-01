@@ -3,10 +3,13 @@ import { AppWindow } from "lucide-react";
 import { revokeConnectedApp } from "@/app/(app)/api-keys/actions";
 import ButtonCopy from "@/components/ButtonCopy";
 import ButtonRevoke from "@/components/ButtonRevoke";
+import ImageFavicon from "@/components/ImageFavicon";
+import TextTeamMember from "@/components/TextTeamMember";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { formatDate, formatRelative } from "@/lib/format";
 
-// Apps connected with OAuth (ChatGPT, Claude): each has full access until it's revoked here.
+// Apps connected with OAuth (ChatGPT, Claude): each has full access until it's revoked here, a team member's within
+// their role (member: who, for the owner).
 export default function TableConnectedApps({ apps, mcpUrl }) {
 	if (apps.length === 0) {
 		return (
@@ -43,11 +46,15 @@ export default function TableConnectedApps({ apps, mcpUrl }) {
 							<TableCell className="max-w-0 py-2.5 pl-4 sm:w-1/2">
 								<div className="flex items-center gap-2.5">
 									<span className="grid size-7 shrink-0 place-items-center rounded-lg bg-muted text-muted-foreground">
-										<AppWindow className="size-3.5" />
+										{app.host ? <ImageFavicon domain={app.host} size={14} /> : <AppWindow className="size-3.5" />}
 									</span>
 									<span className="min-w-0">
 										<span className="block truncate font-medium">{app.name}</span>
-										{app.host && app.host !== app.name && <span className="block truncate text-xs text-muted-foreground">{app.host}</span>}
+										{app.member ? (
+											<TextTeamMember member={app.member} />
+										) : (
+											app.host && app.host !== app.name && <span className="block truncate text-xs text-muted-foreground">{app.host}</span>
+										)}
 									</span>
 								</div>
 							</TableCell>
@@ -59,7 +66,7 @@ export default function TableConnectedApps({ apps, mcpUrl }) {
 								<ButtonRevoke
 									id={app.id}
 									revoke={revokeConnectedApp}
-									confirmMessage={`Disconnect ${app.name}? It loses access to your account now.`}
+									confirmMessage={`Disconnect ${app.name}? It loses access now.`}
 									successMessage="App disconnected"
 								/>
 							</TableCell>

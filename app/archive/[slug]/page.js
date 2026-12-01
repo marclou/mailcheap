@@ -4,10 +4,10 @@ import CardIssue from "@/components/CardIssue";
 import FormSubscribe from "@/components/FormSubscribe";
 import LinksSocial from "@/components/LinksSocial";
 import ScriptJsonLd from "@/components/ScriptJsonLd";
-import { countReaders, getArchiveNewsletter, listArchiveIssues } from "@/lib/archive-data";
+import { countReaders, getArchiveNewsletter, listArchiveIssues, toSubscribePitch } from "@/lib/archive-data";
 import { getArchiveUrls } from "@/lib/archive-hosts";
 import { getHomeSeo } from "@/lib/archive-seo";
-import { formatNumber } from "@/lib/format";
+import { MIN_READERS_SHOWN, fillReaders, joinSentences } from "@/lib/reader-texts";
 import { cn } from "@/lib/utils";
 
 export const revalidate = 3600;
@@ -30,6 +30,7 @@ export default async function ArchivePage({ params }) {
 		countReaders(newsletter),
 	]);
 	const urls = getArchiveUrls(newsletter);
+	const pitch = toSubscribePitch(newsletter);
 	const pinned = issues.filter((issue) => issue.archivePinned);
 	const latest = pinned.length > 0 ? null : issues[0];
 	const rest = pinned.length > 0 ? issues.filter((issue) => !issue.archivePinned) : issues.slice(1);
@@ -61,12 +62,12 @@ export default async function ArchivePage({ params }) {
 						style={{ "--stagger": 3 }}
 						className="mt-8 w-full max-w-md scroll-mt-24 animate-enter"
 					>
-						<FormSubscribe newsletterSlug={newsletter.slug} />
+						<FormSubscribe newsletter={pitch} />
 					</div>
 					<div style={{ "--stagger": 4 }} className="mt-4 flex flex-col items-center gap-4 animate-enter">
-						{readers >= 100 && (
+						{readers >= MIN_READERS_SHOWN && (
 							<p className="text-sm text-muted-foreground tabular-nums">
-								Join {formatNumber(readers)} readers. Free, unsubscribe anytime.
+								{joinSentences(fillReaders(pitch.texts.join, readers), pitch.texts.free)}
 							</p>
 						)}
 						<LinksSocial links={newsletter.socialLinks} />

@@ -1,7 +1,7 @@
 import Link from "next/link";
 import ArticleHelp from "@/components/ArticleHelp";
 import LinkApp from "@/components/LinkApp";
-import { MAX_ACTIVE_API_KEYS } from "@/lib/actions/api-keys";
+import { MAX_ACTIVE_API_KEYS, MAX_MEMBER_API_KEYS } from "@/lib/actions/api-keys";
 import { isCloud } from "@/lib/config";
 import { getHelpHref, getHelpPageMetadata } from "@/lib/help";
 
@@ -53,6 +53,22 @@ export default function ApiAndAiPage() {
 			<p>
 				An account has up to {MAX_ACTIVE_API_KEYS} active keys. Revoking one stops it at once, for good. The{" "}
 				<Link href="/docs/authentication">authentication page</Link> lists the rate limits.
+			</p>
+
+			<h2 id="team">On a newsletter shared with you</h2>
+			<p>
+				When someone added you to their newsletter&apos;s <Link href={getHelpHref("team")}>team</Link>, your keys and assistants work
+				on it too, with your role there: an admin&apos;s do what admins do, a member&apos;s write drafts and add contacts, without
+				sending. Open the newsletter in the dashboard, then create a key on the <LinkApp href="/api-keys">API keys page</LinkApp>:
+				it reaches that newsletter alone. You have up to {MAX_MEMBER_API_KEYS} active keys on each newsletter shared with you.
+			</p>
+			<p>
+				An assistant you connect with your sign-in asks which newsletter it works on: your own account, or one shared with you. It
+				works on one at a time; to switch, connect it again and pick the other.
+			</p>
+			<p>
+				The newsletter&apos;s owner sees every key and app on it, with who made it, on their API keys page, gets a notification for
+				each new one, and can revoke any. Once you&apos;re off the team, they stop.
 			</p>
 		</ArticleHelp>
 	);

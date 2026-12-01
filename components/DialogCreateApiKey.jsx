@@ -17,7 +17,8 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 
-export default function DialogCreateApiKey() {
+// newsletterName: the newsletter shared with the user, which their key works on with their role there.
+export default function DialogCreateApiKey({ newsletterName = null }) {
 	const [isOpen, setIsOpen] = useState(false);
 	const [formKey, setFormKey] = useState(0);
 
@@ -36,14 +37,15 @@ export default function DialogCreateApiKey() {
 				</Button>
 			</DialogTrigger>
 			<DialogContent className="sm:max-w-md">
-				<FormApiKey key={formKey} />
+				<FormApiKey key={formKey} newsletterName={newsletterName} />
 			</DialogContent>
 		</Dialog>
 	);
 }
 
-function FormApiKey() {
+function FormApiKey({ newsletterName }) {
 	const [state, action, isPending] = useActionState(createApiKey, null);
+	const levels = newsletterName ? getTeamLevels(newsletterName) : LEVELS;
 
 	if (state?.key) {
 		return (
@@ -78,7 +80,7 @@ function FormApiKey() {
 			<Input name="name" placeholder="Name, e.g. Website signups" required autoFocus maxLength={60} />
 			<fieldset className="grid gap-2">
 				<legend className="sr-only">Access</legend>
-				{LEVELS.map(({ value, label, description }) => (
+				{levels.map(({ value, label, description }) => (
 					<label
 						key={value}
 						className="flex items-start gap-3 rounded-lg p-3 shadow-border transition-[box-shadow,background-color] duration-150 hover:shadow-border-hover has-checked:bg-muted/60 has-checked:shadow-border-hover"
@@ -115,3 +117,10 @@ const LEVELS = [
 	},
 	{ value: "signups", label: "Signups only", description: "Adds contacts and nothing else, for signup forms on your website." },
 ];
+
+function getTeamLevels(newsletterName) {
+	return [
+		{ value: "full", label: "Full access", description: `What you do on ${newsletterName} in the dashboard. For scripts and AI assistants.` },
+		LEVELS[1],
+	];
+}

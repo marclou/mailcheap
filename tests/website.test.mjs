@@ -4,6 +4,9 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createConfirmToken } from "../lib/confirmation.js";
 import { getNewsletterDraft } from "../lib/newsletter-form.js";
+import { READER_TEXT_DEFAULTS, READER_TEXT_LIMITS, fillReaders, getReaderTexts, joinSentences } from "../lib/reader-texts.js";
+import { getSignupForm } from "../lib/signup-form.js";
+import { renderDonePage, renderFormPage } from "../lib/signup-form-page.js";
 import { createUnsubscribeToken } from "../lib/unsubscribe.js";
 import { activate, addAuthor, anonymous, as, callApi, catchNotFound, catchRedirect, confirmFromPage, form, signIn, startTestApp } from "./helpers/app.mjs";
 import { revalidatedPaths } from "./stubs/next-cache.mjs";
@@ -124,6 +127,8 @@ before(async () => {
 		archive: await import("../app/archive/actions.js"),
 		archiveLayout: (await import("../app/archive/[slug]/layout.js")).default,
 		ScriptWebsiteAnalytics: (await import("../components/ScriptWebsiteAnalytics.jsx")).default,
+		ProviderSubscribe: (await import("../components/ProviderSubscribe.jsx")).default,
+		PitchSubscribe: (await import("../components/PitchSubscribe.jsx")).default,
 		ScriptWebsiteCode: (await import("../components/ScriptWebsiteCode.jsx")).default,
 		websiteCodeRoute: await import("../app/api/website-code/route.js"),
 		archivePage: (await import("../app/archive/[slug]/page.js")).default,
@@ -461,5 +466,91 @@ describe("custom code", () => {
 		assert.equal((await subscribeOn("localhost:3000", other.slug, "app-reader@example.org")).ok, true, "the app's own pages take any");
 		const stranger = await m.Contact.findOne({ accountId: user.accountId, newsletterId: other.id, email: "stranger@example.org" }).lean();
 		assert.equal(stranger, null);
+	});
+});
+
+// What readers read as they sign up, in the owner's words and language (lib/reader-texts.js): on the website and on
+// every signup form, MailCheap's where the owner wrote none.
+describe("signup texts", () => {
+	const SPANISH = {
+		subscribe: "Suscribirme",
+		join: "Únete a {readers} lectores",
+		free: "Gratis, date de baja cuando quieras.",
+		subscribed: "¡Ya estás dentro!",
+		subscribedText: "El próximo número llega a tu bandeja.",
+		pending: "Revisa tu correo",
+		pendingText: "Haz clic en el enlace que te enviamos.",
+	};
+	const NONE = Object.fromEntries(Object.keys(SPANISH).map((key) => [key, null]));
+
+	test("read as one line and with the newsletter's count", () => {
+		assert.equal(joinSentences("You're in", "The next issue lands in your inbox."), "You're in. The next issue lands in your inbox.");
+		assert.equal(joinSentences("¡Ya estás dentro!", "Hasta pronto."), "¡Ya estás dentro! Hasta pronto.", "no period after one");
+		assert.equal(fillReaders("Únete a {readers} lectores", 1234), "Únete a 1,234 lectores");
+		assert.equal(fillReaders("Sé parte del club", 1234), "Sé parte del club", "the count is optional");
+		assert.deepEqual(getReaderTexts({ subscribe: "  ", join: " Únete " }), { ...READER_TEXT_DEFAULTS, join: "Únete" });
+	});
+
+	test("the Website page, the REST API and MCP save them, each left out kept and each cleared back to MailCheap's", async () => {
+		const user = await customer("website-texts@example.com");
+		const created = await createNewsletter(user, { name: "Notas de campo", texts: { subscribe: "Suscribirme" } });
+		assert.deepEqual(created.texts, { ...NONE, subscribe: "Suscribirme" });
+
+		const patch = (texts) => callApi("PATCH", `/api/v1/newsletters/${created.id}`, { key: user.key, body: { texts } });
+		const patched = await patch({ join: SPANISH.join, free: SPANISH.free });
+		assert.equal(patched.status, 200, JSON.stringify(patched.body));
+		assert.deepEqual(patched.body.texts, { ...NONE, subscribe: "Suscribirme", join: SPANISH.join, free: SPANISH.free }, "the texts a change leaves out stay");
+		assert.deepEqual((await patch({ free: null, join: "" })).body.texts, { ...NONE, subscribe: "Suscribirme" }, "null and empty go back to MailCheap's");
+		const tooLong = await patch({ subscribe: "x".repeat(READER_TEXT_LIMITS.subscribe + 1) });
+		assert.equal(tooLong.status, 400);
+		assert.equal(tooLong.body.error.code, "validation_failed");
+
+		const viaMcp = await callTool(user.key, "update_newsletter", { id: created.id, texts: { subscribed: SPANISH.subscribed } });
+		assert.equal(viaMcp.structuredContent.texts.subscribed, SPANISH.subscribed);
+
+		const fields = Object.fromEntries(Object.entries(SPANISH).map(([key, value]) => [`texts.${key}`, value]));
+		const saved = await as(user, () => m.newsletters.saveNewsletter(null, form({ id: created.id, section: "website", archiveEnabled: "on", ...fields })));
+		assert.equal(saved.ok, true, JSON.stringify(saved));
+		const stored = await m.Newsletter.findOne({ accountId: user.accountId, _id: created.id }).lean();
+		assert.deepEqual(stored.texts, SPANISH);
+		assert.deepEqual(getNewsletterDraft({ newsletter: stored, domains: [] }).texts, SPANISH, "the page opens with them");
+
+		const settings = await renderSettings(user);
+		assert.match(settings, /Signup texts/);
+		assert.match(settings, /name="texts\.subscribe"[^>]*value="Suscribirme"|value="Suscribirme"[^>]*name="texts\.subscribe"/);
+		assert.match(settings, /placeholder="Join \{readers\} readers"/, "MailCheap's text is the placeholder");
+
+		const other = await as(user, () => m.newsletters.saveNewsletter(null, form({ id: created.id, section: "general", name: "Notas", slug: created.slug })));
+		assert.equal(other.ok, true, JSON.stringify(other));
+		const kept = await m.Newsletter.findOne({ accountId: user.accountId, _id: created.id }).lean();
+		assert.deepEqual(kept.texts, SPANISH, "another section's page leaves them");
+	});
+
+	test("the website and every signup form show them, as text", async () => {
+		const user = await customer("website-texts-live@example.com");
+		const newsletter = await createNewsletter(user, { name: "Notas vivas", texts: SPANISH, requireConfirmation: true });
+		await sendFirstIssue(user, newsletter);
+
+		const pitch = (await findInLayout(newsletter.slug, m.ProviderSubscribe)).newsletter;
+		assert.deepEqual(pitch.texts, SPANISH, "every page's subscribe button and popup");
+		assert.equal(pitch.hasPendingHint, false, "MailCheap's English line goes with its own text only");
+		const html = renderToStaticMarkup(createElement(m.PitchSubscribe, { newsletter: pitch, readers: 1234 }));
+		for (const text of ["Únete a 1,234 lectores", "Suscribirme", SPANISH.free]) assert.ok(html.includes(text), text);
+		const small = renderToStaticMarkup(createElement(m.PitchSubscribe, { newsletter: pitch, readers: 12 }));
+		assert.ok(!small.includes("lectores") && small.includes("Notas vivas"), "a small list gets the name instead of its count");
+
+		const stored = await m.Newsletter.findOne({ accountId: user.accountId, _id: newsletter.id }).lean();
+		const frame = renderFormPage({ newsletter: stored, settings: getSignupForm(stored, newsletter.id), endpoint: "#" });
+		for (const text of ["¡Ya estás dentro!", "El próximo número llega a tu bandeja.", "Revisa tu correo", "Haz clic en el enlace que te enviamos."]) {
+			assert.ok(frame.includes(text), text);
+		}
+		assert.ok(!frame.includes("Promotions"));
+		assert.match(renderDonePage({ newsletter: stored, done: { result: "pending" } }), /<h1>Revisa tu correo<\/h1>/);
+		assert.match(renderDonePage({ newsletter: stored, done: { result: "subscribed" } }), /<h1>¡Ya estás dentro!<\/h1>/);
+
+		const escaped = renderFormPage({ newsletter: { ...stored, texts: { subscribedText: "<img src=x onerror=alert(1)>" } }, settings: getSignupForm(stored, newsletter.id), endpoint: "#" });
+		assert.ok(escaped.includes("&lt;img src=x onerror=alert(1)&gt;") && !escaped.includes("<img src=x"), "an owner's text is never HTML");
+		const english = renderFormPage({ newsletter: { ...stored, texts: {} }, settings: getSignupForm(stored, newsletter.id), endpoint: "#" });
+		for (const text of ["You&#39;re in", "Check your inbox", "Promotions"]) assert.ok(english.includes(text), text);
 	});
 });

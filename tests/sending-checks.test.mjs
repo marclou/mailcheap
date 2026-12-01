@@ -572,7 +572,7 @@ describe("a check during a send", () => {
 		assert.ok(account.holdReleasedAt, "what the account sent until now isn't judged again");
 		const notification = await m.Notification.findOne({ accountId: user.accountId, key: `readers-only:${id}` }).lean();
 		assert.equal(notification.title, "Your next issue goes to your readers");
-		assert.equal(notification.body, "The 40 people who haven't opened one of your emails yet get your last-chance email instead: a click on it keeps them.");
+		assert.equal(notification.body, "The 40 people “Issue” reached who haven't opened one of your emails yet get your last-chance email instead: a click on it keeps them.");
 		assert.equal(notification.path, `/newsletters/${user.newsletterId}?next=%2Fnewsletters%2Fcleanup`);
 
 		const next = await draft(user, "Next");
@@ -605,10 +605,10 @@ describe("a check during a send", () => {
 		const notification = await m.Notification.findOne({ accountId: user.accountId, key: `readers-only:${id}` }).lean();
 		assert.equal(
 			notification.body,
-			"The 40 people who haven't opened one of your emails yet get your last-chance email instead: a click on it keeps them."
+			"The 40 people “Issue” reached who haven't opened one of your emails yet get your last-chance email instead: a click on it keeps them."
 		);
 		const alert = await m.Alert.findOne({ accountId: null, key: `readers-only:${id}` }).lean();
-		assert.match(alert.occurrences.at(-1).detail, /and 40 others get the last-chance email\.$/);
+		assert.match(alert.occurrences.at(-1).detail, /It was out: the 40 it reached who aren't readers get the last-chance email at their next issue\.$/);
 
 		const next = await draft(user, "Next");
 		await send(user, next);
@@ -620,6 +620,41 @@ describe("a check during a send", () => {
 		assert.ok(messages.filter(({ email }) => /^never/.test(email)).every(({ kind }) => kind === "campaign"), "the issue, as to anyone new");
 		const never = await m.Contact.find({ accountId: user.accountId, email: /^never/ }).lean();
 		assert.deepEqual([never.length, never.every(({ status, lastChanceAt }) => status === "active" && !lastChanceAt)], [30, true]);
+	});
+
+	test("that goes on to its readers only asks the people it reached: another segment's next issue goes out as usual", async () => {
+		standIn({ hold: "send", reason: "Its first Gmail readers opened few of its emails" });
+		const user = await customer("readers-reached@example.com", { gmail: 60, cold: { others: 40 } });
+		const id = await draft(user, "Sign-ups");
+		const { check } = await send(user, id);
+		const mailedAt = new Date(Date.now() - 3 * DAY_MS);
+		await m.Contact.insertMany(
+			Array.from({ length: 25 }, (_, index) => ({
+				accountId: user.accountId,
+				newsletterId: user.newsletterId,
+				email: `buyer${index}@readers-reached.example.org`,
+				status: "active",
+				subscribedAt: new Date(Date.now() - 20 * DAY_MS),
+				ignoredIssues: 1,
+				lastSentAt: mailedAt,
+				lastIssueAt: mailedAt,
+			}))
+		);
+
+		assert.equal((await runCheck(user, id, check)).readersOnly, true);
+		const notification = await m.Notification.findOne({ accountId: user.accountId, key: `readers-only:${id}` }).lean();
+		assert.match(notification.body, /The 40 people who haven't opened one yet get your last-chance email instead/);
+		const contacts = await m.Contact.find({ accountId: user.accountId, newsletterId: user.newsletterId }).lean();
+		assert.ok(contacts.filter(({ email }) => /^cold/.test(email)).every(({ readersOnlyAt }) => readersOnlyAt), "it reached them");
+		assert.ok(contacts.filter(({ email }) => /^buyer/.test(email)).every(({ readersOnlyAt }) => !readersOnlyAt), "it never went to them");
+
+		const next = await draft(user, "Offer");
+		await send(user, next);
+		const messages = await m.Message.find({ accountId: user.accountId, campaignId: next }).lean();
+		const byKind = (kind) => messages.filter((message) => message.kind === kind);
+		assert.deepEqual([byKind("campaign").length, byKind("last-chance").length], [85, 40]);
+		assert.ok(byKind("last-chance").every(({ email }) => /^cold/.test(email)));
+		assert.equal(byKind("campaign").filter(({ email }) => /^buyer/.test(email)).length, 25, "the offer, not the last-chance email");
 	});
 
 	test("that finds Gmail taking it badly sends its other Gmail readers the next day, from half of what it sent", async () => {

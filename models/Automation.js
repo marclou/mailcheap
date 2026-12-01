@@ -1,6 +1,8 @@
 import mongoose from "mongoose";
 import { accountScoped } from "../lib/account-scope.js";
 import {
+	ACTION_STATS,
+	ACTION_TYPES,
 	AUTOMATION_STATUSES,
 	BRANCHES,
 	CHECK_STATS,
@@ -13,10 +15,11 @@ import {
 import { contentReviewSchema } from "../lib/content-review-schema.js";
 
 const counter = { type: Number, default: 0 };
-const stepStats = Object.fromEntries([...EMAIL_STATS, ...CHECK_STATS].map((name) => [name, counter]));
+const stepStats = Object.fromEntries([...EMAIL_STATS, ...CHECK_STATS, ...ACTION_STATS].map((name) => [name, counter]));
 
-// An email (subject, preview text and its body as the editor writes it, rich HTML), a wait before the next step, or a
-// condition whose check sends each person down its yes or no branch. Each step is under the condition and branch it's in
+// An email (subject, preview text and its body as the editor writes it, rich HTML), a wait before the next step, a
+// condition whose check sends each person down its yes or no branch, or an action that changes their contact: a tag, or
+// a field's value as the field's type keeps it (lib/contact-fields.js). Each step is under the condition and branch it's in
 // (parentId and branch), none at the top of the path. The people on their way point at their next stop by its _id
 // (models/AutomationRun.js), so an edit keeps it.
 const stepSchema = new mongoose.Schema({
@@ -32,6 +35,12 @@ const stepSchema = new mongoose.Schema({
 		type: { type: String, enum: CHECK_TYPES },
 		tag: { type: String, trim: true, lowercase: true },
 		segmentId: { type: mongoose.Schema.Types.ObjectId, ref: "Segment" },
+	},
+	action: {
+		type: { type: String, enum: ACTION_TYPES },
+		tag: { type: String, trim: true, lowercase: true },
+		field: { type: String },
+		value: { type: mongoose.Schema.Types.Mixed },
 	},
 	stats: stepStats,
 });

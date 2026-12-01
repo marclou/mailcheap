@@ -9,6 +9,7 @@ import HeaderPage from "@/components/HeaderPage";
 import IconBrand, { AGENTS } from "@/components/IconBrand";
 import StateEmpty from "@/components/StateEmpty";
 import TableConnectedApps from "@/components/TableConnectedApps";
+import TextTeamMember from "@/components/TextTeamMember";
 import { Button } from "@/components/ui/button";
 import {
 	Table,
@@ -18,24 +19,32 @@ import {
 	TableHeader,
 	TableRow,
 } from "@/components/ui/table";
+import { getTeamAccess } from "@/lib/account-scope";
 import { getKeyLevel, listApiKeys } from "@/lib/api-keys";
 import { getAppUrl } from "@/lib/config";
 import { connectDb } from "@/lib/db";
 import { getMcpClients, getMcpConnectors, getMcpUrl } from "@/lib/docs/mcp-clients";
 import { formatDate, formatRelative } from "@/lib/format";
+import { gravatarHash } from "@/lib/gravatar";
 import { listConnectedApps } from "@/lib/oauth";
-import { requireRole } from "@/lib/selected-newsletter";
-import { OWNER_ROLE } from "@/lib/team-rules";
+import { getSelectedNewsletter } from "@/lib/selected-newsletter";
+import { findMemberUsers } from "@/lib/team";
+import { describeMembers } from "@/lib/team-access";
 import { cn } from "@/lib/utils";
 
 export const metadata = { title: "API keys" };
 
 const LEVEL_LABELS = { full: "Full access", signups: "Signups only" };
 
+// The open newsletter's account: the owner sees every key and app on it, their team's with who they are; someone on a
+// newsletter shared with them, their own on it.
 export default async function ApiKeysPage() {
-	const { account } = await requireRole(OWNER_ROLE);
+	const { account, selected, ownCount } = await getSelectedNewsletter();
+	const team = getTeamAccess(account);
 	await connectDb();
-	const [apiKeys, connectedApps] = await Promise.all([listApiKeys(account), listConnectedApps(account)]);
+	const [apiKeys, apps] = await Promise.all([listApiKeys(account), listConnectedApps(account)]);
+	const creators = team ? new Map() : await findCreators(account, [...apiKeys, ...apps], { withNewsletter: ownCount > 1 });
+	const connectedApps = apps.map((app) => ({ ...app, member: creators.get(app.memberId) ?? null }));
 	const appUrl = getAppUrl();
 
 	return (
@@ -48,7 +57,7 @@ export default async function ApiKeysPage() {
 					</Link>
 				</Button>
 				<GatePlan reason="apiKey">
-					<DialogCreateApiKey />
+					<DialogCreateApiKey newsletterName={team ? selected.name : null} />
 				</GatePlan>
 			</HeaderPage>
 
@@ -71,7 +80,10 @@ export default async function ApiKeysPage() {
 							<TableBody>
 								{apiKeys.map((apiKey) => (
 									<TableRow key={apiKey._id.toString()}>
-										<TableCell className="py-2.5 pl-4 font-medium">{apiKey.name}</TableCell>
+										<TableCell className="max-w-0 py-2.5 pl-4 font-medium sm:w-1/3">
+											<span className="block truncate">{apiKey.name}</span>
+											{creators.has(String(apiKey.memberId)) && <TextTeamMember member={creators.get(String(apiKey.memberId))} />}
+										</TableCell>
 										<TableCell className="font-mono text-xs text-muted-foreground">{apiKey.prefix}</TableCell>
 										<TableCell className="hidden text-muted-foreground md:table-cell">
 											{LEVEL_LABELS[getKeyLevel(apiKey)]}
@@ -109,6 +121,24 @@ export default async function ApiKeysPage() {
 				<CardAgents agents={getAgentLinks(appUrl)} />
 			</div>
 		</>
+	);
+}
+
+// The team members behind keys and apps, by membership ID, as TextTeamMember shows them.
+async function findCreators(account, items, { withNewsletter }) {
+	const members = await describeMembers(account, items.map(({ memberId }) => memberId));
+	const users = await findMemberUsers([...members.values()]);
+	return new Map(
+		[...members].map(([id, member]) => [
+			id,
+			{
+				name: member.name,
+				email: member.email,
+				image: users.get(String(member.userId))?.image ?? null,
+				gravatarHash: gravatarHash(member.email),
+				newsletterName: withNewsletter ? (member.newsletter?.name ?? null) : null,
+			},
+		])
 	);
 }
 

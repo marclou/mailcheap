@@ -4,8 +4,11 @@ import { getDomainSetup, getDomainSummary } from "../lib/domain-records.js";
 import {
 	getDomainProblem,
 	getFromEmailSaveProblem,
+	getNewsletterSharedAddress,
 	getOwnDomainLocalPart,
 	getSharedAddress,
+	getSharedLocalPart,
+	getSharedLocalPartProblem,
 	getSharedSendingDomain,
 	isSharedSenderReady,
 	normalizeDomainInput,
@@ -22,7 +25,7 @@ const domains = [
 	{ domain: "pending.example.org", verified: false },
 ];
 
-test("the shared address is hello@ on the newsletter's own subdomain, and replies go to the customer", () => {
+test("the shared address is hello@ on the newsletter's own subdomain until another name is picked, and replies go to the customer", () => {
 	assert.equal(getSharedSendingDomain("field-notes", SHARED), "field-notes.mailcheapmail.com");
 	assert.equal(getSharedAddress("field-notes", SHARED), "hello@field-notes.mailcheapmail.com");
 	assert.equal(getSharedAddress("field-notes", null), null);
@@ -35,7 +38,7 @@ test("the shared address is hello@ on the newsletter's own subdomain, and replie
 		resolveFrom({ newsletter: { ...newsletter, replyTo: "hi@jane.dev" }, ownerEmail: "jane@example.com", sharedDomain: SHARED, providerId: "ses" }).replyTo,
 		"hi@jane.dev"
 	);
-	for (const fromEmail of ["hello@other-slug.mailcheapmail.com", "jane@field-notes.mailcheapmail.com", "field-notes@mailcheapmail.com"]) {
+	for (const fromEmail of ["hello@other-slug.mailcheapmail.com", "field-notes@mailcheapmail.com"]) {
 		assert.match(
 			resolveFrom({ newsletter: { ...newsletter, fromEmail }, ownerEmail: "jane@example.com", sharedDomain: SHARED, providerId: "ses" }).problem,
 			/The shared address for this newsletter is hello@field-notes.mailcheapmail.com/,
@@ -152,9 +155,39 @@ test("a sending domain can be pasted as an address at it or a link to it", () =>
 
 test("on a domain of its own, a newsletter keeps the name before its @, and hi after the shared address", () => {
 	assert.equal(getOwnDomainLocalPart("hello@field-notes.mailcheapmail.com", SHARED), "hi");
+	assert.equal(getOwnDomainLocalPart("jane@field-notes.mailcheapmail.com", SHARED), "jane", "a name picked on the shared address");
 	assert.equal(getOwnDomainLocalPart("Jane@Example.com", SHARED), "jane");
 	assert.equal(getOwnDomainLocalPart("", SHARED), "hi");
 	assert.equal(getOwnDomainLocalPart(undefined, null), "hi");
+});
+
+test("the shared address takes a name of its own before the @, and keeps it when the slug changes", () => {
+	assert.equal(getSharedAddress("field-notes", SHARED, "jane"), "jane@field-notes.mailcheapmail.com");
+	assert.equal(getSharedLocalPart("jane@field-notes.mailcheapmail.com", SHARED), "jane");
+	assert.equal(getSharedLocalPart("field-notes@mailcheapmail.com", SHARED), "hello", "the old format had no name to keep");
+	assert.equal(getSharedLocalPart("jane@example.com", SHARED), "hello");
+	assert.equal(getNewsletterSharedAddress({ slug: "new-notes", fromEmail: "jane@field-notes.mailcheapmail.com" }, SHARED), "jane@new-notes.mailcheapmail.com");
+	assert.equal(getNewsletterSharedAddress({ slug: "new-notes", fromEmail: "jane@example.com" }, SHARED), "hello@new-notes.mailcheapmail.com");
+
+	const save = (fromEmail) => getFromEmailSaveProblem({ fromEmail, slug: "field-notes", domains: [], sharedDomain: SHARED });
+	for (const name of ["jane", "jane.doe", "the_notes", "news-2026", "j", "noreply"]) assert.equal(save(`${name}@field-notes.mailcheapmail.com`), null, name);
+	assert.match(save("jane@other-notes.mailcheapmail.com"), /^Use jane@field-notes.mailcheapmail.com/);
+	for (const name of ["jane", "jane.doe", "the_notes", "news-2026", "j", "noreply", "hello", "team", "helpful-tips", "sports"]) assert.equal(getSharedLocalPartProblem(name), null, name);
+	for (const name of ["billing", "support", "postmaster", "abuse", "mailer-daemon", "billing.team", "acme-support", "payments", "verify", "billingsupport", "supp0rt", "b1lling", "bi11ing", "official"]) {
+		assert.equal(getSharedLocalPartProblem(name), `${name}@ isn't available, pick another name`, name);
+	}
+	for (const name of ["-jane", "jane.", "ja..ne", "ja+ne", "ja ne", "x".repeat(41)]) {
+		assert.match(getSharedLocalPartProblem(name), /lowercase letters, numbers, dots, dashes and underscores$/, name);
+	}
+
+	const sender = { ...newsletter, fromEmail: "jane@field-notes.mailcheapmail.com" };
+	assert.deepEqual(resolveFrom({ newsletter: sender, ownerEmail: "jane@example.com", sharedDomain: SHARED, providerId: "ses" }), {
+		identity: "field-notes.mailcheapmail.com",
+		replyTo: "jane@example.com",
+		isShared: true,
+	});
+	const moved = { ...sender, fromEmail: "jane@old-notes.mailcheapmail.com" };
+	assert.match(resolveFrom({ newsletter: moved, ownerEmail: "jane@example.com", sharedDomain: SHARED, providerId: "ses" }).problem, /is jane@field-notes/);
 });
 
 test("the domains page lists every record with its status in words, and a verified domain is ready", () => {

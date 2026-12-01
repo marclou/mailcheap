@@ -6,7 +6,7 @@ import ScriptBotId from "@/components/ScriptBotId";
 import ScriptWebsiteAnalytics from "@/components/ScriptWebsiteAnalytics";
 import ScriptWebsiteCode from "@/components/ScriptWebsiteCode";
 import StyleTheme from "@/components/StyleTheme";
-import { countReaders, getArchiveNewsletter } from "@/lib/archive-data";
+import { countReaders, getArchiveNewsletter, toSubscribePitch } from "@/lib/archive-data";
 import { getArchiveUrls } from "@/lib/archive-hosts";
 import { BOTID_WEBSITE, isBotIdEnabled } from "@/lib/bot-check";
 import { getAppHost, getSharedDomain } from "@/lib/config";
@@ -21,12 +21,7 @@ export default async function ArchiveLayout({ children, params }) {
 	const domains = { sharedDomain: getSharedDomain(), appHost: getAppHost() };
 	const analytics = getWebsiteAnalytics(newsletter, { host, ...domains });
 	const ownDomain = getOwnDomain(newsletter, domains);
-	const pitch = {
-		name: newsletter.name,
-		slug: newsletter.slug,
-		imageUrl: newsletter.imageUrl,
-		description: newsletter.description,
-	};
+	const pitch = toSubscribePitch(newsletter);
 
 	return (
 		<ProviderSubscribe newsletter={pitch} readers={readers}>

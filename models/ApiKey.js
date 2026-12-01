@@ -12,6 +12,10 @@ const apiKeySchema = new mongoose.Schema(
 		// full: every customer action. signups: only adding contacts, for keys in website code. Keys made
 		// before levels existed have none and count as signups (lib/api-key-tokens.js getKeyLevel).
 		level: { type: String, enum: API_KEY_LEVELS },
+		// A team member's key (models/TeamMember.js), in the owner's account: it works on their newsletter, with their role
+		// there, while the user who created it is still on its team (lib/team-access.js).
+		memberId: { type: mongoose.Schema.Types.ObjectId },
+		userId: { type: mongoose.Schema.Types.ObjectId },
 		lastUsedAt: { type: Date },
 		revokedAt: { type: Date },
 	},

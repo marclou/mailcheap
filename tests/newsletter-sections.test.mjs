@@ -30,6 +30,13 @@ function fullForm(section) {
 		googleTagManager: "",
 		metaPixel: " 123456789012345 ",
 		customCode: '<script async src="https://static.example.com/101234567.js"></script>\n',
+		"texts.subscribe": " Suscribirme ",
+		"texts.join": "",
+		"texts.free": "",
+		"texts.subscribed": "¡Ya estás dentro!",
+		"texts.subscribedText": "",
+		"texts.pending": "",
+		"texts.pendingText": "",
 		requireConfirmation: "on",
 		cleanupEnabled: "on",
 		cleanupIssues: "8",
@@ -75,6 +82,15 @@ test("a section's page sends its own fields only, so saving it leaves the other 
 		socialLinks: ["https://x.com/jane", "https://youtube.com/@jane"],
 		analytics: { googleAnalytics: "G-PSW1MY7HB4", googleTagManager: "", metaPixel: "123456789012345" },
 		customCode: '<script async src="https://static.example.com/101234567.js"></script>',
+		texts: {
+			subscribe: "Suscribirme",
+			join: null,
+			free: null,
+			subscribed: "¡Ya estás dentro!",
+			subscribedText: null,
+			pending: null,
+			pendingText: null,
+		},
 	});
 	// Double opt-in and the welcome email, on here, also turn the other off.
 	const linked = { signups: ["welcome"], welcome: ["requireConfirmation"] };

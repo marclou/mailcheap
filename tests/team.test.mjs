@@ -332,15 +332,19 @@ describe("a member", () => {
 		assert.equal((await m.Campaign.findOne({ accountId: owner.accountId, _id: ids.miaDraft }).lean()).subject, "Mia's draft");
 	});
 
-	test("makes keys for their own account only, which never reach the newsletter shared with them", async () => {
-		await activate(mia);
+	test("makes keys for the newsletter shared with them, which reach it with their role and nothing else", async () => {
 		const { key } = await as(mia, () => m.apiKeys.createApiKey(null, form({ name: "Mia's", level: "full" })));
-		assert.equal(await m.ApiKey.countDocuments({ accountId: owner.accountId, name: "Mia's" }), 0, "never in the owner's account");
-		assert.equal(await m.ApiKey.countDocuments({ accountId: mia.accountId, name: "Mia's" }), 1);
-		const reached = await callApi("GET", "/api/v1/campaigns?newsletter=field-notes", { key });
-		assert.deepEqual([reached.status, reached.body.error.message], [404, "Newsletter not found"]);
+		ids.miaKey = key;
+		const stored = await m.ApiKey.findOne({ accountId: owner.accountId, name: "Mia's" }).lean();
+		assert.equal(String(stored.memberId), String((await findMember(ids.first, "mia@example.com"))._id), "in the owner's account, as Mia's");
+		assert.equal(await m.ApiKey.countDocuments({ accountId: mia.accountId, name: "Mia's" }), 0);
+		const reached = await callApi("GET", "/api/v1/campaigns", { key });
+		assert.equal(reached.status, 200);
+		assert.ok(reached.body.campaigns.length > 0 && reached.body.campaigns.every(({ newsletterId }) => newsletterId === ids.first));
+		const other = await callApi("GET", "/api/v1/campaigns?newsletter=second-letter", { key });
+		assert.deepEqual([other.status, other.body.error.message], [404, "Newsletter not found"]);
 		const team = await callApi("GET", "/api/v1/newsletters/field-notes/team", { key });
-		assert.equal(team.status, 404);
+		assert.deepEqual([team.status, team.body.error.message], [403, "Only the account's owner can list team members"]);
 	});
 });
 
@@ -394,6 +398,8 @@ describe("the owner", () => {
 		assert.equal(view.newsletters.length, 0);
 		assert.equal(String(view.account._id), String(mia.accountId), "back to their own account");
 		assert.equal((await as(mia, () => m.campaigns.saveCampaign(ids.firstCampaign, { subject: "x", previewText: "", body: "<p>x</p>" }))).error, "Campaign not found");
+		assert.equal((await callApi("GET", "/api/v1/campaigns", { key: ids.miaKey })).status, 401, "their key stops with them");
+		assert.ok((await m.ApiKey.findOne({ accountId: owner.accountId, name: "Mia's" }).lean()).revokedAt);
 	});
 
 	test("a deleted user's memberships go with them", async () => {

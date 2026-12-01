@@ -1,0 +1,22 @@
+---
+description: Changelog screenshots must be real browser captures of the product UI
+alwaysApply: true
+---
+
+# Changelog screenshots
+
+Every changelog entry's image is a **real browser screenshot** of the running MailCheap UI (local dashboard with made-up data, or the public page that shows the feature).
+
+## Required
+
+- Capture from a live browser on a local next server (or the live page for a public surface).
+- Show the real product chrome people recognize: sidebar, page header, the feature in place — same class of image as `public/marketing/changelog/readers-first.webp`.
+- 1600×1000 WebP at 16:10 (emulate 1280×800 at 2x), under `public/marketing/changelog/<id>.webp`.
+- Made-up data only (`example.com`, no customer or personal emails).
+
+## Forbidden
+
+- Mockups, Figma-style cards, text on a blank canvas, HTML-to-image of a single component, AI-generated images, or any image that is not a capture of the running app.
+- Shipping a changelog entry with a placeholder or "good enough" fragment. If unsure, compare to `readers-first.webp` and retake.
+
+Details: "The changelog" in `AGENTS.cloud.md`.

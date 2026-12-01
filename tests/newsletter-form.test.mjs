@@ -76,7 +76,13 @@ test("a welcome email saved on while signups confirm shows off, as it doesn't go
 test("the shared address follows the slug; an own domain keeps its address", () => {
 	assert.equal(getDraftFromEmail({ ...saved, slug: "notes" }, sharedDomain), "hello@notes.mailcheapmail.com");
 	assert.equal(hasChanges({ ...saved, slug: "notes" }), true);
-	assert.equal(hasChanges({ ...saved, fromLocal: "jane" }), false, "the shared address takes no name");
+	assert.equal(hasChanges({ ...saved, fromLocal: "jane" }), false, "the name for an own domain waits until one is picked");
+	assert.equal(saved.sharedLocal, "hello");
+	assert.equal(hasChanges({ ...saved, sharedLocal: "jane" }), true);
+	assert.equal(getDraftFromEmail({ ...saved, sharedLocal: "jane", slug: "notes" }, sharedDomain), "jane@notes.mailcheapmail.com");
+	const named = getNewsletterDraft({ newsletter: { ...newsletter, fromEmail: "jane@field-notes.mailcheapmail.com" }, domains: [], sharedDomain });
+	assert.deepEqual([named.sharedLocal, named.fromDomain], ["jane", sharedDomain]);
+	assert.equal(getSlugChanges({ slug: "notes", savedSlug: "field-notes", isShared: true, sharedLocal: "jane", sharedDomain, appUrl: "https://app.example.com" })[0], "Sends from jane@notes.mailcheapmail.com");
 
 	const ownDomain = { ...newsletter, fromEmail: "jane@example.com" };
 	const draft = getNewsletterDraft({ newsletter: ownDomain, domains: [{ domain: "example.com" }], sharedDomain });

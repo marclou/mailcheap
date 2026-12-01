@@ -77,6 +77,7 @@ before(async () => {
 		auth: await import("../lib/auth.js"),
 		authRoute: await import("../app/api/auth/[...all]/route.js"),
 		uploadsRoute: await import("../app/api/uploads/route.js"),
+		videosRoute: await import("../app/api/videos/route.js"),
 		mcpRoute: await import("../app/mcp/route.js"),
 		newsletters: await import("../app/(app)/newsletters/actions.js"),
 		campaigns: await import("../app/(app)/campaigns/actions.js"),
@@ -270,6 +271,14 @@ describe("sessions", () => {
 
 		assert.equal((await upload("same-site")).status, 403);
 		assert.equal((await upload("same-origin")).status, 200);
+		const video = (site) =>
+			as(user, () =>
+				m.videosRoute.POST(
+					new Request(`${APP_URL}/api/videos`, { method: "POST", headers: { "content-type": "application/json", "sec-fetch-site": site }, body: JSON.stringify({ url: "https://example.com/" }) })
+				)
+			);
+		assert.equal((await video("same-site")).status, 403);
+		assert.equal((await video("same-origin")).status, 400, "the dashboard's own get to the action, which wants a video's link");
 
 		// Better Auth leaves its origin check off when NODE_ENV is test; production runs it.
 		const context = await (await m.auth.getAuth()).$context;

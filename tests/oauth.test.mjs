@@ -142,13 +142,14 @@ async function customer(email, { slug } = {}) {
 }
 
 // What the browser does between the app and MailCheap: open the authorization URL, answer the consent page
-// when it shows, and land on the app's redirect URI.
-async function authorizeInBrowser(user, authorizationUrl, { decision = "allow" } = {}) {
+// when it shows, and land on the app's redirect URI. newsletter: the one someone on a team picks there.
+async function authorizeInBrowser(user, authorizationUrl, { decision = "allow", newsletter } = {}) {
 	const response = await as(user, () => m.authRoute.GET(new Request(authorizationUrl, { headers: { cookie: cookieOf(user) } })));
 	assert.equal(response.status, 302, await response.clone().text());
 	const location = new URL(response.headers.get("location"), APP_URL);
 	if (location.pathname !== "/oauth/consent") return location;
-	return new URL(await as(user, () => catchRedirect(m.consent.answerConsentRequest(null, form({ oauth_query: location.search.slice(1), decision })))));
+	const fields = { oauth_query: location.search.slice(1), decision, ...(newsletter && { newsletter }) };
+	return new URL(await as(user, () => catchRedirect(m.consent.answerConsentRequest(null, form(fields)))));
 }
 
 // An MCP client app's side, as the SDK expects it: the client metadata document URL (without one, the client
@@ -196,10 +197,10 @@ async function openClient(provider) {
 
 // The whole connection, as a user goes through it in ChatGPT or Claude: the first request fails with a 401
 // that leads the client to sign-in, the user allows, and the client trades the code for tokens.
-async function connectApp(user, provider = createProvider()) {
+async function connectApp(user, provider = createProvider(), { newsletter } = {}) {
 	const first = await openClient(provider);
 	await assert.rejects(first.connect(), (error) => error.name === "UnauthorizedError");
-	const callback = await authorizeInBrowser(user, provider.saved.authorizationUrl);
+	const callback = await authorizeInBrowser(user, provider.saved.authorizationUrl, { newsletter });
 	assert.ok(callback.searchParams.get("code"), callback.href);
 	await first.transport.finishAuth(callback.searchParams);
 	const second = await openClient(provider);
@@ -294,6 +295,8 @@ before(async () => {
 		signin: await import("../app/signin/actions.js"),
 		consent: await import("../app/oauth/consent/actions.js"),
 		apiKeys: await import("../app/(app)/api-keys/actions.js"),
+		team: await import("../app/(app)/newsletters/team/actions.js"),
+		join: await import("../app/join/actions.js"),
 		contacts: await import("../app/(app)/contacts/actions.js"),
 		newsletters: await import("../app/(app)/newsletters/actions.js"),
 		oauth: await import("../lib/oauth.js"),
@@ -304,6 +307,8 @@ before(async () => {
 		Campaign: (await import("../models/Campaign.js")).default,
 		Contact: (await import("../models/Contact.js")).default,
 		Newsletter: (await import("../models/Newsletter.js")).default,
+		Notification: (await import("../models/Notification.js")).default,
+		TeamMember: (await import("../models/TeamMember.js")).default,
 	};
 	metadataDocuments.set(AGENT.clientId, documentFor(AGENT));
 	users.owner = await customer("oauth-owner@example.com", { slug: "oauth-owner" });
@@ -506,7 +511,7 @@ describe("connecting with the official MCP client", () => {
 		const callback = await authorizeInBrowser(user, authorizationUrl(AGENT, { challenge }), { decision: "deny" });
 		assert.equal(callback.searchParams.get("error"), "access_denied");
 		assert.equal(callback.searchParams.get("code"), null);
-		assert.deepEqual(await m.oauth.listConnectedApps({ ownerId: user.userId }), []);
+		assert.deepEqual(await m.oauth.listConnectedApps({ _id: user.accountId, ownerId: user.userId }), []);
 	});
 
 	test("an app whose document asks for private_key_jwt (as ChatGPT's does) trades the code with a signed assertion", async () => {
@@ -559,7 +564,7 @@ describe("connecting with the official MCP client", () => {
 			assert.deepEqual(result.structuredContent.newsletters.map(({ slug }) => slug), ["oauth-owner"]);
 			await client.close();
 		}
-		const apps = await m.oauth.listConnectedApps({ ownerId: users.owner.userId });
+		const apps = await m.oauth.listConnectedApps({ _id: users.owner.accountId, ownerId: users.owner.userId });
 		assert.deepEqual(
 			apps.filter(({ clientId }) => clientId === GROK_DOCUMENT.client_id).map(({ name, host }) => ({ name, host })),
 			[{ name: "Grok", host: "grok.com" }]
@@ -582,7 +587,7 @@ describe("connecting with the official MCP client", () => {
 			assert.deepEqual(result.structuredContent.newsletters.map(({ slug }) => slug), ["oauth-claude"]);
 			await client.close();
 		}
-		const apps = await m.oauth.listConnectedApps({ ownerId: user.userId });
+		const apps = await m.oauth.listConnectedApps({ _id: user.accountId, ownerId: user.userId });
 		assert.deepEqual(
 			apps.map(({ name, host }) => ({ name, host })).sort((a, b) => a.name.localeCompare(b.name)),
 			[
@@ -641,7 +646,7 @@ describe("connecting with the official MCP client", () => {
 		assert.match(initialized.body.result.instructions, /can't be undone/);
 		assert.doesNotMatch(initialized.body.result.instructions, /change_plan/);
 
-		const apps = await m.oauth.listConnectedApps({ ownerId: user.userId });
+		const apps = await m.oauth.listConnectedApps({ _id: user.accountId, ownerId: user.userId });
 		assert.deepEqual(
 			apps.map(({ name, host }) => ({ name, host })),
 			[{ name: "ChatGPT", host: "chatgpt.com" }]
@@ -681,7 +686,7 @@ describe("registering, as Grok Bot does", () => {
 			const consent = await as(user, () => m.oauth.readOAuthRequest(params));
 			assert.deepEqual(consent.client, { name: "Grok Bot", host: new URL(redirectUri).host }, "the consent page names it and where it goes back to");
 		}
-		const apps = await m.oauth.listConnectedApps({ ownerId: user.userId });
+		const apps = await m.oauth.listConnectedApps({ _id: user.accountId, ownerId: user.userId });
 		assert.deepEqual(
 			apps.map(({ name, host }) => ({ name, host })),
 			[
@@ -894,7 +899,7 @@ describe("connected apps", () => {
 		const refreshed = await postToken({ grant_type: "refresh_token", refresh_token: refreshToken, client_id: AGENT.clientId, resource: MCP_URL });
 		assert.equal(refreshed.status, 400);
 		assert.equal(refreshed.body.error, "invalid_grant", "Claude and ChatGPT start over on invalid_grant");
-		assert.deepEqual(await m.oauth.listConnectedApps({ ownerId: user.userId }), []);
+		assert.deepEqual(await m.oauth.listConnectedApps({ _id: user.accountId, ownerId: user.userId }), []);
 
 		const { challenge } = pkce();
 		const response = await as(user, () => m.authRoute.GET(new Request(authorizationUrl(AGENT, { challenge }), { headers: { cookie: cookieOf(user) } })));
@@ -918,6 +923,83 @@ describe("connected apps", () => {
 		const revoked = await callTool(token, "revoke_connected_app", { id: own.id });
 		assert.deepEqual(revoked.structuredContent, { id: own.id, revoked: true });
 		assert.equal((await mcpRequest(token)).status, 401);
+	});
+});
+
+describe("a team member's connected app", () => {
+	let host;
+	let member;
+
+	before(async () => {
+		host = await customer("oauth-team-owner@example.com", { slug: "oauth-team" });
+		host.newsletterId = String((await m.Newsletter.findOne({ accountId: host.accountId }).lean())._id);
+		host.key = (await as(host, () => m.apiKeys.createApiKey(null, form({ name: "Host", level: "full" })))).key;
+		member = await customer("oauth-team-member@example.com", { slug: "oauth-member" });
+		const invited = await as(host, () => m.team.inviteTeamMember(null, form({ newsletterId: host.newsletterId, name: "Mo", email: member.email, role: "member" })));
+		assert.equal(invited.ok, true, JSON.stringify(invited));
+		const token = /\/join\/([A-Za-z0-9_-]{43})/.exec(platformEmails.findLast(({ to }) => to.includes(member.email)).text)[1];
+		assert.equal(await as(member, () => catchRedirect(m.join.joinTeam(null, form({ token })))), "/");
+	});
+
+	test("works on the shared newsletter they pick, with their role alone, and its owner sees it and disconnects it", async () => {
+		const provider = createProvider();
+		const client = await connectApp(member, provider, { newsletter: host.newsletterId });
+		const token = provider.saved.tokens.access_token;
+		const names = (await client.listTools()).tools.map(({ name }) => name);
+		assert.ok(names.includes("create_campaign") && names.includes("list_connected_apps"));
+		for (const name of ["send_campaign", "list_newsletters", "change_plan", "invite_team_member"]) assert.ok(!names.includes(name), name);
+		const created = await client.callTool({ name: "create_campaign", arguments: { subject: "From Mo's agent", content: "Hello." } });
+		assert.equal(created.structuredContent.newsletterId, host.newsletterId);
+		assert.equal(await m.Campaign.countDocuments({ accountId: host.accountId, subject: "From Mo's agent" }), 1);
+		await client.close();
+
+		const own = await callTool(token, "list_connected_apps");
+		assert.deepEqual(own.structuredContent.connectedApps.map(({ name, member: who }) => [name, who?.name]), [["Agent", "Mo"]]);
+		assert.deepEqual(await m.oauth.listConnectedApps({ _id: member.accountId, ownerId: member.userId }), [], "nothing on their own account");
+		const [shared] = (await callTool(host.key, "list_connected_apps")).structuredContent.connectedApps;
+		assert.deepEqual(shared.member, { name: "Mo", email: member.email, newsletter: "oauth-team" });
+		const notification = await m.Notification.findOne({ accountId: host.accountId, kind: "member-access" }).lean();
+		assert.equal(notification.title, "Mo connected Agent");
+
+		const membership = { accountId: host.accountId, email: member.email };
+		const { joinedAt } = await m.TeamMember.findOne(membership).lean();
+		await m.TeamMember.updateOne(membership, { $set: { joinedAt: new Date(Date.now() + 60_000) } });
+		assert.equal((await mcpRequest(token)).status, 401, "connected before they last joined");
+		await m.TeamMember.updateOne(membership, { $set: { joinedAt } });
+		assert.equal((await mcpRequest(token)).status, 200);
+
+		assert.deepEqual((await callTool(host.key, "revoke_connected_app", { id: shared.id })).structuredContent, { id: shared.id, revoked: true });
+		assert.equal((await mcpRequest(token)).status, 401);
+	});
+
+	test("asks which newsletter every time, refuses one that isn't shared with them, and goes with them when they leave the team", async () => {
+		const { challenge } = pkce();
+		const response = await as(member, () => m.authRoute.GET(new Request(authorizationUrl(AGENT, { challenge }), { headers: { cookie: cookieOf(member) } })));
+		const location = new URL(response.headers.get("location"), APP_URL);
+		assert.equal(location.pathname, "/oauth/consent");
+		const strangers = String((await m.Newsletter.findOne({ accountId: users.stranger.accountId }).lean())._id);
+		const forged = await as(member, () =>
+			m.consent.answerConsentRequest(null, form({ oauth_query: location.search.slice(1), decision: "allow", newsletter: strangers }))
+		);
+		assert.equal(forged.error, "This newsletter isn't shared with you anymore. Pick another one.");
+
+		const ownProvider = createProvider();
+		const ownClient = await connectApp(member, ownProvider);
+		const listed = await ownClient.callTool({ name: "list_newsletters", arguments: {} });
+		assert.deepEqual(listed.structuredContent.newsletters.map(({ slug }) => slug), ["oauth-member"], "their own account, as its owner");
+		await ownClient.close();
+		await (await connectApp(member, createProvider(), { newsletter: host.newsletterId })).close();
+		const moved = await callTool(ownProvider.saved.tokens.access_token, "list_campaigns");
+		assert.ok(moved.structuredContent.campaigns.every(({ newsletterId }) => newsletterId === host.newsletterId), "an app works where it was connected last");
+
+		const { _id } = await m.TeamMember.findOne({ accountId: host.accountId, email: member.email }).lean();
+		assert.deepEqual(await as(host, () => m.team.removeTeamMember(host.newsletterId, String(_id))), { ok: true });
+		assert.equal((await mcpRequest(ownProvider.saved.tokens.access_token)).status, 401);
+		assert.deepEqual((await callTool(host.key, "list_connected_apps")).structuredContent.connectedApps, []);
+
+		await (await connectApp(host, createProvider())).close();
+		const direct = await as(host, () => m.authRoute.GET(new Request(authorizationUrl(AGENT, { challenge: pkce().challenge }), { headers: { cookie: cookieOf(host) } })));
+		assert.equal(new URL(direct.headers.get("location")).origin, "https://agent.example.test", "without a team, an app connected already goes straight back");
 	});
 });
 

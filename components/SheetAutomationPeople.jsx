@@ -156,6 +156,7 @@ function describePlace(person) {
 	const when = person.nextAt ? new Date(person.nextAt) : null;
 	const due = when && when.getTime() > Date.now() ? `on ${formatDate(when)}` : "soon";
 	if (person.atCondition) return `At a condition, ${due}`;
+	if (person.atAction) return `At an action, ${due}`;
 	if (!person.nextEmail) return "On the way";
 	return `Email ${person.nextEmail.number} ${due}`;
 }

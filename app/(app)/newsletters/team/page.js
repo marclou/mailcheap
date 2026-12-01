@@ -33,8 +33,8 @@ export default async function TeamPage() {
 			</HeaderPage>
 			<div className="flex flex-col gap-4">
 				<p className="text-sm text-pretty text-muted-foreground animate-enter">
-					Invite up to {MAX_TEAM_MEMBERS} people to work on {selected.name} with you. Admins can do everything on it except billing,
-					domains and API keys; members write drafts and add contacts.{" "}
+					Invite up to {MAX_TEAM_MEMBERS} people to work on {selected.name} with you. Admins can do everything on it except billing
+					and domains; members write drafts and add contacts.{" "}
 					{!isCloud() && "On this server, they also need to be on ALLOWED_EMAILS to sign in. "}
 					<LinkHelp article="team" />
 				</p>

@@ -805,6 +805,13 @@ html:has([data-campaign-steps], [data-automation-canvas]):not(:has([data-sidebar
   & img {
     background: var(--image-backdrop, transparent);
   }
+  & [data-video] > a {
+    display: block;
+  }
+  & [data-video][data-selected] img {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
   & small {
     display: block;
     margin: -1.25em 0 2em;

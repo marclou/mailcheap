@@ -22,7 +22,7 @@ import { rootDomain } from "@/lib/root-domain";
 import {
 	getEmailDomain,
 	getOwnDomainLocalPart,
-	getSharedAddress,
+	getNewsletterSharedAddress,
 	isOnSharedDomain,
 	isSharedSenderReady,
 	withActiveProvider,
@@ -109,7 +109,7 @@ export default async function DomainsPage() {
 								key={String(newsletter._id)}
 								icon={<Mail className="size-4 text-muted-foreground" />}
 								label="Shared address"
-								detail={<span className="font-mono text-xs">{getSharedAddress(newsletter.slug, sharedDomain)}</span>}
+								detail={<span className="font-mono text-xs">{getNewsletterSharedAddress(newsletter, sharedDomain)}</span>}
 								end={<TextStatus {...getSharedStatus(newsletter, { sharedDomain, isProviderSetUp, hasPlan })} className="shrink-0 text-xs" />}
 								stagger={domains.length + stillShared.length + 2 + index}
 							/>

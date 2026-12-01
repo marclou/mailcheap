@@ -45,7 +45,7 @@ export default function NewslettersPage() {
 				<li>
 					<strong>Slug</strong>: lowercase letters, digits and dashes.
 					{sharedDomain
-						? ` Your shared address (hello@slug.${sharedDomain}) and your website (slug.${sharedDomain}) follow it, so changing it moves them.`
+						? ` Your shared address (hello@slug.${sharedDomain}, or the name you picked before the @) and your website (slug.${sharedDomain}) follow it, so changing it moves them.`
 						: " Your website's address follows it."}
 					{hasOwnHost && " A website on your own domain stays there."}{" "}
 					A few names like www, api or mail are kept by MailCheap.
@@ -64,7 +64,8 @@ export default function NewslettersPage() {
 					<strong>From name</strong>: the name in your readers&apos; inbox.
 				</li>
 				<li>
-					<strong>From email</strong>: {sharedDomain ? "the shared address, or " : ""}an address at a domain you added on the{" "}
+					<strong>From email</strong>: {sharedDomain ? "the shared address, with the name before the @ you pick, or " : ""}an address at a domain
+					you added on the{" "}
 					<LinkApp href="/domains">Domains page</LinkApp>. <Link href={getHelpHref("sender-addresses")}>Sender addresses and domains</Link>
 				</li>
 				<li>
@@ -86,7 +87,8 @@ export default function NewslettersPage() {
 			<p>
 				Each newsletter has a public website with a page for each issue and a signup form. It&apos;s on for new newsletters and goes
 				live after your first issue. On the <LinkApp href="/newsletters/website">Website page</LinkApp>, you set its description (one
-				sentence under the name and in the subscribe popup), your author bio and photo, your social links and the{" "}
+				sentence under the name and in the subscribe popup), your author bio and photo, your social links, the{" "}
+				<Link href={getHelpHref("website", "texts")}>signup texts</Link> readers read in your language, and the{" "}
 				<Link href={getHelpHref("website-analytics")}>analytics tools</Link> it loads
 				{hasOwnHost && (
 					<>

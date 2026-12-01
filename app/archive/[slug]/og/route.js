@@ -6,8 +6,9 @@ import { countReaders, getArchiveIssue, getArchiveNewsletter } from "@/lib/archi
 import { getArchiveUrls } from "@/lib/archive-hosts";
 import { getIssueDate } from "@/lib/archive-issues";
 import { SHARE_IMAGE_SIZE } from "@/lib/archive-seo";
-import { formatDate, formatNumber } from "@/lib/format";
+import { formatDate } from "@/lib/format";
 import { readLogo } from "@/lib/og-image";
+import { MIN_READERS_SHOWN, fillReaders, getReaderTexts } from "@/lib/reader-texts";
 import { getIssueBackground, getShareCardColors } from "@/lib/share-card";
 import { THEME_MODES, getPreset, getPresetMode, resolveTheme } from "@/lib/themes";
 
@@ -36,7 +37,11 @@ export async function GET(request, { params }) {
 
 	const [logo, readers] = await Promise.all([readLogo(newsletter.imageUrl), countReaders(newsletter)]);
 	const domain = new URL(getArchiveUrls(newsletter).siteIndex).host;
-	const footer = issue ? formatDate(getIssueDate(issue)) : readers >= 100 ? `Join ${formatNumber(readers)} readers` : "";
+	const footer = issue
+		? formatDate(getIssueDate(issue))
+		: readers >= MIN_READERS_SHOWN
+			? fillReaders(getReaderTexts(newsletter.texts).join, readers)
+			: "";
 	const theme = resolveTheme(newsletter.theme);
 	const mode = THEME_MODES.includes(askedMode) ? askedMode : getPresetMode(getPreset(theme.id));
 

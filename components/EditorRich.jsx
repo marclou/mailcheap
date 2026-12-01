@@ -8,6 +8,7 @@ import StarterKit from "@tiptap/starter-kit";
 import { CalloutBlock } from "@/components/BlockCallout";
 import { HtmlBlock, editHtmlBlock } from "@/components/BlockHtml";
 import { Section, SectionsContext } from "@/components/BlockSection";
+import { VideoBlock } from "@/components/BlockVideo";
 import DialogContactFields from "@/components/DialogContactFields";
 import DialogImagePicker from "@/components/DialogImagePicker";
 import GutterProblems from "@/components/GutterProblems";
@@ -88,6 +89,7 @@ export default function EditorRich({
 			CalloutBlock.configure({ newsletter }),
 			ButtonBlock.configure({ newsletter, onEditLink: () => setIsEditingButtonLink(true) }),
 			HtmlBlock.configure({ newsletter }),
+			VideoBlock,
 			Section,
 			BlockHandle,
 			UndoDelete,

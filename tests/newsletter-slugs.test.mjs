@@ -123,6 +123,59 @@ describe("checking a slug", () => {
 	});
 });
 
+describe("the name before the @ on the shared address", () => {
+	function saveFrom(user, fromEmail, slug = "name-notes") {
+		return as(user, () =>
+			m.newsletters.saveNewsletter(null, form({ id: user.newsletterId, name: "Notes", slug, fromEmail, postalAddress: "1 Main St, Paris", archiveEnabled: "on" }))
+		);
+	}
+	const stored = async (user) => (await m.Newsletter.findOne({ accountId: user.accountId, _id: user.newsletterId }).lean()).fromEmail;
+
+	test("is its owner's to pick, follows a new slug, and shows in the API", async () => {
+		const user = await customer("name-pick@example.com", "name-notes");
+		assert.equal(await stored(user), "hello@name-notes.mailcheap.ai");
+		assert.equal((await saveFrom(user, "Jane.Doe@name-notes.mailcheap.ai")).ok, true);
+		assert.equal(await stored(user), "jane.doe@name-notes.mailcheap.ai");
+
+		const general = form({ id: user.newsletterId, section: "general", name: "Notes", slug: "renamed-notes" });
+		assert.equal((await as(user, () => m.newsletters.saveNewsletter(null, general))).ok, true);
+		assert.equal(await stored(user), "jane.doe@renamed-notes.mailcheap.ai");
+		const renamed = await callApi("PATCH", `/api/v1/newsletters/${user.newsletterId}`, { key: user.key, body: { slug: "named-notes" } });
+		assert.equal(renamed.body.fromEmail, "jane.doe@named-notes.mailcheap.ai");
+		const newsletter = (await callApi("GET", `/api/v1/newsletters/${user.newsletterId}`, { key: user.key })).body;
+		assert.deepEqual([newsletter.fromEmail, newsletter.sharedAddress], ["jane.doe@named-notes.mailcheap.ai", "jane.doe@named-notes.mailcheap.ai"]);
+		const { sharedAddresses } = (await callApi("GET", "/api/v1/domains", { key: user.key })).body;
+		assert.equal(sharedAddresses[0].fromEmail, "jane.doe@named-notes.mailcheap.ai");
+
+		const patched = await callApi("PATCH", `/api/v1/newsletters/${user.newsletterId}`, { key: user.key, body: { fromEmail: "notes@named-notes.mailcheap.ai" } });
+		assert.equal(patched.status, 200);
+		assert.equal(patched.body.fromEmail, "notes@named-notes.mailcheap.ai");
+	});
+
+	test("never passes for a mailbox of the domain or an account, billing or support team, nor on MailCheap Cloud for a brand", async () => {
+		const user = await customer("name-refused@example.com", "refused-notes");
+		for (const name of ["billing", "support", "postmaster", "acme-billing"]) {
+			assert.deepEqual(await saveFrom(user, `${name}@refused-notes.mailcheap.ai`, "refused-notes"), { error: `${name}@ isn't available, pick another name` }, name);
+		}
+		assert.deepEqual(await saveFrom(user, "ja..ne@refused-notes.mailcheap.ai", "refused-notes"), {
+			error: "The name before the @ can use lowercase letters, numbers, dots, dashes and underscores",
+		});
+		for (const name of ["paypal", "google-ads"]) {
+			assert.deepEqual(await saveFrom(user, `${name}@refused-notes.mailcheap.ai`, "refused-notes"), { error: `${name}@ isn't available, pick another name` }, name);
+		}
+		const api = await callApi("PATCH", `/api/v1/newsletters/${user.newsletterId}`, { key: user.key, body: { fromEmail: "security@refused-notes.mailcheap.ai" } });
+		assert.equal(api.status, 400);
+		assert.deepEqual([api.body.error.code, api.body.error.message], ["validation_failed", "security@ isn't available, pick another name"]);
+		assert.equal(await stored(user), "hello@refused-notes.mailcheap.ai");
+
+		const selfHosted = { MAILCHEAP_CLOUD: "", ALLOWED_EMAILS: "name-refused@example.com" };
+		assert.equal((await withEnv(selfHosted, () => saveFrom(user, "paypal@refused-notes.mailcheap.ai", "refused-notes"))).ok, true);
+		assert.deepEqual(await withEnv(selfHosted, () => saveFrom(user, "billing@refused-notes.mailcheap.ai", "refused-notes")), {
+			error: "billing@ isn't available, pick another name",
+		});
+	});
+});
+
 describe("slugs in the database", () => {
 	test("a unique index refuses a second newsletter with a slug, whatever checks it skipped", async () => {
 		await m.Newsletter.init();

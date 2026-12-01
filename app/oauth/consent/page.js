@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { AppWindow, ArrowLeftRight, Check } from "lucide-react";
 import { switchAccount } from "@/app/oauth/consent/actions";
@@ -6,16 +7,22 @@ import ButtonSignout from "@/components/ButtonSignout";
 import FormConsent from "@/components/FormConsent";
 import LogoMailcheap from "@/components/LogoMailcheap";
 import { SiteAnalytics } from "@/components/SiteExtensions";
+import { scoped } from "@/lib/account-scope";
 import { hasActiveSubscription, isDeletionPending } from "@/lib/account-state";
 import { getCurrentAccount } from "@/lib/auth";
 import { isCloud } from "@/lib/config";
+import { NEWSLETTER_COOKIE } from "@/lib/newsletters";
 import { readOAuthRequest } from "@/lib/oauth";
-import { getConsentAccess, isLoopbackRedirect, isOpenAiClient } from "@/lib/oauth-rules";
+import { OWN_ACCOUNT_CHOICE, getConsentAccess, isLoopbackRedirect, isOpenAiClient } from "@/lib/oauth-rules";
+import { findSharedNewsletters } from "@/lib/team";
+import { OWNER_ROLE, ROLE_LABELS } from "@/lib/team-rules";
+import Newsletter from "@/models/Newsletter";
 
 export const metadata = { title: "Connect an app" };
 
 // Better Auth sends people here with the app's signed authorization request when it needs their consent (and
-// for prompt=select_account). The app gets the same access as a full access API key, but for what OpenAI's leave out.
+// for prompt=select_account, and every time for someone on a newsletter's team, who picks the newsletter it works on).
+// The app gets the same access as a full access API key, but for what OpenAI's leave out, and a team member's role.
 export default async function ConsentPage({ searchParams }) {
 	const oauthRequest = await readOAuthRequest(await searchParams);
 	if (!oauthRequest || oauthRequest.isExpired) return <Expired />;
@@ -28,6 +35,7 @@ export default async function ConsentPage({ searchParams }) {
 	const access = getConsentAccess({ clientId, scopes });
 	const isOpenAi = isOpenAiClient(clientId);
 	const hasPlan = hasActiveSubscription(current.account);
+	const { choices, defaultChoice } = await findChoices(current);
 
 	return (
 		<main className="flex min-h-dvh items-center justify-center px-4 py-16">
@@ -74,23 +82,30 @@ export default async function ConsentPage({ searchParams }) {
 						This app runs on your computer ({redirectHost}). Allow it only if you started this connection.
 					</p>
 				)}
-				{isCloud() && !hasPlan && (
-					<p className="mt-4 text-center text-sm text-pretty text-muted-foreground">
-						Your account has no plan yet. {!isOpenAi && `${client.name} can open checkout for you, or `}
-						<Link
-							href="/billing"
-							target="_blank"
-							rel="noopener noreferrer"
-							className="text-foreground underline decoration-foreground/30 underline-offset-4 hover:decoration-foreground"
-						>
-							{isOpenAi ? "Pick one here" : "pick one here"}
-						</Link>
-						.
-					</p>
-				)}
 
 				<div className="mt-6">
-					<FormConsent oauthQuery={query} />
+					<FormConsent
+						oauthQuery={query}
+						choices={choices}
+						defaultChoice={defaultChoice}
+						ownNote={
+							isCloud() &&
+							!hasPlan && (
+								<p className="text-center text-sm text-pretty text-muted-foreground">
+									Your account has no plan yet. {!isOpenAi && `${client.name} can open checkout for you, or `}
+									<Link
+										href="/billing"
+										target="_blank"
+										rel="noopener noreferrer"
+										className="text-foreground underline decoration-foreground/30 underline-offset-4 hover:decoration-foreground"
+									>
+										{isOpenAi ? "Pick one here" : "pick one here"}
+									</Link>
+									.
+								</p>
+							)
+						}
+					/>
 				</div>
 				<p className="mt-4 text-center text-xs text-pretty text-muted-foreground">
 					Then you go back to {redirectHost}. Disconnect it anytime on the API keys page.
@@ -112,6 +127,36 @@ function Expired() {
 			{SiteAnalytics && <SiteAnalytics />}
 		</main>
 	);
+}
+
+// The newsletters someone on a team can connect the app to: their own account's, then each shared with them, with
+// their role. The one open in the dashboard comes picked. None for everyone else: the app works in their account.
+async function findChoices(current) {
+	const shared = await findSharedNewsletters(current.user.id, "name imageUrl");
+	if (shared.length === 0) return { choices: [], defaultChoice: OWN_ACCOUNT_CHOICE };
+	const [own, cookieStore] = await Promise.all([
+		Newsletter.find(scoped(current.account)).sort({ createdAt: 1, _id: 1 }).select({ name: 1, imageUrl: 1 }).lean(),
+		cookies(),
+	]);
+	const toNewsletter = ({ name, imageUrl }) => ({ name, imageUrl: imageUrl ?? null });
+	const choices = [
+		{
+			value: OWN_ACCOUNT_CHOICE,
+			name: own.length === 1 ? own[0].name : "Your account",
+			detail: own.length > 1 ? `${own.length} newsletters · ${ROLE_LABELS[OWNER_ROLE]}` : ROLE_LABELS[OWNER_ROLE],
+			newsletter: own.length === 1 ? toNewsletter(own[0]) : null,
+		},
+		...shared.map((newsletter) => ({
+			value: String(newsletter._id),
+			name: newsletter.name,
+			detail: ROLE_LABELS[newsletter.team.role],
+			note: `On ${newsletter.name}, it does only what you do there as ${newsletter.team.role === "admin" ? "an admin" : "a member"}.`,
+			newsletter: toNewsletter(newsletter),
+		})),
+	];
+	const savedId = cookieStore.get(NEWSLETTER_COOKIE)?.value;
+	const fallback = own.length > 0 ? OWN_ACCOUNT_CHOICE : choices[1].value;
+	return { choices, defaultChoice: choices.some(({ value }) => value === savedId) ? savedId : fallback };
 }
 
 function getHost(value) {

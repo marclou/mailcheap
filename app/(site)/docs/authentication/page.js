@@ -2,7 +2,7 @@ import Link from "next/link";
 import BlockCode from "@/components/BlockCode";
 import HeaderDocs from "@/components/HeaderDocs";
 import LinkApp from "@/components/LinkApp";
-import { MAX_ACTIVE_API_KEYS } from "@/lib/actions/api-keys";
+import { MAX_ACTIVE_API_KEYS, MAX_MEMBER_API_KEYS } from "@/lib/actions/api-keys";
 import { SIGNUPS_PER_KEY, SIGNUPS_PER_VISITOR } from "@/lib/actions/contacts";
 import { SLUG_CHANGES } from "@/lib/newsletters";
 import { ACTIONS } from "@/lib/actions/registry";
@@ -43,6 +43,12 @@ export default function AuthenticationPage() {
 					. They start with <Code>mc_</Code> and are shown once: MailCheap only keeps
 					their hash, their first characters and when they were last used. The REST API and the MCP server take the same header. An
 					account has up to {MAX_ACTIVE_API_KEYS} active keys.
+				</p>
+				<p className="mt-3">
+					On a newsletter shared with you, the keys you create with it open in the dashboard work on that newsletter alone, with your
+					role on its team, up to {MAX_MEMBER_API_KEYS} of them. Endpoints your role doesn&apos;t run answer{" "}
+					<Code>403 forbidden</Code>, and its owner&apos;s other newsletters <Code>404 not_found</Code>. They stop once you&apos;re
+					off the team.
 				</p>
 				<BlockCode title="Header" className="mt-4" code="Authorization: Bearer mc_…" />
 			</Section>

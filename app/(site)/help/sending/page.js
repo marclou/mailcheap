@@ -308,7 +308,8 @@ export default function SendingPage() {
 						your readers: people who opened, clicked or confirmed, signed up on your forms in the last {NEVER_ENGAGED.days} days, or
 						opened on the platform you imported them from. Everyone else gets your{" "}
 						<Link href={getHelpHref("list-cleanup", "last-chance-email")}>last-chance email</Link> instead, where a click keeps them,
-						and so does everyone you&apos;ve emailed who was on your list then at your next issue. Contacts you&apos;ve never emailed
+						and so do the people it already reached who haven&apos;t opened, at their next issue. The rest of your list isn&apos;t
+						affected: a segment it didn&apos;t go to keeps getting your issues as usual. Contacts you&apos;ve never emailed
 						are left out of that issue and stay active: your next issues reach them <a href="#first-send">in steps</a>, like
 						everyone you&apos;ve never emailed. The bell tells you how many it asked and left out, and Gmail readers get the rest
 						from the next day. There&apos;s nothing to do: your issues keep going out to the people who read them.

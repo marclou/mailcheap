@@ -13,7 +13,10 @@ export function useSubscribe() {
 
 export default function ProviderSubscribe({ newsletter, readers, children }) {
 	const [openedBy, setOpenedBy] = useState(null);
-	const value = useMemo(() => ({ open: (source = "reader") => setOpenedBy(source) }), []);
+	const value = useMemo(
+		() => ({ open: (source = "reader") => setOpenedBy(source), label: newsletter.texts.subscribe }),
+		[newsletter.texts.subscribe]
+	);
 
 	function onOpenChange(open) {
 		if (open) return;

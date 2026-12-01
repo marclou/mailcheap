@@ -47,6 +47,9 @@ const contactSchema = new mongoose.Schema(
 		ignoredIssues: { type: Number },
 		lastEngagedAt: { type: Date },
 		lastChanceAt: { type: Date },
+		// When a send that reached them went on to its readers only (lib/sending.js narrowSend): not a reader by their next
+		// issue, they get the last-chance email instead.
+		readersOnlyAt: { type: Date },
 		// Its welcome or confirmation email waits for the review of who sends its newsletter (lib/signup-holds.js): since
 		// when. It goes out once the newsletter passes.
 		signupHeldAt: { type: Date },

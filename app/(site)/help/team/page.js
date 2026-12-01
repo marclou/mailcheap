@@ -33,7 +33,7 @@ export default function TeamPage() {
 			<ul>
 				<li>
 					<strong>Admins</strong> do everything on the newsletter: write, send and schedule its issues, look after its contacts and
-					segments, import, export and delete them, and change its settings. Billing, sending domains, API keys, the team and the
+					segments, import, export and delete them, and change its settings. Billing, sending domains, the team and the
 					newsletter&apos;s summary email stay yours.
 				</li>
 				<li>
@@ -47,9 +47,14 @@ export default function TeamPage() {
 			<h2 id="shared">Working on a shared newsletter</h2>
 			<p>
 				The newsletter menu, at the top of the sidebar, lists the newsletters shared with you under Shared with you, with your
-				role on each. Pick one to work on it; your own account, its newsletters, billing and API keys, stays as it is. Team members
-				work from the dashboard: API keys and connected AI assistants reach only their own account&apos;s newsletters.{" "}
-				<Link href={getHelpHref("api-and-ai")}>API and AI assistants</Link>
+				role on each. Pick one to work on it; your own account, its newsletters, billing and API keys, stays as it is.
+			</p>
+			<p>
+				Your scripts and AI assistants work on it too, with your role. With the newsletter open, create a key on the{" "}
+				<LinkApp href="/api-keys">API keys page</LinkApp>: it reaches that newsletter alone. An assistant you connect with your
+				sign-in asks which newsletter it works on. The newsletter&apos;s owner sees your keys and connected apps on their API keys
+				page, gets a notification for each new one, and can revoke any.{" "}
+				<Link href={getHelpHref("api-and-ai", "team")}>API and AI assistants</Link>
 			</p>
 
 			<h2 id="together">Writing a draft together</h2>
@@ -68,7 +73,8 @@ export default function TeamPage() {
 			<h2 id="change">Changing a role or removing someone</h2>
 			<p>
 				On the <LinkApp href="/newsletters/team">Team page</LinkApp>, pick another role next to their name, or remove them from its
-				menu: their access ends at their next click, and the drafts and contacts they added stay. A waiting invitation can be sent
+				menu: their access ends at their next click, their API keys and connected apps on the newsletter stop, and the drafts and
+				contacts they added stay. A waiting invitation can be sent
 				again, with a new link, or canceled the same way.
 			</p>
 		</ArticleHelp>

@@ -63,7 +63,7 @@ const NEWSLETTER_ITEMS = [
 
 const ACCOUNT_ITEMS = [
 	{ href: "/domains", label: "Domains", icon: Globe, role: OWNER_ROLE },
-	{ href: "/api-keys", label: "API keys", icon: KeyRound, role: OWNER_ROLE },
+	{ href: "/api-keys", label: "API keys", icon: KeyRound },
 ];
 
 const ADMIN_ITEM = { href: "/admin", label: "Admin", icon: Shield };

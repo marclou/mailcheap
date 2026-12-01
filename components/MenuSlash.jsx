@@ -20,6 +20,7 @@ import {
 	Plus,
 	RectangleHorizontal,
 	SquareDashed,
+	SquarePlay,
 	TextQuote,
 	UserRound,
 } from "lucide-react";
@@ -496,6 +497,12 @@ const SLASH_ITEMS = [
 	{ title: "Quote", keywords: "blockquote", icon: TextQuote, run: (chain) => chain.setBlockquote() },
 	{ title: "Divider", keywords: "hr separator line", icon: Minus, run: (chain) => chain.setHorizontalRule() },
 	{ title: "Image", keywords: "picture photo upload library", icon: ImagePlus, run: (chain) => chain, isImage: true },
+	{
+		title: "Video",
+		keywords: "youtube vimeo movie film clip watch embed",
+		icon: SquarePlay,
+		run: (chain) => chain.insertContent({ type: "videoBlock", attrs: { isNew: true } }),
+	},
 	{
 		title: "Button",
 		keywords: "cta call to action link",

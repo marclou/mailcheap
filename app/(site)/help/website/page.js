@@ -7,6 +7,7 @@ import { getArchiveCnameTarget, getSharedDomain, isCloud } from "@/lib/config";
 import { formatNumber } from "@/lib/format";
 import { getHelpHref, getHelpPageMetadata } from "@/lib/help";
 import { getSignupScale } from "@/lib/plans";
+import { MIN_READERS_SHOWN, READER_TEXT_DEFAULTS, READERS_TAG } from "@/lib/reader-texts";
 import { SIGNUP_FORM_LIMITS, SIGNUP_FORM_RATE_LIMITS, SIGNUP_FORM_TRIGGER_LABELS, SIGNUP_FORM_TRIGGER_RULES } from "@/lib/signup-form";
 
 export const metadata = getHelpPageMetadata("website");
@@ -207,6 +208,44 @@ export default function WebsitePage() {
 				suggestion when the address looks misspelled.{isCloud() && " The form also checks that a real browser sent it."}
 			</p>
 
+			<h2 id="texts">Signup texts</h2>
+			<p>
+				What readers read as they sign up is yours to write, in your words and your readers&apos; language: in the Signup texts card
+				of the <LinkApp href="/newsletters/website">Website section</LinkApp>. They show on your website and on every signup form on
+				your own site.
+			</p>
+			<ul>
+				<li>
+					<strong>Subscribe button</strong>: your website&apos;s, at the top of every page and in its forms. A form on your own site has
+					its own, on its page in <LinkApp href="/newsletters/form">Signup forms</LinkApp>.
+				</li>
+				<li>
+					<strong>Reader count</strong>: under the home page&apos;s form and at the top of the popup, once you have{" "}
+					{formatNumber(MIN_READERS_SHOWN)} readers. <code>{READERS_TAG}</code> becomes their number, as in &ldquo;
+					{READER_TEXT_DEFAULTS.join}&rdquo;.
+				</li>
+				<li>
+					<strong>Under the form</strong>: the line that follows, &ldquo;{READER_TEXT_DEFAULTS.free}&rdquo; until you write yours.
+				</li>
+				<li>
+					<strong>After signing up</strong>: the title and text readers see once they&apos;re in.
+				</li>
+				<li>
+					<strong>Before they confirm</strong>: with confirmed opt-in on, the title and text that send them to the confirmation email,
+					with the address it went to.
+				</li>
+			</ul>
+			<FigureHelp
+				src="/help/website/texts.webp"
+				alt="The Signup texts card on the Website page, its fields written in Spanish: the subscribe button, the reader count with {readers}, the line under the form, and the texts after signing up and before confirming."
+				caption="Signup texts in your readers' language"
+			/>
+			<p>
+				An empty field keeps MailCheap&apos;s text, which it shows in grey. The confirmation and welcome emails are yours to write
+				too, in <LinkApp href="/newsletters/signups">Confirm signups</LinkApp> and{" "}
+				<LinkApp href="/newsletters/welcome">Welcome email</LinkApp>. AI assistants and the API set the texts with update_newsletter.
+			</p>
+
 			<h2 id="form-on-your-site">A signup form on your own site</h2>
 			<p>
 				Turn on Take signups on your site on the <LinkApp href="/newsletters/form">Signup forms page</LinkApp>, in the{" "}
@@ -266,6 +305,10 @@ export default function WebsitePage() {
 				your newsletter&apos;s name and description, and follow them until you write your own. Clear one to hide it. Turn on First
 				name to ask for it above the email, so <code>{"{{first_name|there}}"}</code> can greet new readers by it; they can leave it
 				empty. <Link href={getHelpHref("writing", "first-name")}>Names and fields in your emails</Link>
+			</p>
+			<p>
+				What a form says once someone signed up, or while they confirm, is your website&apos;s:{" "}
+				<a href="#texts">signup texts</a>.
 			</p>
 			<p>Where to paste it:</p>
 			<ul>

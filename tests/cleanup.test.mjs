@@ -100,7 +100,7 @@ test("an import that says they never opened the platform's emails counts those, 
 	);
 });
 
-test("after a send went on to its readers only, everyone who joined before it and isn't a reader gets the last-chance email", () => {
+test("a send's next steps after it went on to its readers only: everyone who joined before and isn't a reader gets the last-chance email", () => {
 	const narrowed = { ...ON, readersOnlyAt: daysAgo(1) };
 	const joined = (days, fields = {}) =>
 		contact("joined", { subscribedAt: daysAgo(days), ignoredIssues: 1, lastIssueAt: daysAgo(3), lastSentAt: daysAgo(3), ...fields });
@@ -119,6 +119,20 @@ test("after a send went on to its readers only, everyone who joined before it an
 	assert.equal(isReader({ formSignupAt: daysAgo(NEVER_ENGAGED.days) }, NOW), false);
 	assert.equal(isReader({ imported: { openRate: 0, clickRate: 0 } }, NOW), false);
 	assert.equal(isReader({}, NOW), false);
+});
+
+test("after a send went on to its readers only, the people it reached get the last-chance email at their next issue, and the rest of the list keeps the usual counts", () => {
+	const mailedOnce = (fields = {}) =>
+		contact("mailed", { subscribedAt: daysAgo(20), ignoredIssues: 1, lastIssueAt: daysAgo(5), lastSentAt: daysAgo(5), ...fields });
+	const reached = { readersOnlyAt: daysAgo(4) };
+	assert.equal(getCleanupAction(mailedOnce(reached), ON, NOW), "lastChance");
+	assert.equal(getCleanupAction(mailedOnce(), ON, NOW), "issue", "another segment, one issue in");
+	assert.equal(getCleanupAction(mailedOnce({ ignoredIssues: 3, subscribedAt: daysAgo(30) }), ON, NOW), "lastChance", "the usual counts");
+	assert.equal(getCleanupAction(mailedOnce({ ...reached, lastOpenAt: daysAgo(2) }), ON, NOW), "issue", "a reader since");
+	assert.equal(getCleanupAction(mailedOnce({ ...reached, formSignupAt: daysAgo(10) }), ON, NOW), "issue", "a form signed them up lately");
+	assert.equal(getCleanupAction(mailedOnce({ ...reached, lastChanceAt: daysAgo(1) }), ON, NOW), "waiting", "asked already");
+	assert.equal(getCleanupAction(contact("never", { ...reached, subscribedAt: daysAgo(20) }), ON, NOW), "issue", "never emailed");
+	assert.equal(getCleanupAction(mailedOnce(reached), { ...ON, enabled: false }, NOW), "issue");
 });
 
 test("after a send went on to its readers only, contacts it never emailed stay new to its sends: they get the issue, not dormant", () => {

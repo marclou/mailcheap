@@ -40,8 +40,9 @@ import {
 } from "@/lib/newsletter-form";
 import { getSlugFormatProblem } from "@/lib/newsletter-settings";
 import { ADD_DOMAIN_PATH, DOMAINS_PATH, MAX_AUTHOR_BIO_LENGTH, MAX_DESCRIPTION_LENGTH } from "@/lib/newsletters";
+import { MIN_READERS_SHOWN, READER_TEXT_DEFAULTS, READER_TEXT_LIMITS, READERS_TAG } from "@/lib/reader-texts";
 import { REVIEW_REPLY } from "@/lib/review-reply";
-import { getSharedAddress } from "@/lib/sender-rules";
+import { DEFAULT_SHARED_LOCAL_PART, getSharedAddress } from "@/lib/sender-rules";
 import { slugify } from "@/lib/slug";
 import { describeTestRecipients } from "@/lib/test-email-rules";
 import { toast } from "@/lib/toast";
@@ -229,6 +230,7 @@ function SectionGeneral({ draft, setDraft, set, newsletter, sharedDomain, appUrl
 								savedSlug,
 								archiveHost: newsletter.archiveHost,
 								isShared,
+								sharedLocal: draft.sharedLocal,
 								sharedDomain,
 								appUrl,
 							})}
@@ -252,8 +254,8 @@ function SectionGeneral({ draft, setDraft, set, newsletter, sharedDomain, appUrl
 
 function SectionSender({ draft, set, update, newsletter, domains, sharedDomain, fromEmail, defaultPostalAddress, authors }) {
 	const postalAddressRef = useRef(null);
-	const { slug, fromName, fromLocal, fromDomain, postalAddress } = draft;
-	const sharedAddress = sharedDomain ? getSharedAddress(slug || "slug", sharedDomain) : null;
+	const { slug, fromName, fromLocal, fromDomain, sharedLocal, postalAddress } = draft;
+	const sharedAddress = sharedDomain ? getSharedAddress(slug || "slug", sharedDomain, sharedLocal) : null;
 	const isShared = Boolean(sharedDomain) && fromDomain === sharedDomain;
 	const isDomainUnverified = !isShared && domains.some(({ domain, verified }) => domain === fromDomain && !verified);
 	const fromHint = getFromHint({
@@ -277,13 +279,16 @@ function SectionSender({ draft, set, update, newsletter, domains, sharedDomain, 
 				<span className="flex flex-wrap items-center gap-2">
 					<span className="flex items-center gap-2">
 						<Input
-							value={isShared ? sharedAddress.split("@")[0] : fromLocal}
-							readOnly={isShared}
+							value={isShared ? sharedLocal : fromLocal}
 							required
 							aria-label="From email name"
-							placeholder="hi"
-							className={cn("w-32 font-mono", isShared && "text-muted-foreground")}
-							onChange={(event) => set("fromLocal", event.target.value.trim())}
+							placeholder={isShared ? DEFAULT_SHARED_LOCAL_PART : "hi"}
+							className="w-32 font-mono"
+							onChange={(event) => {
+								const value = event.target.value.trim();
+								if (isShared) set("sharedLocal", value.toLowerCase());
+								else set("fromLocal", value);
+							}}
 						/>
 						<span className="text-sm text-muted-foreground">@</span>
 					</span>
@@ -763,6 +768,7 @@ function SectionWebsite({
 					/>
 				</Field>
 			</Section>
+			<SectionTexts draft={draft} setDraft={setDraft} newsletter={newsletter} stagger={4} />
 			<SectionAnalytics
 				draft={draft}
 				setDraft={setDraft}
@@ -770,9 +776,57 @@ function SectionWebsite({
 				sharedDomain={sharedDomain}
 				hasArchiveHost={hasArchiveHost}
 				websiteDomain={websiteDomain}
-				stagger={4}
+				stagger={5}
 			/>
 		</>
+	);
+}
+
+// What readers read as they sign up, on the website and every signup form (lib/reader-texts.js): each empty one keeps
+// MailCheap's, its placeholder.
+function SectionTexts({ draft, setDraft, newsletter, stagger }) {
+	function input(key, label, Control = Input) {
+		return (
+			<Control
+				name={`texts.${key}`}
+				value={draft.texts[key]}
+				maxLength={READER_TEXT_LIMITS[key]}
+				placeholder={READER_TEXT_DEFAULTS[key]}
+				aria-label={label}
+				className={Control === Textarea ? "min-h-0" : undefined}
+				rows={Control === Textarea ? 1 : undefined}
+				onChange={(event) => {
+					const { value } = event.target;
+					setDraft((current) => ({ ...current, texts: { ...current.texts, [key]: value } }));
+				}}
+			/>
+		);
+	}
+
+	return (
+		<Section title="Signup texts" stagger={stagger}>
+			<Field label="Subscribe button" as="div">
+				{input("subscribe", "Subscribe button")}
+			</Field>
+			<Field label="Reader count" as="div" hint={`${READERS_TAG} is how many readers you have, shown from ${MIN_READERS_SHOWN}`}>
+				{input("join", "Reader count")}
+			</Field>
+			<Field label="Under the form" as="div">
+				{input("free", "Under the form")}
+			</Field>
+			<Field label="After signing up" as="div">
+				{input("subscribed", "Title after signing up")}
+				{input("subscribedText", "Text after signing up", Textarea)}
+			</Field>
+			<Field
+				label="Before they confirm"
+				as="div"
+				hint={newsletter.requireConfirmation ? null : "Readers see it once signups need confirming"}
+			>
+				{input("pending", "Title before they confirm")}
+				{input("pendingText", "Text before they confirm", Textarea)}
+			</Field>
+		</Section>
 	);
 }
 

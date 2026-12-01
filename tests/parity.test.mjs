@@ -227,10 +227,13 @@ describe("dashboard server actions", () => {
 		assert.ok(used.size >= 25, `the dashboard uses ${used.size} actions`);
 	});
 
-	test("the image picker's route runs the upload and list actions too", async () => {
+	test("the image picker's route runs the upload and list actions too, and the editor's videos create_video_block", async () => {
 		const source = await readFile(join(ROOT, "app/api/uploads/route.js"), "utf8");
 		assert.match(source, /runAction\("upload_image"/);
 		assert.match(source, /runAction\("list_images"/);
 		assert.doesNotMatch(source, /from "@\/models\//);
+		const videos = await readFile(join(ROOT, "app/api/videos/route.js"), "utf8");
+		assert.match(videos, /runAction\("create_video_block"/);
+		assert.doesNotMatch(videos, /from "@\/models\//);
 	});
 });

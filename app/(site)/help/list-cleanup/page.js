@@ -50,9 +50,9 @@ export default function ListCleanupPage() {
 			{isCloud() && (
 				<p>
 					When an issue&apos;s first readers barely open it, the rest of it{" "}
-					<Link href={getHelpHref("sending", "readers-only")}>goes on to your readers</Link>, and the cleanup asks everyone else
-					you&apos;ve emailed on your list then with the last-chance email, at that issue or your next one. Those you&apos;ve never
-					emailed are left out of that issue and stay active.
+					<Link href={getHelpHref("sending", "readers-only")}>goes on to your readers</Link>, and the cleanup asks the others that
+					issue reached with the last-chance email, at that issue or their next one. Those you&apos;ve never emailed are left out of
+					that issue and stay active, and the rest of your list keeps the usual counts.
 				</p>
 			)}
 

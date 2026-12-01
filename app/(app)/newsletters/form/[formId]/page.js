@@ -18,7 +18,7 @@ export default async function SignupFormPage({ params }) {
 	const { account, selected } = await requireRole("admin");
 	if (!selected) redirect(ADD_NEWSLETTER_PATH);
 	const newsletter = await Newsletter.findOne(scoped(account, { _id: selected._id }))
-		.select({ name: 1, description: 1, theme: 1, requireConfirmation: 1, signupForm: 1, signupForms: 1, createdAt: 1 })
+		.select({ name: 1, description: 1, theme: 1, texts: 1, requireConfirmation: 1, signupForm: 1, signupForms: 1, createdAt: 1 })
 		.lean();
 	const form = getSignupForm(newsletter, formId);
 	// Another newsletter's form: the dashboard switched newsletters since.

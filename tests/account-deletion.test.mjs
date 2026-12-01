@@ -435,10 +435,9 @@ describe("the purge", () => {
 		const admins = platformEmails.length;
 		const returning = await signIn(doomed.email);
 		assert.notEqual(String(returning.accountId), String(doomed.accountId), "signing in again opens a new account");
-		assert.ok(
-			platformEmails.slice(admins).some(({ to, subject }) => to.includes("admin@example.com") && subject === "[MailCheap] A deleted account's email signed up again"),
-			"and the admins hear of it"
-		);
+		const alert = await m.Alert.findOne({ accountId: null, key: `deleted-email-signup:${doomed.accountId}` }).lean();
+		assert.equal(alert?.count, 1, "and the admin page shows it");
+		assert.ok(!platformEmails.slice(admins).some(({ to }) => to.includes("admin@example.com")), "without emailing the admins: nothing waits for them");
 	});
 
 	test("waits while a plan is active again, and a step that fails is tried again the next day", async () => {
@@ -461,7 +460,7 @@ describe("the purge", () => {
 		assert.equal(await m.Upload.countDocuments({ accountId: user.accountId }), 1, "kept, so the next try deletes the file");
 		assert.equal((await countData(user)).user, 0, "the rest went ahead");
 		assert.ok(
-			platformEmails.some(({ to, subject }) => to.includes("admin@example.com") && subject === "[MailCheap] Account purge postponed"),
+			platformEmails.some(({ to, subject }) => to.includes("admin@example.com") && subject === "[MailCheap] Action needed: Account purge postponed"),
 			"the admins hear of it"
 		);
 

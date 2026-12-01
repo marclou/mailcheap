@@ -8,10 +8,22 @@ import { dismissAlertType, dismissAttention, getAttentionDetails } from "@/lib/a
 import { requireAdmin } from "@/lib/auth";
 import { grantFreePlan, revokeFreePlan } from "@/lib/billing";
 import { isCloud } from "@/lib/config";
-import { approveReview, approveSignupEmailReview, rejectReview, rejectSignupEmailReview } from "@/lib/content-review-decisions";
+import {
+	approveAutomationEmailReview,
+	approveReview,
+	approveSignupEmailReview,
+	rejectAutomationEmailReview,
+	rejectReview,
+	rejectSignupEmailReview,
+} from "@/lib/content-review-decisions";
 import { getGlobalSuppression, removeGlobalSuppression } from "@/lib/global-suppressions";
 import { getPlan } from "@/lib/plans";
+import { approveSenderReview, askSenderQuestions, rejectSenderReview, revokeSenderApproval } from "@/lib/sender-review-decisions";
+import { setDomainStart, startDomainOver } from "@/lib/sender-warmup";
+import { queueCampaign } from "@/lib/sending";
+import { endSendHold, releaseAccountHold, releaseSendHold, stopTrustingAccount, trustAccount } from "@/lib/sending-checks";
 import { serialize } from "@/lib/serialize";
+import { siteExtensions } from "@/lib/site-extensions";
 import { normalizeEmail } from "@/lib/validation";
 
 const MAX_REASON_LENGTH = 200;
@@ -119,6 +131,146 @@ export async function rejectSignupEmail(newsletterId, kind, { note, block } = {}
 	return result;
 }
 
+// An automation's email the content check holds (lib/automation-review.js): approving sends it to the people who wait for
+// it.
+export async function approveAutomationEmail(automationId, stepId) {
+	const admin = await requireAdmin();
+	if (!isValidObjectId(automationId) || !isValidObjectId(stepId)) return { error: "Automation not found" };
+	const result = await approveAutomationEmailReview({ automationId: String(automationId), stepId: String(stepId), admin });
+	revalidatePath("/admin");
+	revalidatePath(`/admin/automations/${automationId}`);
+	return result;
+}
+
+// note: what its owner reads. block: the account too.
+export async function rejectAutomationEmail(automationId, stepId, { note, block } = {}) {
+	const admin = await requireAdmin();
+	if (!isValidObjectId(automationId) || !isValidObjectId(stepId)) return { error: "Automation not found" };
+	const result = await rejectAutomationEmailReview({
+		automationId: String(automationId),
+		stepId: String(stepId),
+		admin,
+		note: typeof note === "string" ? note : "",
+		block: block === true,
+	});
+	revalidatePath("/admin");
+	revalidatePath(`/admin/automations/${automationId}`);
+	return result;
+}
+
+// A newsletter the review of who sends it holds (lib/sender-review.js): approving sends the issues that wait.
+export async function approveSenderReviewAction(newsletterId) {
+	const admin = await requireAdmin();
+	if (!isValidObjectId(newsletterId)) return { error: "Newsletter not found" };
+	const result = await approveSenderReview({ newsletterId: String(newsletterId), admin });
+	revalidatePath("/admin");
+	revalidatePath(`/admin/newsletters/${newsletterId}`);
+	return result;
+}
+
+// questions: what its owner reads and answers on their overview, one to three.
+export async function askSenderQuestionsAction(newsletterId, questions) {
+	const admin = await requireAdmin();
+	if (!isValidObjectId(newsletterId)) return { error: "Newsletter not found" };
+	const texts = Array.isArray(questions) ? questions.map((question) => String(question ?? "")) : [];
+	const result = await askSenderQuestions({ newsletterId: String(newsletterId), admin, questions: texts });
+	revalidatePath("/admin");
+	revalidatePath(`/admin/newsletters/${newsletterId}`);
+	return result;
+}
+
+// note: what its owner reads. block: the account too.
+export async function rejectSenderReviewAction(newsletterId, { note, block } = {}) {
+	const admin = await requireAdmin();
+	if (!isValidObjectId(newsletterId)) return { error: "Newsletter not found" };
+	const result = await rejectSenderReview({
+		newsletterId: String(newsletterId),
+		admin,
+		note: typeof note === "string" ? note : "",
+		block: block === true,
+	});
+	revalidatePath("/admin");
+	revalidatePath(`/admin/newsletters/${newsletterId}`);
+	return result;
+}
+
+// One that passed, or was approved, back to review: its next issues wait for an admin again.
+export async function revokeSenderApprovalAction(newsletterId) {
+	const admin = await requireAdmin();
+	if (!isValidObjectId(newsletterId)) return { error: "Newsletter not found" };
+	const result = await revokeSenderApproval({ newsletterId: String(newsletterId), admin });
+	revalidatePath("/admin");
+	revalidatePath(`/admin/newsletters/${newsletterId}`);
+	return result;
+}
+
+// A send a check during it held for an admin (lib/sending-checks.js): it goes on where it stopped, its numbers until now
+// not judged again.
+export async function releaseSendHoldAction(campaignId) {
+	const admin = await requireAdmin();
+	if (!isValidObjectId(campaignId)) return { error: "Campaign not found" };
+	const result = await releaseSendHold({ campaignId: String(campaignId), admin, queue: queueCampaign });
+	revalidatePath("/admin");
+	revalidatePath(`/admin/campaigns/${campaignId}`);
+	return result;
+}
+
+// The same send ended where it stopped instead: what still waits is left out, and its owner hears it finished.
+export async function endSendHoldAction(campaignId) {
+	const admin = await requireAdmin();
+	if (!isValidObjectId(campaignId)) return { error: "Campaign not found" };
+	const result = await endSendHold({ campaignId: String(campaignId), admin });
+	revalidatePath("/admin");
+	revalidatePath(`/admin/campaigns/${campaignId}`);
+	return result;
+}
+
+// Every send of an account a check held: each goes on where it stopped.
+export async function releaseAccountHoldAction(accountId) {
+	const admin = await requireAdmin();
+	if (!isValidObjectId(accountId)) return { error: "Account not found" };
+	const result = await releaseAccountHold({ accountId: String(accountId), admin, queue: queueCampaign });
+	revalidatePath("/admin");
+	return result;
+}
+
+// An account whose sends no check or review holds for an admin again (lib/sending-checks.js): the ones waiting go on.
+export async function trustAccountAction(accountId) {
+	const admin = await requireAdmin();
+	if (!isValidObjectId(accountId)) return { error: "Account not found" };
+	const result = await trustAccount({ accountId: String(accountId), admin, queue: queueCampaign });
+	revalidatePath("/admin");
+	return result;
+}
+
+export async function stopTrustingAccountAction(accountId) {
+	const admin = await requireAdmin();
+	if (!isValidObjectId(accountId)) return { error: "Account not found" };
+	const result = await stopTrustingAccount({ accountId: String(accountId), admin });
+	revalidatePath("/admin");
+	return result;
+}
+
+// A sending domain moving from another platform starts its Gmail days at startAt emails (lib/sender-warmup.js). note: why.
+export async function setDomainStartAction(accountId, domain, { startAt, note } = {}) {
+	const admin = await requireAdmin();
+	if (!isValidObjectId(accountId)) return { error: "Account not found" };
+	const result = await setDomainStart({ accountId: String(accountId), domain: String(domain ?? "").toLowerCase(), startAt, note, by: admin.email });
+	if (result.ok) console.info(`[admin] ${admin.email} started ${domain} of account ${accountId} at ${startAt} Gmail emails a day`);
+	revalidatePath("/admin");
+	return result;
+}
+
+// A sending domain's Gmail days start over from the first.
+export async function startDomainOverAction(accountId, domain) {
+	const admin = await requireAdmin();
+	if (!isValidObjectId(accountId)) return { error: "Account not found" };
+	const result = await startDomainOver({ accountId: String(accountId), domain: String(domain ?? "").toLowerCase(), by: admin.email });
+	if (result.ok) console.info(`[admin] ${admin.email} started ${domain} of account ${accountId} over`);
+	revalidatePath("/admin");
+	return result;
+}
+
 // The only way a block ends. Its campaigns stay paused until their owner resumes them.
 export async function unblockAccountAction(accountId) {
 	const admin = await requireAdmin();
@@ -193,4 +345,23 @@ export async function removeUndeliverableAddress(email) {
 	console.info(`[admin] ${admin.email} took an address off the never-email list: ${removed.restored} contacts active again`);
 	revalidatePath("/admin");
 	return { ok: true, restored: removed.restored };
+}
+
+// A part of one of MailCheap Cloud's one-off jobs (siteExtensions.adminTasks): the overview asks again with the cursor it
+// got until there's none. Anything but dryRun: false is a dry run.
+export async function runAdminTaskAction(id, { dryRun, cursor } = {}) {
+	const admin = await requireAdmin();
+	const task = isCloud() ? siteExtensions.adminTasks.find((task) => task.id === id) : null;
+	if (!task) return { error: "Not found" };
+	const isDryRun = dryRun !== false;
+	const from = typeof cursor === "string" && cursor ? cursor : null;
+	if (!from) console.info(`[admin] ${admin.email} started ${task.id}${isDryRun ? ", a dry run" : ""}`);
+	try {
+		const result = await task.run({ dryRun: isDryRun, cursor: from });
+		if (result?.error) return { error: String(result.error) };
+		return { rows: result?.rows ?? [], cursor: typeof result?.cursor === "string" ? result.cursor : null };
+	} catch (error) {
+		console.error(`[admin] ${task.id} stopped:`, error?.message);
+		return { error: "It stopped before the end: run it again" };
+	}
 }

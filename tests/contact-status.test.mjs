@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
-import { STATUS_CHANGES, getBulkFromStatuses, getStatusChangeProblem, getStatusChanges, needsConsent } from "../lib/contact-status.js";
+import { STATUS_CHANGES, UNSUBSCRIBABLE_STATUSES, getBulkFromStatuses, getStatusChangeProblem, getStatusChanges, needsConsent } from "../lib/contact-status.js";
 import { STATUS_CHANGES_KEPT } from "../lib/status-changes.js";
 import { activate, anonymous, as, callApi, catchRedirect, form, signIn, startTestApp } from "./helpers/app.mjs";
 
@@ -18,6 +18,7 @@ test("bounced and complained never change, and unsubscribed only comes back as a
 	assert.equal(getStatusChangeProblem({ from: "bounced", to: "active", consent: true }).code, "conflict");
 	assert.equal(getStatusChangeProblem({ from: "unsubscribed", to: "dormant", consent: true }).code, "conflict");
 	assert.equal(getStatusChangeProblem({ from: "pending", to: "dormant" }).code, "conflict");
+	assert.deepEqual(UNSUBSCRIBABLE_STATUSES, ["active", "dormant", "pending"], "an unsubscribe link moves who the owner can unsubscribe");
 });
 
 test("resubscribing and making a pending contact active need consent; the rest don't", () => {

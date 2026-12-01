@@ -6,6 +6,7 @@ import { isCloud } from "@/lib/config";
 import { MAX_AUTHORS } from "@/lib/author-rules";
 import { formatNumber } from "@/lib/format";
 import { getHelpHref, getHelpPageMetadata } from "@/lib/help";
+import { MAX_PRINTED_TEXT } from "@/lib/plain-values";
 import { getSignupScale } from "@/lib/plans";
 import { UNSUBSCRIBE_PLACEHOLDER } from "@/lib/render-email";
 import { MAX_SECTION_GROUPS, MAX_SECTIONS } from "@/lib/sections";
@@ -84,8 +85,8 @@ export default function WritingPage() {
 				</li>
 				<li>
 					<strong>Slash commands</strong>: type <kbd>/</kbd> on an empty line for text, three heading sizes, bulleted and numbered
-					lists, a quote, a divider, a picture, a <Link href={getHelpHref("writing", "buttons")}>button</Link>, a box, which sets a
-					block apart on a gray background, or <Link href={getHelpHref("writing", "html")}>your own HTML</Link>. Under them,
+					lists, a quote, a divider, a picture, a <Link href={getHelpHref("writing", "buttons")}>button</Link>, a{" "}
+					<Link href={getHelpHref("writing", "boxes")}>box</Link>, which sets blocks apart on a background, or <Link href={getHelpHref("writing", "html")}>your own HTML</Link>. Under them,
 					Personalize has a <Link href={getHelpHref("writing", "sections")}>section for some readers</Link>, then the{" "}
 					<Link href={getHelpHref("writing", "first-name")}>first name and your own fields</Link>, and Add a field to make a new one
 					without leaving the issue. The arrow keys move through the menu. Keep typing after the slash to find any of them, like{" "}
@@ -150,6 +151,25 @@ export default function WritingPage() {
 				you move on, and so does the review step.
 			</p>
 
+			<h2 id="boxes">Boxes</h2>
+			<p>
+				Type <kbd>/</kbd> and pick Box to set part of an issue apart, like a deal, a sponsor or a tip: what you write in it sits on
+				a background, gray at first. Point at a box and click the color in its corner to pick another: your theme&apos;s color, for
+				what readers shouldn&apos;t miss, or yellow, green, blue or pink. The text in it changes to stay easy to read, and Remove
+				the box, in the same menu, keeps what&apos;s in it.
+			</p>
+			<FigureHelp
+				src="/help/writing/box.webp"
+				alt="A box in the newsletter's own color with a deal in it, its color menu open on six colors, and a yellow box with a tip under it."
+				caption="A box and its colors"
+			/>
+			<p>
+				A box keeps its color&apos;s name, so it follows your newsletter&apos;s{" "}
+				<Link href={getHelpHref("design", "customize")}>theme</Link>: change it in{" "}
+				<LinkApp href="/newsletters/design">Design</LinkApp> and every box takes its colors, readers in dark mode get them darker,
+				and an issue you duplicate keeps its boxes as they are.
+			</p>
+
 			<h2 id="html">HTML blocks</h2>
 			<p>
 				Type <kbd>/</kbd> and pick HTML to add your own HTML to an issue, like a table, a sponsor&apos;s banner or a signature. Paste or type it, and its tags, attributes and styles show in color. Click Done or press <kbd>Esc</kbd> when
@@ -171,7 +191,8 @@ export default function WritingPage() {
 				<code>position</code> or a negative margin. Style each element inline instead, with <code>style=&quot;…&quot;</code>.
 				Tables, colors, fonts, borders, spacing and sizes stay, and so does <code>object-fit</code>: a picture with{" "}
 				<code>object-fit: cover</code> fills the size you give it, cropped to fit rather than stretched. Links and pictures need their
-				full address, starting with <code>https://</code>. Names and fields work in its text and its links.
+				full address, starting with <code>https://</code>. Names and fields work in its text, and in an attribute between quotes, like{" "}
+				<code>{'alt="Hi {{first_name|there}}"'}</code>.
 			</p>
 			<p>
 				While you edit a block, the line under its HTML points out tags that don&apos;t match up, like a <code>&lt;table&gt;</code>{" "}
@@ -239,6 +260,10 @@ export default function WritingPage() {
 				its sentence as Jane reads it, and as a reader without a value does.
 			</p>
 			<p>
+				<code>{"{{email}}"}</code> shows each reader&apos;s email address, in your text or in a link, like a form that fills it in for
+				them: <code>{"https://forms.example.com/r/abc?email={{email}}"}</code>. Your website shows its fallback, never an address.
+			</p>
+			<p>
 				You can also type them. After <kbd>{"{{"}</kbd>, the editor suggests the first name and your fields, narrowing them as you
 				type: press <kbd>Enter</kbd> or click one to finish its tag, or keep typing to ignore them. <kbd>Esc</kbd> hides them.
 			</p>
@@ -255,7 +280,11 @@ export default function WritingPage() {
 				lists them too, once you have some, and ends on How to add names and fields to contacts, which opens{" "}
 				<Link href={getHelpHref("contacts", "fields")}>Adding fields, step by step</Link>. Text shows as it is, a number with its
 				thousands separated (1,250), and a date written out (April 12, 1991). A reader without a value sees the fallback, or
-				nothing. Tags never show in emails: they&apos;re for picking who gets an issue, with{" "}
+				nothing. A text field holds a few words, like a name, a company or a plan, up to {MAX_PRINTED_TEXT} characters: a longer
+				value, or one with a web or an email address in it, shows the fallback too, so the links in your emails are always the
+				ones you wrote. To send each reader to a page of their own, put the field in a link&apos;s address, where it
+				changes, like <code>{"https://example.com/invite/{{code}}"}</code>: in a link you add in the editor, or in an HTML link when
+				you write in Markdown, like <code>{'<a href="https://example.com/invite/{{code}}">Your invite</a>'}</code>. Tags never show in emails: they&apos;re for picking who gets an issue, with{" "}
 				<Link href={getHelpHref("contacts", "segments")}>segments</Link>, and who sees a{" "}
 				<Link href={getHelpHref("writing", "sections")}>section</Link> of it.
 			</p>
@@ -388,8 +417,8 @@ export default function WritingPage() {
 				else too, up to {formatNumber(OUTSIDE_TEST_ADDRESSES_PER_DAY * getSignupScale(null))} addresses outside the team a day
 				{isCloud() && " on Starter, more on bigger plans"}, each getting {TESTS_PER_OUTSIDE_ADDRESS_PER_DAY} a day at most. An address
 				that unsubscribed from your newsletter, bounced or complained doesn&apos;t get tests. The review step reminds you when you
-				haven&apos;t sent one. If it lands in spam:{" "}
-				<Link href={getHelpHref("deliverability", "test-in-spam")}>When a test lands in spam</Link>
+				haven&apos;t sent one.{" "}
+				<Link href={getHelpHref("deliverability", "inbox")}>Reaching the inbox</Link>
 			</p>
 
 			<h2 id="other">Duplicate, discard and HTML</h2>
@@ -405,7 +434,11 @@ export default function WritingPage() {
 			<p>
 				A campaign made with the API or an AI assistant can be a whole HTML document. The dashboard then shows its HTML to edit, and the{" "}
 				<Link href={getHelpHref("writing", "footer")}>footer</Link> goes at the bottom. To place your own unsubscribe link instead, put{" "}
-				<code>{UNSUBSCRIBE_PLACEHOLDER}</code> where it goes: the footer is then left out, so add your postal address to the HTML too.{" "}
+				<code>{UNSUBSCRIBE_PLACEHOLDER}</code> in its link, quotes around it or not: the footer is then left out, so add your postal
+				address to the HTML too.
+				Names and fields go in its text, or in an attribute between quotes: one anywhere else in its code, like a comment, a style
+				sheet or an attribute without quotes, has a person at MailCheap{" "}
+				<Link href={getHelpHref("sending", "content-check")}>look at the issue</Link> before it goes out.{" "}
 				<Link href={getHelpHref("api-and-ai")}>API and AI assistants</Link>
 			</p>
 			<p>

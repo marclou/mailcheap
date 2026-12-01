@@ -302,7 +302,7 @@ describe("subscription changes", () => {
 			console.error = error;
 		}
 		const [alert] = platformEmails.slice(emailsBefore);
-		assert.deepEqual([alert.to, alert.subject], [["admin@example.com"], "[MailCheap] Stripe event not handled"]);
+		assert.deepEqual([alert.to, alert.subject], [["admin@example.com"], "[MailCheap] Action needed: Stripe event not handled"]);
 		assert.match(alert.text, new RegExp(`customer\\.subscription\\.updated evt_${eventCount}: No such subscription\\.\\nStripe retries it for 3 days`));
 		assert.match(alert.text, /\nhttps:\/\/dashboard\.stripe\.com\/webhooks$/);
 	});
@@ -457,7 +457,7 @@ describe("early fraud warnings", () => {
 
 		const emails = platformEmails.slice(emailsBefore);
 		const toAdmins = emails.find(({ to }) => to.includes("admin@example.com"));
-		assert.equal(toAdmins.subject, "[MailCheap] Payment refunded after a fraud warning");
+		assert.equal(toAdmins.subject, "[MailCheap] Action needed: Payment refunded after a fraud warning");
 		assert.ok(
 			toAdmins.text.includes(
 				`Account ${user.accountId}: the card's bank reported a $19.00 payment as fraud (made_with_stolen_card), and MailCheap refunded it and ended the plan it paid for.`

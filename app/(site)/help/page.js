@@ -1,8 +1,8 @@
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import ScriptJsonLd from "@/components/ScriptJsonLd";
-import { LAST_CHANCE_DAYS, getCleanupDefaults } from "@/lib/cleanup";
-import { APP_NAME, FIRST_SEND, LIMITS, SENDER_WARMUP, getSharedDomain, isCloud } from "@/lib/config";
+import { LAST_CHANCE_DAYS, NEVER_ENGAGED, getCleanupDefaults } from "@/lib/cleanup";
+import { APP_NAME, FIRST_SEND, GMAIL_WARMUP, LIMITS, getSharedDomain, isCloud } from "@/lib/config";
 import { formatNumber, formatPercent } from "@/lib/format";
 import { HELP_PATH, getHelpGroups, getHelpHref } from "@/lib/help";
 import { getPageMetadata } from "@/lib/site";
@@ -93,21 +93,21 @@ const LINK_CLASS = "font-medium text-foreground underline decoration-foreground/
 function getQuestions() {
 	const sharedDomain = getSharedDomain();
 	const cleanup = getCleanupDefaults();
-	const { pause, block } = LIMITS;
+	const { pause, hold, block } = LIMITS;
 	return [
 		isCloud() && {
 			question: "Why do some Gmail readers get my issue the next day?",
-			answer: `Gmail is careful with the first emails from a new domain. So on its first day, MailCheap sends an issue to its first ${formatNumber(SENDER_WARMUP.gmailFirstDay)} Gmail readers, and the others get it the next day. Readers on other inboxes get it right away, and a domain of your own you already send newsletters with isn't held back.`,
-			href: getHelpHref("warm-up", "new-domain"),
+			answer: `Gmail trusts a domain more as its volume grows steadily. So a domain's first day sends an issue to up to ${formatNumber(GMAIL_WARMUP.firstDay)} Gmail readers, and each day after to twice as many as its best day, until everyone has it. Readers on other inboxes get it right away, and a domain that already sends its volume goes on at it.`,
+			href: getHelpHref("warm-up", "gmail-pace"),
 		},
 		{
 			question: "Why did my campaign pause?",
-			answer: `Too many of its emails bounced, were marked as spam or were refused by Gmail as unsolicited: more than ${formatPercent(pause.bounceRate)} hard bounces (at least ${pause.minBounces}), ${formatPercent(pause.complaintRate)} complaints (at least ${pause.minComplaints}) or ${formatPercent(pause.refusalRate)} Gmail refusals (at least ${pause.minRefusals}). Emails already sent stay sent, and you can resume the rest from the campaign's page. Past ${formatPercent(block.bounceRate)} bounces or ${formatPercent(block.complaintRate)} complaints, the whole account is blocked.`,
+			answer: `Too many of its emails bounced, were marked as spam or were refused by inboxes: more than ${formatPercent(pause.bounceRate)} hard bounces (at least ${pause.minBounces}), ${formatPercent(pause.complaintRate)} complaints (at least ${pause.minComplaints}) or ${formatPercent(pause.refusalRate)} refusals (at least ${pause.minRefusals}). Emails already sent stay sent, and you can resume the rest from the campaign's page. Past ${formatPercent(hold.refusalRate)} refusals (at least ${hold.minRefusals}), a person takes a look before the rest goes out instead. Past ${formatPercent(block.bounceRate)} bounces or ${formatPercent(block.complaintRate)} complaints, the whole account is blocked.`,
 			href: getHelpHref("deliverability", "pauses"),
 		},
 		{
 			question: "Why do new contacts get my issue in steps?",
-			answer: `The first time you email contacts who never got an email from you, ${formatPercent(FIRST_SEND.steps[0].share)} of them go first, then ${formatPercent(FIRST_SEND.steps[1].share)} more ${FIRST_SEND.waitMinutes} minutes later, then the rest ${FIRST_SEND.waitMinutes} minutes after that, each step only if bounces, complaints and Gmail refusals stay low. A list with problems stops after a few hundred emails, before it reaches everyone.`,
+			answer: `The first time you email more than ${formatNumber(FIRST_SEND.steps[0].min)} contacts who never got an email from you, ${formatNumber(FIRST_SEND.steps[0].min)} of them go first, then ${formatPercent(FIRST_SEND.steps[1].share)} more once their results are in, then the rest, each step only if bounces, complaints and refusals stay low. A list with problems stops after its first ${formatNumber(FIRST_SEND.steps[0].min)} emails, before it reaches everyone, and resuming sends the rest in steps, each checked the same way.`,
 			href: getHelpHref("sending", "first-send"),
 		},
 		sharedDomain && {
@@ -117,7 +117,7 @@ function getQuestions() {
 		},
 		{
 			question: "What happens to subscribers who stop opening?",
-			answer: `With list cleanup on, a contact who ignored ${cleanup.issues} issues in a row and showed no sign of life for ${cleanup.days} days gets one last-chance email instead of your issue. If they don't click it, they become dormant at your first send ${LAST_CHANCE_DAYS} days or more after it: they stay in your list, but stop getting issues and stop counting as subscribers.`,
+			answer: `With list cleanup on, a contact who ignored ${cleanup.issues} issues in a row and showed no sign of life for ${cleanup.days} days gets one last-chance email instead of your issue, and a contact who never opened one gets it after ${NEVER_ENGAGED.issues} issues over ${NEVER_ENGAGED.days} days. If they don't click it, they become dormant at your first send ${LAST_CHANCE_DAYS} days or more after it: they stay in your list, but stop getting issues and stop counting as subscribers.`,
 			href: getHelpHref("list-cleanup"),
 		},
 		{

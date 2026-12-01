@@ -29,10 +29,13 @@ import { getArchiveUrls } from "@/lib/archive-hosts";
 import { getAuthorByline } from "@/lib/author-rules";
 import { LIMITS, isSendingEnabled } from "@/lib/config";
 import { REVIEW_CODES, REVIEW_PAUSE_CODE } from "@/lib/content-review-codes";
+import { SENDER_CHECK_PAUSE_CODE, SENDER_CODES, SENDER_REVIEW_PAUSE_CODE } from "@/lib/sender-review-codes";
+import { HOLD_PAUSE_CODES } from "@/lib/sending-check-codes";
 import { formatCount, formatDateTime, formatNumber, formatRate, formatRateChange, formatWeekdayHour } from "@/lib/format";
 import { rateTone } from "@/lib/health";
 import { toPreviewFrame } from "@/lib/email-preview";
 import { withLinkKeys } from "@/lib/link-stats";
+import { CHANGE_PLAN_PATH } from "@/lib/plans";
 import { PROVIDER_DOMAINS, PROVIDER_LABELS } from "@/lib/providers";
 import { describePublishTo, isOnWebsite, readPublishTo } from "@/lib/publish-to";
 import { renderEmail } from "@/lib/render-email";
@@ -40,6 +43,7 @@ import { withEmailSections } from "@/lib/sections";
 import { REFRESH_SECONDS, TIMELINE_HOURS, findPeak, hoursToHalf, isRefreshing, reachedOf } from "@/lib/report-stats";
 import { formatPaceTime } from "@/lib/send-spread";
 import { getIssueWebUrl } from "@/lib/sending-rules";
+import { siteExtensions } from "@/lib/site-extensions";
 import { OWNER_ROLE, hasRole } from "@/lib/team-rules";
 import { timeZoneLabel } from "@/lib/time-zone";
 import { cn } from "@/lib/utils";
@@ -51,7 +55,8 @@ import { BACKOFF_WHY, GMAIL_WHY, STEPS_WHY, getGmailLaterTrack, getGmailTrack, g
 // (components/SectionRecipients.jsx), for its owner only. webPage: its card as its website shows it, { title,
 // description, imageUrl }, for an issue on the website. pageViews: its page's views by day (lib/page-views.js). role: the
 // user's on the newsletter (lib/team-rules.js): sending more, pausing and the page's actions are its admins', the plan
-// its owner's.
+// its owner's. hold: the card of what keeps it waiting (components/ListSendingHolds.jsx), on its owner's page, in place
+// of its pause reason.
 export default function CampaignReport({
 	campaign,
 	newsletter,
@@ -67,6 +72,7 @@ export default function CampaignReport({
 	isBlocked = false,
 	pace = null,
 	newContacts = 0,
+	earlierNewContacts = 0,
 	gmail = null,
 	gmailShare = 0,
 	isSharedSender = false,
@@ -75,6 +81,7 @@ export default function CampaignReport({
 	webPage = null,
 	pageViews = null,
 	role = OWNER_ROLE,
+	hold = null,
 	children,
 }) {
 	const canManage = !readOnly && hasRole(role, "admin");
@@ -82,15 +89,22 @@ export default function CampaignReport({
 	const id = campaign._id.toString();
 	// Held by the content check (lib/content-review.js): only MailCheap's review starts it, so it has no Resume.
 	const reviewCode = campaign.status === "paused" && REVIEW_CODES.has(campaign.pauseCode) ? campaign.pauseCode : null;
+	// Held by the review of who sends its newsletter (lib/sender-review.js): only MailCheap's decision starts it too.
+	const senderCode = campaign.status === "paused" && SENDER_CODES.has(campaign.pauseCode) ? campaign.pauseCode : null;
+	// Held by a check during its send, alone or with its account's sends (lib/sending-checks.js): an admin lets it go on.
+	const checkCode = campaign.status === "paused" && HOLD_PAUSE_CODES.has(campaign.pauseCode) ? campaign.pauseCode : null;
 	// A web-only issue sent no email (lib/publish-to.js): its page and views stand in for the email's numbers.
 	const publishTo = readPublishTo(campaign);
 	const isWebOnly = publishTo === "web";
 	const hasPage = newsletter.archiveEnabled && Boolean(campaign.archiveSlug) && isOnWebsite(campaign);
 	const isOnArchive = hasPage && campaign.archiveListed !== false;
-	const statusLabel = reviewCode
-		? reviewCode === REVIEW_PAUSE_CODE
+	const holdCode = reviewCode ?? senderCode ?? checkCode;
+	const statusLabel = holdCode
+		? holdCode === REVIEW_PAUSE_CODE || holdCode === SENDER_REVIEW_PAUSE_CODE || checkCode
 			? "In review"
-			: "Not sent"
+			: holdCode === SENDER_CHECK_PAUSE_CODE
+				? "Being checked"
+				: "Not sent"
 		: isWebOnly && campaign.status === "sent"
 			? "Published"
 			: null;
@@ -179,8 +193,10 @@ export default function CampaignReport({
 									isCleanupEnabled={Boolean(newsletter.cleanup?.enabled)}
 									pace={pace}
 									newContacts={newContacts}
+									earlierNewContacts={earlierNewContacts}
 									gmailShare={gmailShare}
 									isSharedSender={isSharedSender}
+									chatPath={siteExtensions.supportChatPath}
 								/>
 							</GatePlan>
 						)}
@@ -190,7 +206,7 @@ export default function CampaignReport({
 								Pause
 							</ButtonCampaignAction>
 						)}
-						{campaign.status === "paused" && !reviewCode && (
+						{campaign.status === "paused" && !holdCode && (
 							<GatePlan reason="send">
 								<ButtonCampaignAction
 									action={resumeCampaign}
@@ -238,9 +254,12 @@ export default function CampaignReport({
 					/>
 				) : (
 					campaign.status === "paused" &&
-					campaign.pauseReason && <TextPauseReason reason={campaign.pauseReason} code={campaign.pauseCode} canUpgrade={!readOnly && role === OWNER_ROLE} />
+					(hold ??
+						(campaign.pauseReason && (
+							<TextPauseReason reason={campaign.pauseReason} code={campaign.pauseCode} canUpgrade={!readOnly && role === OWNER_ROLE} />
+						)))
 				)}
-				{["sending", "paused"].includes(campaign.status) && !(reviewCode && !stats.recipients) && (
+				{["sending", "paused"].includes(campaign.status) && !((holdCode || !campaign.startedAt) && !stats.recipients) && (
 					<div className="flex flex-col gap-2 animate-enter">
 						<div className="flex justify-between text-sm tabular-nums">
 							<span className="text-muted-foreground">
@@ -267,10 +286,10 @@ export default function CampaignReport({
 								help: { article: "sending", section: "first-send" },
 							},
 							gmailLater && {
-								title: "Some Gmail readers get it tomorrow",
+								title: "Some Gmail readers get it later",
 								tracks: [gmailLater],
 								why: GMAIL_WHY,
-								help: { article: "warm-up", section: "new-domain" },
+								help: { article: "warm-up", section: "gmail-pace" },
 							},
 							isSpread && !gmailLater && { title: `Going out gradually: ${formatTimeLeft(hoursUntil(campaign.sendingUntil))} to go` },
 						]}
@@ -541,6 +560,21 @@ function TableProviders({ providers }) {
 }
 
 function TextPauseReason({ reason, code, canUpgrade }) {
+	if (SENDER_CODES.has(code)) {
+		const { supportChatPath } = siteExtensions;
+		return (
+			<p className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl bg-muted/60 px-4 py-3 text-sm text-pretty animate-enter">
+				<span className="text-pretty">
+					{reason}. <LinkHelp article="sending" section="newsletter-review" />
+				</span>
+				{canUpgrade && supportChatPath && (
+					<a href={supportChatPath} className="font-medium underline underline-offset-4">
+						Chat with us
+					</a>
+				)}
+			</p>
+		);
+	}
 	if (REVIEW_CODES.has(code)) {
 		return (
 			<p className="rounded-xl bg-muted/60 px-4 py-3 text-sm text-pretty animate-enter">
@@ -552,7 +586,7 @@ function TextPauseReason({ reason, code, canUpgrade }) {
 		<p className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl bg-amber-500/10 px-4 py-3 text-sm animate-enter">
 			<span className="text-pretty">Paused: {reason}</span>
 			{canUpgrade && isPlanLimitCode(code) && (
-				<Link href="/billing" className="font-medium underline underline-offset-4">
+				<Link href={CHANGE_PLAN_PATH} className="font-medium underline underline-offset-4">
 					Upgrade
 				</Link>
 			)}

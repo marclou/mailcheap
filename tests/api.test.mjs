@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
 import { getConfirmationContent } from "../lib/confirmation-content.js";
+import { MAX_TAG_LENGTH } from "../lib/contact-fields.js";
 import { toDraftEmail } from "../lib/newsletter-emails.js";
 import { activate, addAuthor, as, callApi, catchRedirect, form, jsonRequest, signIn, startTestApp, withEnv } from "./helpers/app.mjs";
 import { flushAfter } from "./stubs/next-server.mjs";
@@ -38,7 +39,7 @@ async function api(key, method, path, body) {
 function assertError(response, status, code) {
 	assert.equal(response.status, status, JSON.stringify(response.body));
 	assert.deepEqual(Object.keys(response.body), ["error"]);
-	assert.deepEqual(Object.keys(response.body.error).sort(), ["code", "message"]);
+	assert.deepEqual(Object.keys(response.body.error).sort(), code === "validation_failed" ? ["code", "message", "reason"] : ["code", "message"]);
 	assert.equal(response.body.error.code, code, response.body.error.message);
 	return response.body.error.message;
 }
@@ -106,6 +107,7 @@ before(async () => {
 		reference: await import("../lib/docs/reference.js"),
 		newsletters: await import("../app/(app)/newsletters/actions.js"),
 		apiKeys: await import("../app/(app)/api-keys/actions.js"),
+		campaigns: await import("../app/(app)/campaigns/actions.js"),
 		contacts: await import("../app/(app)/contacts/actions.js"),
 		exportRoute: await import("../app/api/v1/contacts/export.csv/route.js"),
 		sendBatchRoute: await import("../app/api/jobs/send-batch/route.js"),
@@ -262,6 +264,26 @@ describe("errors", () => {
 		}
 	});
 
+	test("add_contact's validation_failed says whether the address was refused or the request is wrong", async () => {
+		const user = await customer("reasons@example.com");
+		const add = async (body) => {
+			const response = await api(user.key, "POST", "/contacts", body);
+			assertError(response, 400, "validation_failed");
+			return response.body.error;
+		};
+		for (const [email, message] of [
+			["jane..doe@example.org", "email is invalid"],
+			["jane@gmial.com", "Did you mean jane@gmail.com?"],
+			["spamtrap@example.org", "This address can't be added"],
+		]) {
+			assert.deepEqual(await add({ email }), { code: "validation_failed", message, reason: "address_rejected" }, email);
+		}
+		assert.deepEqual(await add({ email: " " }), { code: "validation_failed", message: "email is required", reason: "invalid_request" });
+		assert.equal((await add({})).reason, "invalid_request", "no email at all");
+		assert.equal((await add({ email: "jo@example.org", fields: { colour: "red" } })).reason, "invalid_request", "a field the account doesn't have");
+		assert.equal((await api(user.key, "POST", "/contacts", { email: "jo@example.org" })).status, 201);
+	});
+
 	test("missing things are not_found; a state that doesn't allow it is conflict", async () => {
 		const user = await customer("states@example.com");
 		assertError(await api(user.key, "GET", "/campaigns/000000000000000000000000"), 404, "not_found");
@@ -368,6 +390,47 @@ describe("sending through the API", () => {
 		assert.equal(test.body.sentTo, "schedule-api@example.com", "only the account owner gets tests");
 		assert.equal(sesEmails.at(-1).to, "schedule-api@example.com");
 		assert.match(sesEmails.at(-1).subject, /^\[Test\] /);
+	});
+
+	test("scheduling in a time zone: a time without an offset is on its clock, and the campaign and its newsletter keep the time zone", async () => {
+		const user = await customer("schedule-zone-api@example.com");
+		await importReaders(user, 1);
+		const id = await draft(user);
+		const day = new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10);
+		const onClock = (at, timeZone) =>
+			new Intl.DateTimeFormat("en-CA", { timeZone, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }).format(new Date(at));
+		const newsletterZone = async () => (await api(user.key, "GET", `/newsletters/${user.newsletterId}`)).body.timeZone;
+		assert.equal(await newsletterZone(), null);
+
+		const chicago = await api(user.key, "POST", `/campaigns/${id}/schedule`, { scheduledAt: `${day}T09:00`, timeZone: "America/Chicago" });
+		assert.equal(chicago.status, 200);
+		assert.deepEqual([onClock(chicago.body.scheduledAt, "America/Chicago"), chicago.body.timeZone], [`${day}, 09:00`, "America/Chicago"]);
+		assert.equal(await newsletterZone(), "America/Chicago", "its next schedule starts there");
+
+		const exact = new Date(`${day}T15:00:00Z`).toISOString();
+		const paris = await api(user.key, "POST", `/campaigns/${id}/schedule`, { scheduledAt: exact, timeZone: "Europe/Paris" });
+		assert.deepEqual([paris.body.scheduledAt, paris.body.timeZone], [exact, "Europe/Paris"], "an offset is that moment, the time zone how it shows");
+		assert.equal(await newsletterZone(), "Europe/Paris");
+
+		const utc = await api(user.key, "POST", `/campaigns/${id}/schedule`, { scheduledAt: `${day}T09:00` });
+		assert.deepEqual([utc.body.scheduledAt, utc.body.timeZone], [`${day}T09:00:00.000Z`, null], "UTC without a time zone, whatever the server's");
+		assert.equal(await newsletterZone(), "Europe/Paris", "only a time zone given changes the newsletter's");
+
+		for (const timeZone of ["Mars/Olympus", "-06:00", ""]) {
+			const message = assertError(await api(user.key, "POST", `/campaigns/${id}/schedule`, { scheduledAt: `${day}T09:00`, timeZone }), 400, "validation_failed");
+			assert.match(message, /IANA name, like America\/Chicago/, timeZone);
+		}
+		assertError(await api(user.key, "POST", `/campaigns/${id}/schedule`, { scheduledAt: `${day}T24:00`, timeZone: "America/Chicago" }), 400, "validation_failed");
+		const kept = (await api(user.key, "GET", `/campaigns/${id}`)).body;
+		assert.deepEqual([kept.status, kept.scheduledAt, kept.timeZone], ["scheduled", `${day}T09:00:00.000Z`, null], "a refused schedule changes nothing");
+
+		// The send step sends the time it picked and its time zone, which the campaign list shows it in.
+		const at = new Date(`${day}T16:00:00Z`).toISOString();
+		assert.deepEqual(await as(user, () => m.campaigns.scheduleCampaign(id, { scheduledAt: at, timeZone: "America/Denver" })), { ok: true });
+		const stored = await m.Campaign.findOne({ accountId: user.accountId, _id: id }).lean();
+		assert.deepEqual([stored.scheduledAt.toISOString(), stored.timeZone], [at, "America/Denver"]);
+		assert.equal((await m.Newsletter.findOne({ accountId: user.accountId, _id: user.newsletterId }).lean()).timeZone, "America/Denver");
+		assert.equal((await api(user.key, "GET", "/campaigns")).body.campaigns.find((campaign) => campaign.id === id).timeZone, "America/Denver");
 	});
 });
 
@@ -547,9 +610,15 @@ describe("contacts", () => {
 		assert.deepEqual(await read("jane@example.org"), { firstName: "Jane", tags: ["vip", "podcast"], source: "dashboard" }, "as the dashboard says");
 		assert.deepEqual(await read("sam@example.org"), { firstName: null, tags: [], source: "dashboard" }, "what's missing too");
 
-		const long = "x".repeat(41);
-		assert.deepEqual(await add("long@example.org", { tags: [long] }), { error: `tags: "${long}" isn't a tag (40 characters at most, no commas)` });
+		const long = "x".repeat(MAX_TAG_LENGTH + 1);
+		assert.deepEqual(await add("long@example.org", { tags: [long] }), { error: `tags.0: ${MAX_TAG_LENGTH} characters at most, without commas` });
+		assert.deepEqual(await add("long@example.org", { tags: [","] }), { error: `tags: "," isn't a tag (${MAX_TAG_LENGTH} characters at most, without commas)` });
+		const refused = await api(user.signupsKey, "POST", "/contacts", { email: "long@example.org", tags: [long] });
+		assert.equal(assertError(refused, 400, "validation_failed"), `tags.0: ${MAX_TAG_LENGTH} characters at most, without commas`, "the API says the same");
 		assert.equal(await m.Contact.countDocuments({ accountId: user.accountId, email: "long@example.org" }), 0);
+		const longest = "x".repeat(MAX_TAG_LENGTH);
+		assert.equal((await api(user.signupsKey, "POST", "/contacts", { email: "longest@example.org", tags: [longest] })).status, 201);
+		assert.deepEqual((await read("longest@example.org")).tags, [longest]);
 
 		const signup = await api(user.signupsKey, "POST", "/contacts", { email: "sam@example.org", firstName: "Sam", tags: ["customer"] });
 		assert.deepEqual([signup.status, signup.body.created], [200, false]);
@@ -597,18 +666,22 @@ describe("newsletters and images", () => {
 		assert.equal(fourth, "An account has up to 3 newsletters");
 	});
 
-	test("a new newsletter starts with list cleanup on and the default numbers, unless it says false", async () => {
+	test("a new newsletter starts with list cleanup on and the default numbers, always on MailCheap Cloud, off on a server when it says false", async () => {
 		const user = await customer("cleanup-new@example.com");
 		const totals = { waiting: 0, kept: 0, dormant: 0, noMailServer: 0, spamDomain: 0 };
-		const created = await api(user.key, "POST", "/newsletters", { name: "Cleaned up" });
+		const created = await api(user.key, "POST", "/newsletters", { name: "Cleaned up", cleanup: { enabled: false } });
 		assert.equal(created.status, 201);
 		assert.deepEqual(created.body.cleanup, { enabled: true, issues: 6, days: 180, ...totals });
-		const declined = await api(user.key, "POST", "/newsletters", { name: "Left as is", cleanup: { enabled: false } });
+		assert.equal((await m.Newsletter.findOne({ accountId: user.accountId, _id: created.body.id }).lean()).cleanup.enabled, true);
+		const declined = await withEnv({ MAILCHEAP_CLOUD: "", ALLOWED_EMAILS: "cleanup-new@example.com" }, () =>
+			api(user.key, "POST", "/newsletters", { name: "Left as is", cleanup: { enabled: false } })
+		);
 		assert.equal(declined.status, 201);
 		assert.deepEqual(declined.body.cleanup, { enabled: false, issues: 6, days: 180, ...totals });
+		assert.equal((await api(user.key, "GET", `/newsletters/${declined.body.id}`)).body.cleanup.enabled, true, "on once it's on MailCheap Cloud");
 	});
 
-	test("saved newsletters keep list cleanup off through reads and saves that leave it out", async () => {
+	test("saved newsletters keep list cleanup off on a server through reads and saves that leave it out", async () => {
 		const user = await customer("cleanup-saved@example.com");
 		const now = new Date();
 		await m.Newsletter.collection.insertOne({
@@ -619,11 +692,16 @@ describe("newsletters and images", () => {
 			createdAt: now,
 			updatedAt: now,
 		});
-		for (const id of [user.slug, "no-cleanup-field"]) {
-			assert.equal((await api(user.key, "GET", `/newsletters/${id}`)).body.cleanup.enabled, false, id);
-			const saved = await api(user.key, "PATCH", `/newsletters/${id}`, { cleanup: { days: 90 } });
-			assert.deepEqual([saved.body.cleanup.enabled, saved.body.cleanup.days], [false, 90], id);
-		}
+		await m.Newsletter.updateOne({ accountId: user.accountId, slug: user.slug }, { $set: { "cleanup.enabled": false } });
+		await withEnv({ MAILCHEAP_CLOUD: "", ALLOWED_EMAILS: "cleanup-saved@example.com" }, async () => {
+			for (const id of [user.slug, "no-cleanup-field"]) {
+				assert.equal((await api(user.key, "GET", `/newsletters/${id}`)).body.cleanup.enabled, false, id);
+				const saved = await api(user.key, "PATCH", `/newsletters/${id}`, { cleanup: { days: 90 } });
+				assert.deepEqual([saved.body.cleanup.enabled, saved.body.cleanup.days], [false, 90], id);
+			}
+		});
+		const saved = await api(user.key, "PATCH", "/newsletters/no-cleanup-field", { cleanup: { enabled: false, days: 120 } });
+		assert.deepEqual([saved.body.cleanup.enabled, saved.body.cleanup.days], [true, 120], "MailCheap Cloud keeps it on, with its numbers");
 	});
 
 	test("a confirmation email saved as the settings form filled it in stays the built-in one, which follows later changes", async () => {

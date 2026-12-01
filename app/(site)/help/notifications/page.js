@@ -33,9 +33,10 @@ export default function NotificationsPage() {
 			<h2 id="what">What shows there</h2>
 			<ul>
 				<li>
-					<strong>What needs you</strong>, which MailCheap emails you too: a campaign that paused, your account blocked, a domain
-					that stopped sending, bounces or complaints getting high, a spam complaint, signups paused after a flood, a scheduled send
-					that didn&apos;t start, and an issue or a signup email that can&apos;t be sent.
+					<strong>What needs you</strong>, which MailCheap emails you too: a campaign that paused, an automation that turned off,
+					your account blocked, a domain that stopped sending, bounces or complaints getting high, a spam complaint, signups paused
+					after a flood, a scheduled send that didn&apos;t start, and an issue, an automation email or a signup email that can&apos;t
+					be sent.
 				</li>
 				<li>
 					<strong>News</strong>, in the dashboard only: a campaign sent to everyone on its list, an issue under review and then

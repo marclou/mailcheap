@@ -223,12 +223,26 @@ describe("where HTML blocks go", () => {
 		const { html: email, text } = renderEmail({ format: "rich", html, subject: "Hi", newsletter: NEWSLETTER });
 		assert.equal(
 			emailBody(email),
-			'<p>Intro</p><div data-html-block=""><p style="color:#e11d48">Red <b>news</b></p><img src="https://cdn.example.com/logo.png" width="40" alt="Logo" style="width:40px"></div><p>Outro</p>',
+			'<p>Intro</p><div data-html-block=""><p style="color:#e11d48">Red <b>news</b></p><img src="https://cdn.example.com/logo.png" width="40" alt="Logo" style="width:40px;border-radius:0"></div><p>Outro</p>',
 			"the editor's own picture styles stay off it"
 		);
 		assert.doesNotMatch(email, /&lt;/, "its HTML never shows as text");
 		assert.match(text, /^Intro\n\nRed news\n\nOutro\n\n—/);
 		assert.equal(cleanRichHtml(html), html, "the issue's cleaner reads it as words");
+	});
+
+	test("a block's pictures keep the corners its HTML gives them, square without any, not the theme's", () => {
+		const pictures =
+			'<img src="https://cdn.example.com/a.png" alt=""><img src="https://cdn.example.com/b.png" style="width:100px">' +
+			'<img src="https://cdn.example.com/c.png" style="border-radius:4px"><img src="https://cdn.example.com/d.png" style="width:9px;border-top-left-radius:6px">';
+		const kept =
+			'<img src="https://cdn.example.com/a.png" alt="" style="border-radius:0"><img src="https://cdn.example.com/b.png" style="width:100px;border-radius:0">' +
+			'<img src="https://cdn.example.com/c.png" style="border-radius:4px"><img src="https://cdn.example.com/d.png" style="width:9px;border-top-left-radius:6px">';
+		const rounded = { ...NEWSLETTER, theme: { radius: "large" } };
+		const email = renderEmail({ format: "rich", html: `<img src="https://cdn.example.com/editor.png">${block(pictures)}`, subject: "Hi", newsletter: rounded }).html;
+		assert.ok(emailBody(email).includes(`<div data-html-block="">${kept}</div>`), "in emails");
+		assert.match(emailBody(email), /<img style="[^"]*border-radius:12px;" src="https:\/\/cdn\.example\.com\/editor\.png">/, "the editor's own picture keeps the theme's");
+		assert.ok(renderBlockPreview(pictures, rounded).includes(kept), "in the editor's preview");
 	});
 
 	test("a non-breaking space and an entity typed into the HTML stay what they were", () => {

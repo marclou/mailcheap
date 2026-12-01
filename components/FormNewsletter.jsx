@@ -22,7 +22,7 @@ import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { CONFIRM_URL_PLACEHOLDER, KEEP_URL_PLACEHOLDER } from "@/lib/action-links";
 import { getNewsletterHost } from "@/lib/archive-hosts";
-import { CLEANUP_LIMITS, LAST_CHANCE_DAYS, getCleanupSettings } from "@/lib/cleanup";
+import { CLEANUP_LIMITS, LAST_CHANCE_DAYS, NEVER_ENGAGED, getCleanupSettings } from "@/lib/cleanup";
 import { CONFIRM_BUTTON_TEXT } from "@/lib/confirmation-content";
 import { formatNumber } from "@/lib/format";
 import { KEEP_BUTTON_TEXT } from "@/lib/last-chance-content";
@@ -40,6 +40,7 @@ import {
 } from "@/lib/newsletter-form";
 import { getSlugFormatProblem } from "@/lib/newsletter-settings";
 import { ADD_DOMAIN_PATH, DOMAINS_PATH, MAX_AUTHOR_BIO_LENGTH, MAX_DESCRIPTION_LENGTH } from "@/lib/newsletters";
+import { REVIEW_REPLY } from "@/lib/review-reply";
 import { getSharedAddress } from "@/lib/sender-rules";
 import { slugify } from "@/lib/slug";
 import { describeTestRecipients } from "@/lib/test-email-rules";
@@ -84,14 +85,13 @@ export default function FormNewsletter({
 	preselectDomain = null,
 	authors = null,
 }) {
+	const savedArgs = { newsletter, domains, sharedDomain, defaultPostalAddress, isCleanupAlwaysOn: isCloud };
 	const [draft, setDraft] = useState(() => {
-		const saved = getNewsletterDraft({ newsletter, domains, sharedDomain, defaultPostalAddress });
+		const saved = getNewsletterDraft(savedArgs);
 		return preselectDomain ? { ...saved, fromDomain: preselectDomain } : saved;
 	});
 	const draftKey = getDraftKey(draft, { newsletter, sharedDomain });
-	const [savedKey, setSavedKey] = useState(() =>
-		getDraftKey(getNewsletterDraft({ newsletter, domains, sharedDomain, defaultPostalAddress }), { newsletter, sharedDomain })
-	);
+	const [savedKey, setSavedKey] = useState(() => getDraftKey(getNewsletterDraft(savedArgs), { newsletter, sharedDomain }));
 	const [savedAt, setSavedAt] = useState(null);
 	// The image inputs keep their own URL: a discard starts them over.
 	const [discardCount, setDiscardCount] = useState(0);
@@ -124,7 +124,7 @@ export default function FormNewsletter({
 	}
 
 	function discard() {
-		const saved = getNewsletterDraft({ newsletter, domains, sharedDomain, defaultPostalAddress });
+		const saved = getNewsletterDraft(savedArgs);
 		setDraft(saved);
 		setSavedKey(getDraftKey(saved, { newsletter, sharedDomain }));
 		setSavedAt(null);
@@ -390,6 +390,7 @@ function SectionSignups({ draft, setDraft, set, newsletter, sender, previewNewsl
 				{isCloud && " Confirmation emails count toward your plan's monthly emails."}
 			</p>
 			{isWelcomeReplaced && <NoticeSection>Saving turns off the welcome email: new subscribers get this email instead.</NoticeSection>}
+			<NoticePlanFirst hasEmail={isConfirmationRequired} />
 			{isConfirmationRequired && review && <NoticeReview review={review} instead="new subscribers get the built-in confirmation email" />}
 			{isConfirmationRequired && (
 				<EditorEmail
@@ -461,6 +462,7 @@ function SectionWelcome({
 			{isConfirmationOn && isWelcomeEnabled && (
 				<NoticeSection>Saving turns off double opt-in: new subscribers join right away, without confirming their address.</NoticeSection>
 			)}
+			{isWelcomeEnabled && <NoticePlanFirst hasEmail />}
 			{welcomePause && isWelcomeEnabled && <NoticeWelcomePaused {...welcomePause} className="px-4 py-3" />}
 			{review && isWelcomeEnabled && <NoticeReview review={review} instead="new subscribers don't get it" />}
 			<EditorEmail
@@ -507,8 +509,8 @@ function SectionWelcome({
 	);
 }
 
-// Until it's edited, the built-in last-chance email follows the name.
-function SectionCleanup({ draft, setDraft, set, newsletter, sender, previewNewsletter, contactFields, discardCount, totals, review }) {
+// Until it's edited, the built-in last-chance email follows the name. Always on MailCheap Cloud: no switch there.
+function SectionCleanup({ draft, setDraft, set, newsletter, sender, previewNewsletter, contactFields, discardCount, isCloud, totals, review }) {
 	const { name, isCleanupEnabled, cleanup, lastChanceEdits } = draft;
 	const savedCleanup = getCleanupSettings(newsletter);
 	const [version, setVersion] = useState(0);
@@ -537,18 +539,21 @@ function SectionCleanup({ draft, setDraft, set, newsletter, sender, previewNewsl
 				title="Clean up at each send"
 				stagger={1}
 				action={
-					<Switch
-						name="cleanupEnabled"
-						checked={isCleanupEnabled}
-						onCheckedChange={(isChecked) => set("isCleanupEnabled", isChecked)}
-						aria-label="List cleanup"
-					/>
+					!isCloud && (
+						<Switch
+							name="cleanupEnabled"
+							checked={isCleanupEnabled}
+							onCheckedChange={(isChecked) => set("isCleanupEnabled", isChecked)}
+							aria-label="List cleanup"
+						/>
+					)
 				}
 			>
 				<p className="px-4 py-3 text-sm text-pretty text-muted-foreground">
 					Stops sending to contacts who stopped opening, unless they answer a last-chance email. Each time you send an
 					issue, contacts who ignored the last {cleanup.issues || savedCleanup.issues} issues and showed no sign of life
-					for {cleanup.days || savedCleanup.days} days get it instead. A click on its button keeps them. Anyone who
+					for {cleanup.days || savedCleanup.days} days get it instead, and so do contacts who never opened one after{" "}
+					{NEVER_ENGAGED.issues} issues over {NEVER_ENGAGED.days} days. A click on its button keeps them. Anyone who
 					doesn&apos;t answer by a send {LAST_CHANCE_DAYS} days later becomes dormant: not unsubscribed, not deleted, and
 					back if they sign up again.
 				</p>
@@ -950,9 +955,26 @@ function NoticeReview({ review, instead }) {
 		<NoticeSection>
 			<span>
 				{review.status === "in_review"
-					? `In review: a person at MailCheap checks this email before it goes out, usually within a few hours. Until then, ${instead}.`
+					? `In review: a person at MailCheap checks this email before it goes out. ${REVIEW_REPLY}. Until then, ${instead}.`
 					: `This email can't be sent${review.note ? `: ${review.note}` : ""}. Until you change it, ${instead}.`}{" "}
 				<LinkHelp article="sending" section="content-check" />
+			</span>
+		</NoticeSection>
+	);
+}
+
+// Without a plan, signup forms take no signups (lib/public-newsletters.js), so no welcome or confirmation email goes out
+// either: the paywall is a click away. hasEmail: the section's email, which new subscribers get from then on.
+function NoticePlanFirst({ hasEmail = false }) {
+	const paywall = usePaywall();
+	if (!paywall || paywall.hasPlan) return null;
+	return (
+		<NoticeSection>
+			<span>
+				Your signup forms take signups once you pick a plan{hasEmail && ", and new subscribers get this email from then on"}.{" "}
+				<button type="button" onClick={() => paywall.open("signupEmails")} className="font-medium underline underline-offset-2">
+					Pick a plan
+				</button>
 			</span>
 		</NoticeSection>
 	);

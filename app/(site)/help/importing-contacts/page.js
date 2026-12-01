@@ -7,6 +7,7 @@ import { FIRST_SEND, isCloud } from "@/lib/config";
 import { MAX_CONTACT_FIELDS } from "@/lib/contact-fields";
 import { MAX_IMPORT_ROWS } from "@/lib/csv-import";
 import { isSpamListEnabled } from "@/lib/domain-reputation";
+import { formatNumber } from "@/lib/format";
 import { getHelpHref, getHelpPageMetadata } from "@/lib/help";
 import { CONSENT_TEXT } from "@/lib/import-checks";
 import { siteExtensions } from "@/lib/site-extensions";
@@ -60,7 +61,8 @@ export default function ImportingContactsPage() {
 				</li>
 				<li>
 					<strong>Open and click rates</strong>, when the platform exports them: your sends reach the most engaged first, so your
-					best readers get your first issue first.
+					best readers get your first issue first, and people who never opened its emails get your{" "}
+					<Link href={getHelpHref("list-cleanup", "how")}>last-chance email</Link> instead.
 				</li>
 				<li>
 					<strong>Opens and clicks</strong>: the last open and click, and how many emails each person opened and clicked, when the
@@ -163,8 +165,8 @@ export default function ImportingContactsPage() {
 
 			<h2 id="after">After the import</h2>
 			<p>
-				The first time you send to contacts who never got an email from you, they get it in steps {FIRST_SEND.waitMinutes} minutes
-				apart, each one only if the ones before bounced little.{" "}
+				The first time you send to more than {formatNumber(FIRST_SEND.steps[0].min)} contacts who never got an email from you,
+				they get it in steps, each one once the ones before have their results and bounced little.{" "}
 				<Link href={getHelpHref("sending", "first-send")}>First sends in steps</Link>
 			</p>
 			<p>

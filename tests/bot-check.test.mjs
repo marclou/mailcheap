@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { after, afterEach, before, describe, test } from "node:test";
 import { withBotId } from "botid/next/config";
-import { BOTID_SIGNIN, BOTID_WEBSITE, isBotRequest } from "../lib/bot-check.js";
+import { BOTID_SIGNIN, BOTID_WEBSITE, isBotRequest, readBotCheck } from "../lib/bot-check.js";
 import { activate, anonymous, as, catchRedirect, form, platformEmails, signIn, startTestApp, withEnv } from "./helpers/app.mjs";
 import { botIdChecks, setBotIdVerdict } from "./stubs/botid-server.mjs";
 import { flushAfter } from "./stubs/next-server.mjs";
@@ -20,6 +20,19 @@ function covers(protect, path) {
 	const escape = (text) => text.replace(/[.+?^${}()|[\]\\]/g, "\\$&");
 	return protect.some((rule) => rule.method === "POST" && new RegExp(`^${rule.path.split("*").map(escape).join(".*")}$`).test(path));
 }
+
+test("only BotID saying a person sent the form verifies it: not a server without it, nor a check that failed", async (t) => {
+	quiet(t);
+	assert.deepEqual(await readBotCheck("signup"), { isBot: false, isVerified: false }, "a self-hosted server never asks");
+	await withEnv(ON_VERCEL, async () => {
+		assert.deepEqual(await readBotCheck("signup"), { isBot: false, isVerified: true });
+		setBotIdVerdict("bot");
+		assert.deepEqual(await readBotCheck("signup"), { isBot: true, isVerified: false });
+		setBotIdVerdict("error");
+		assert.deepEqual(await readBotCheck("signup"), { isBot: false, isVerified: false }, "through, but unproven");
+		assert.deepEqual(await readBotCheck("signup", { failClosed: true }), { isBot: true, isVerified: false });
+	});
+});
 
 test("BotID only runs on Vercel, refuses only what it calls a bot, and lets the form through when its check fails", async (t) => {
 	quiet(t);
@@ -47,7 +60,7 @@ test("each page's check covers its form: sign-in, and a website's signup form on
 	for (const path of ["/", "/p/first-issue", "/authors/jane", "/archive/field-notes", "/archive/field-notes/p/first-issue"]) {
 		assert.ok(covers(BOTID_WEBSITE, path), path);
 	}
-	for (const path of ["/api/views", "/api/unsubscribe", "/confirm", "/keep"]) assert.ok(!covers(BOTID_WEBSITE, path), path);
+	for (const path of ["/api/views", "/api/unsubscribe", "/confirm", "/keep", "/api/confirm", "/api/keep"]) assert.ok(!covers(BOTID_WEBSITE, path), path);
 });
 
 test("next.config adds BotID's paths only on Vercel, with frame headers that come after the site's", async () => {

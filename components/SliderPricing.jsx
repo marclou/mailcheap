@@ -191,6 +191,8 @@ const PERIODS = [
 const INCLUDED = [
 	"Campaigns",
 	"Scheduling",
+	"Automations",
+	"Segments",
 	"Website",
 	"Your own domain",
 	"Signup forms",

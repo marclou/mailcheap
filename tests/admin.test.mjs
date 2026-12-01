@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import mongoose from "mongoose";
-import { activate, as, catchNotFound, form, signIn, startTestApp } from "./helpers/app.mjs";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { activate, as, catchNotFound, form, signIn, startTestApp, withEnv } from "./helpers/app.mjs";
 
 const DAY_MS = 86_400_000;
 
@@ -210,4 +212,42 @@ test("needs a look never names the email provider, in alert titles or pause reas
 	assert.ok(titles.includes("Email provider cluster at its cap"));
 	assert.ok(titles.includes("Email provider tenant not created"));
 	assert.doesNotMatch(JSON.stringify(attention), /PostShiba|\bSES\b/);
+});
+
+test("a one-off job runs for admins only, on MailCheap Cloud, a part at a time, and as a dry run unless asked otherwise", async () => {
+	const { siteExtensions } = await import("@/lib/site-extensions");
+	const runs = [];
+	const task = {
+		id: "test-job",
+		title: "Test job",
+		description: "Counts what it would change.",
+		run: async ({ dryRun, cursor }) => {
+			runs.push(dryRun);
+			if (cursor === "broken") throw new Error("The database went away");
+			return { rows: [{ label: "Done", items: [{ text: cursor ? "2 of 2" : "1 of 2" }] }], cursor: cursor ? null : "second-part" };
+		},
+	};
+	siteExtensions.adminTasks.push(task);
+	try {
+		assert.equal(await as(customer, () => catchNotFound(m.actions.runAdminTaskAction("test-job", { dryRun: false }))), true);
+		assert.deepEqual(runs, [], "nothing ran");
+
+		const first = await as(admin, () => m.actions.runAdminTaskAction("test-job"));
+		assert.deepEqual(first, { rows: [{ label: "Done", items: [{ text: "1 of 2" }] }], cursor: "second-part" });
+		const last = await as(admin, () => m.actions.runAdminTaskAction("test-job", { dryRun: false, cursor: first.cursor }));
+		assert.deepEqual(last, { rows: [{ label: "Done", items: [{ text: "2 of 2" }] }], cursor: null });
+		await as(admin, () => m.actions.runAdminTaskAction("test-job", { dryRun: "false" }));
+		assert.deepEqual(runs, [true, false, true], "only dryRun: false changes anything");
+
+		assert.deepEqual(await as(admin, () => m.actions.runAdminTaskAction("test-job", { cursor: "broken" })), { error: "It stopped before the end: run it again" });
+		assert.deepEqual(await as(admin, () => m.actions.runAdminTaskAction("no-such-job")), { error: "Not found" });
+		assert.deepEqual(await withEnv({ MAILCHEAP_CLOUD: "" }, () => as(admin, () => m.actions.runAdminTaskAction("test-job"))), { error: "Not found" }, "a self-hosted server runs none");
+
+		const { default: CardAdminTask } = await import("../components/CardAdminTask.jsx");
+		const card = renderToStaticMarkup(createElement(CardAdminTask, { id: task.id, title: task.title, description: task.description }));
+		for (const text of ["Test job", "Counts what it would change.", "Dry run", "Run"]) assert.ok(card.includes(text), text);
+		assert.equal(card.match(/disabled=""/g)?.length, 1, "the run waits for a dry run");
+	} finally {
+		siteExtensions.adminTasks.splice(siteExtensions.adminTasks.indexOf(task), 1);
+	}
 });

@@ -11,6 +11,8 @@ export const telegramMessages = [];
 // Requests to OpenAI's API (the content check), newest last: { path, body }.
 export const openaiRequests = [];
 let openaiHandler = null;
+// Other services a test answers for, by the start of their URL (mockService).
+const serviceHandlers = new Map();
 let stripeHandler = null;
 let rdapHandler = null;
 let telegramAnswer = null;
@@ -39,6 +41,12 @@ function installFetch() {
 			const answer = await openaiHandler({ path, body });
 			return answer instanceof Response ? answer : Response.json(answer);
 		}
+		const service = [...serviceHandlers].find(([prefix]) => url.startsWith(prefix));
+		if (service) {
+			const answer = await service[1](new URL(url), init);
+			if (answer instanceof Response) return answer;
+			return answer ? Response.json(answer) : new Response(null, { status: 404 });
+		}
 		// Domain registrations (lib/domain-age.js): none known unless a test says, like a registry with no record.
 		const rdap = /^https:\/\/rdap\.org\/domain\/(.+)$/.exec(url);
 		if (rdap) {
@@ -49,7 +57,7 @@ function installFetch() {
 		if (url.startsWith("https://api.stripe.com/")) {
 			const { pathname, searchParams } = new URL(url);
 			const body = new URLSearchParams(typeof init.body === "string" ? init.body : "");
-			const request = { method: init.method ?? "GET", path: pathname, query: searchParams, body, headers: new Headers(init.headers) };
+			const request = { method: init.method ?? "GET", path: pathname, query: searchParams, body, headers: new Headers(init.headers), signal: init.signal };
 			const result = (await stripeHandler?.(request)) ?? answerBillingPause(request);
 			if (!result) throw new Error(`Unexpected Stripe request: ${request.method} ${url}`);
 			return Response.json(result?.error ? { error: result.error } : result, {
@@ -87,6 +95,12 @@ export function mockRdap(handler) {
 // handler({ path, body }) answers like OpenAI: a JSON body, or a Response for errors.
 export function mockOpenAI(handler) {
 	openaiHandler = handler;
+}
+
+// Requests to URLs starting with prefix: handler(url, init) answers like the service, a JSON body or a Response, and
+// nothing a 404.
+export function mockService(prefix, handler) {
+	serviceHandlers.set(prefix, handler);
 }
 
 // The lookup keys a prices.list asks for, as Stripe gets them: lookup_keys[0], lookup_keys[1]…
@@ -134,6 +148,8 @@ export async function startTestApp(env = {}) {
 		SES_AWS_ACCOUNT_ID: "111122223333",
 		SES_ACCESS_KEY_ID: "test-ses-key-id",
 		SES_SECRET_ACCESS_KEY: "test-ses-secret",
+		// The review of who sends a newsletter asks OpenAI too: only its own tests turn it on.
+		SENDER_REVIEW: "off",
 		...env,
 	});
 	installFetch();
@@ -191,19 +207,20 @@ export async function catchNotFound(promise) {
 	return false;
 }
 
-// Runs code as the signed-in user: their cookies go with the request, and new ones land in their jar.
+// Runs code as the signed-in user: their cookies go with the request, and new ones land in their jar. Vercel names the
+// country of the request's address when signIn gave the user one.
 export function as(user, run) {
-	return runWithRequest({ jar: user.jar, headers: { "x-forwarded-for": user.ip } }, run);
+	return runWithRequest({ jar: user.jar, headers: { "x-forwarded-for": user.ip, ...(user.country && { "x-vercel-ip-country": user.country }) } }, run);
 }
 
 export function anonymous(run) {
 	return runWithRequest({ jar: new Map() }, run);
 }
 
-// The real sign-in: a code by email (through the Resend API), then the code.
-export async function signIn(email) {
+// The real sign-in: a code by email (through the Resend API), then the code. country: the code Vercel gives its address.
+export async function signIn(email, { country } = {}) {
 	const { sendSigninCode, verifySigninCode } = await import("../../app/signin/actions.js");
-	const user = { email, jar: new Map(), ip: `198.51.100.${++visitor}` };
+	const user = { email, jar: new Map(), ip: `198.51.100.${++visitor}`, country };
 	const sent = await as(user, () => sendSigninCode(null, form({ email })));
 	assert.deepEqual(sent, { email: email.toLowerCase() });
 	const { subject } = platformEmails.findLast(({ to }) => to.includes(email.toLowerCase()));
@@ -244,19 +261,19 @@ export async function activate(user, { plan = "starter", interval = "month", ...
 	return user.account;
 }
 
-// A newsletter whose domain sent before, past its first day with Gmail (lib/sender-warmup.js): nothing holds its Gmail
-// readers back.
+// A newsletter whose domain already sends its volume with Gmail (lib/sender-warmup.js): an admin started it at the most a
+// day, so its pace holds no Gmail reader back.
 export async function endSenderWarmup(user, newsletterId = user.newsletterId) {
 	const Newsletter = (await import("../../models/Newsletter.js")).default;
 	const SenderDomain = (await import("../../models/SenderDomain.js")).default;
 	const { getSendingDomain } = await import("../../lib/sender-rules.js");
-	const { SENDER_WARMUP } = await import("../../lib/config.js");
+	const { GMAIL_WARMUP } = await import("../../lib/config.js");
 	const newsletter = await Newsletter.findOne({ accountId: user.accountId, _id: newsletterId }).lean();
 	const domain = getSendingDomain(newsletter);
 	const startedAt = new Date(Date.now() - 2 * 86_400_000);
 	await SenderDomain.updateOne(
 		{ accountId: user.accountId, domain },
-		{ $set: { startedAt, firstDay: SENDER_WARMUP.gmailFirstDay, days: 1 }, $unset: { backoffAt: 1 } },
+		{ $set: { startedAt, startAt: GMAIL_WARMUP.maxStartAt }, $unset: { backoffAt: 1, restartAt: 1, restartCap: 1 } },
 		{ upsert: true }
 	);
 	await Newsletter.updateOne({ accountId: user.accountId, _id: newsletterId }, { $set: { sendingDomain: domain } });
@@ -313,6 +330,26 @@ export async function addLiveWebsiteDomain(user, host, newsletterId = user.newsl
 	const { setWebsiteDomain } = await import("../../app/(app)/newsletters/actions.js");
 	return as(user, () => setWebsiteDomain(newsletterId, host));
 }
+
+// The confirm and keep pages' script, posting its link's token from the page (lib/link-pages.js) on host. origin: what
+// the browser says the post comes from, the page's own unless set (null: no Origin at all). country: the code Vercel
+// gives the reader's address; ip: the address, a new one each time unless set.
+async function postFromPage(path, token, { host = "localhost:3000", origin = `https://${host}`, country, ip = `198.18.0.${++visitor}` } = {}) {
+	const route = await import(`../../app${path}/route.js`);
+	const headers = {
+		"content-type": "application/json",
+		host,
+		"x-forwarded-for": ip,
+		...(origin !== null && { origin }),
+		...(country && { "x-vercel-ip-country": country }),
+	};
+	const request = new Request(`https://${host}${path}`, { method: "POST", headers, body: JSON.stringify({ token }) });
+	const response = await runWithRequest({ headers }, () => route.POST(request));
+	return { status: response.status, body: await response.json() };
+}
+
+export const confirmFromPage = (token, options) => postFromPage("/api/confirm", token, options);
+export const keepFromPage = (token, options) => postFromPage("/api/keep", token, options);
 
 export function jsonRequest(url, { method = "GET", body, headers = {} } = {}) {
 	return new Request(new URL(url, "http://localhost:3000"), {

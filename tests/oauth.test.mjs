@@ -406,6 +406,7 @@ describe("connecting with the official MCP client", () => {
 		const verified = await as(users.owner, () => m.oauth.readOAuthRequest(params));
 		assert.equal(verified.isExpired, false);
 		assert.deepEqual(verified.client, { name: "Agent", host: "agent.example.test" });
+		assert.equal(verified.clientId, AGENT.clientId);
 		assert.equal(verified.redirectUri, AGENT.redirectUri);
 		assert.deepEqual(verified.scopes, [MCP_SCOPE, "offline_access"]);
 
@@ -624,6 +625,22 @@ describe("connecting with the official MCP client", () => {
 		assert.ok(token.body.refresh_token);
 		const result = await callTool(token.body.access_token, "list_newsletters");
 		assert.deepEqual(result.structuredContent.newsletters.map(({ slug }) => slug), ["oauth-chatgpt"]);
+
+		const { body } = await mcpRequest(token.body.access_token);
+		const names = body.result.tools.map(({ name }) => name);
+		const hidden = m.registry.ACTIONS.filter(({ group }) => ["Billing", "API keys"].includes(group)).map(({ name }) => name);
+		assert.ok(hidden.includes("change_plan") && hidden.includes("create_api_key"));
+		assert.deepEqual(names.sort(), m.registry.ACTIONS.map(({ name }) => name).filter((name) => ![...hidden, "export_contacts"].includes(name)).sort());
+		const refused = await mcpRequest(token.body.access_token, "tools/call", { name: "change_plan", arguments: { plan: "growth" } });
+		assert.ok(refused.body.error || refused.body.result?.isError, "a tool it doesn't list can't be called either");
+		const initialized = await mcpRequest(token.body.access_token, "initialize", {
+			protocolVersion: "2025-06-18",
+			capabilities: {},
+			clientInfo: { name: "openai-mcp", version: "1.0.0" },
+		});
+		assert.match(initialized.body.result.instructions, /can't be undone/);
+		assert.doesNotMatch(initialized.body.result.instructions, /change_plan/);
+
 		const apps = await m.oauth.listConnectedApps({ ownerId: user.userId });
 		assert.deepEqual(
 			apps.map(({ name, host }) => ({ name, host })),

@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import { after, before, describe, test } from "node:test";
 import mongoose from "mongoose";
-import { getEventPlan } from "../lib/email-event-rules.js";
+import { getEventPlan, withRefusal } from "../lib/email-event-rules.js";
 import { normalizePostshibaEvent, verifyPostshibaSignature } from "../lib/email-provider/postshiba-events.js";
-import { activate, catchRedirect, form, as, signIn, startTestApp } from "./helpers/app.mjs";
+import { activate, catchRedirect, form, as, platformEmails, signIn, startTestApp } from "./helpers/app.mjs";
 import { POSTSHIBA, POSTSHIBA_ENV } from "./helpers/postshiba.mjs";
 
 const SECRET = POSTSHIBA.webhookSecret;
@@ -101,6 +101,46 @@ test("PostShiba's events take the one event shape, with the account and message 
 	}
 	const spoofed = normalizePostshibaEvent(postshibaEvent("delivered", { unique_args: { account_id: { $ne: null }, message_id: "../x" }, account_id: undefined, message_id: undefined }));
 	assert.deepEqual([spoofed.accountId, spoofed.messageId], [null, null]);
+});
+
+test("a mailbox provider refusing an email as spam counts against its send, unless it's over the sending IP, a blocklist or the domain's reputation", () => {
+	const plan = (event, fields) =>
+		getEventPlan(normalizePostshibaEvent(postshibaEvent(event, { email: "reader@gmail.com", bounce_classification: "Reputation", ...fields })));
+	const blocked = (reason, fields) => plan("bounce", { type: "blocked", reason, ...fields });
+	const gmailWords =
+		"550 5.7.1 [192.0.2.10] Gmail has detected that this message is likely unsolicited mail. To reduce the amount of spam sent to Gmail, this message has been blocked.";
+
+	const unsolicited = blocked(gmailWords);
+	assert.deepEqual(withRefusal(unsolicited, "reader@gmail.com").firsts, [{ field: "refusedAt", stat: "refused" }]);
+	assert.deepEqual([unsolicited.isRefusal, unsolicited.suppression, unsolicited.status], [true, null, null], "the contact stays as it is, the email sent");
+	assert.match(unsolicited.error, /^Soft bounce: Reputation, 550 5\.7\.1/);
+	for (const reason of ["spam message rejected. Error code: 0000", "Message rejected due to possible spam content", "This message was classified as SPAM"]) {
+		assert.equal(blocked(reason, { email: "reader@mail.ru" }).isRefusal, true, reason);
+	}
+	const ownServer = blocked(gmailWords, { email: "reader@example.org" });
+	assert.deepEqual([ownServer.isRefusal, ownServer.firsts, ownServer.serverRefusal], [false, [], null], "any server can answer with Gmail's words");
+
+	for (const [reason, email] of [
+		["550 5.7.1 Service unavailable; client host [192.0.2.10] blocked using Spamhaus. To request removal from this list see the spam FAQ"],
+		["550 5.7.1 Your IP is listed on a blocklist for sending spam"],
+		["550 5.7.1 This message is likely suspicious due to the very low reputation of the sending domain. To best protect our users from spam, the message has been blocked."],
+		["550 5.7.1 Unfortunately, messages from [192.0.2.10] weren't sent. Part of their network is on our block list (S3150).", "reader@hotmail.com"],
+	]) {
+		const servers = blocked(reason, email && { email });
+		assert.deepEqual([servers.isRefusal, servers.firsts], [false, []], reason);
+		assert.ok(servers.serverRefusal?.endsWith(reason), `MailCheap's servers, for the admins: ${reason}`);
+	}
+	assert.equal(blocked("550 5.7.1 Your IP is listed on a blocklist", { email: "reader@example.org" }).serverRefusal, null, "only a mailbox provider's");
+	for (const reason of ["Unauthenticated mail not allowed from this range to protected domain, nonspam senders request whitelisting", "550 5.2.2 The recipient's mailbox is full"]) {
+		const notCounted = blocked(reason);
+		assert.deepEqual([notCounted.isRefusal, notCounted.firsts, notCounted.serverRefusal], [false, [], null], reason);
+	}
+	const rateLimited = plan("deferred", {
+		reason: "421 4.7.28 Gmail has detected an unusual rate of mail originating from your DKIM domain. To protect our users from spam, mail sent from your domain has been temporarily rate limited.",
+	});
+	assert.deepEqual([rateLimited.isRefusal, rateLimited.firsts], [false, []], "a deferral is Gmail's rate limit (lib/send-backoff.js)");
+	const hard = plan("bounce", { type: "bounce", reason: "550 5.7.1 Message rejected as spam" });
+	assert.deepEqual([hard.isRefusal, hard.suppression.reason], [false, "bounce"], "a hard bounce is a bounce");
 });
 
 describe("the PostShiba webhook", () => {
@@ -292,5 +332,41 @@ describe("the PostShiba webhook", () => {
 		const failed = await m.Message.findOne({ accountId: alice.accountId, _id: dropped._id }).lean();
 		assert.deepEqual([failed.status, failed.error], ["failed", "Dropped by PostShiba: Bounced Address"]);
 		assert.equal((await m.Suppression.findOne({ accountId: alice.accountId, email: "dropped@example.org" }).lean()).reason, "provider");
+	});
+
+	test("events the database fails on answer 500, so PostShiba retries them, and alert the admins only once it kept failing for over 5 minutes", async (t) => {
+		const { message } = await sentMessage(alice, "failover@example.org");
+		const deliver = () => post([eventFor(alice, message, "delivered")]).then(({ status }) => status);
+		const alerts = () => platformEmails.filter(({ subject }) => subject === "[MailCheap] Action needed: Webhook failing");
+		const realNow = Date.now;
+		const { error, warn } = console;
+		let offset = 0;
+		Date.now = () => realNow() + offset;
+		console.error = console.warn = () => {};
+		try {
+			const failover = t.mock.method(m.Account, "findById", () => {
+				throw new Error("connect ECONNREFUSED 192.0.2.10:27017");
+			});
+			assert.deepEqual(await Promise.all(Array.from({ length: 14 }, deliver)), Array(14).fill(500));
+			offset += 6 * 60_000;
+			assert.equal(await deliver(), 500);
+			assert.deepEqual(alerts(), [], "a blip, however many events it fails at once, needs no one");
+
+			offset += 6 * 60_000;
+			assert.equal(await deliver(), 500);
+			const [alert, ...more] = alerts();
+			assert.equal(more.length, 0);
+			assert.match(
+				alert?.text ?? "",
+				/^Action needed: Check the logs\. PostShiba retries each event 6 times over about a day, and bounces and complaints go uncounted meanwhile\.\n\nWebhook failing\npostshiba-webhook kept failing for over 5 minutes: connect ECONNREFUSED 192\.0\.2\.10:27017\.\n/
+			);
+
+			failover.mock.restore();
+			assert.equal(await deliver(), 200, "PostShiba's next try goes through");
+		} finally {
+			Date.now = realNow;
+			Object.assign(console, { error, warn });
+		}
+		assert.equal((await m.Message.findOne({ accountId: alice.accountId, _id: message._id }).lean()).status, "delivered");
 	});
 });

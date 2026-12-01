@@ -9,6 +9,7 @@ import sharp from "sharp";
 import NoticePace from "../components/NoticePace.jsx";
 import { getArticleSections } from "../lib/article-sections.js";
 import { HELP_ARTICLES, getHelpArticles } from "../lib/help.js";
+import { getSenderPace } from "../lib/send-spread.js";
 import { listAppPages } from "./helpers/app-pages.mjs";
 
 // The help center (app/(site)/help): its articles, the dashboard's links into it and its links into the dashboard, and
@@ -128,66 +129,75 @@ test("the pace notice shows only when a send won't go out at once: its steps, wi
 
 	const steps = render({ pace: { sender: null }, emails: 9335, newContacts: 9335 });
 	assert.match(steps, /9,335 new contacts get it in 3 steps/);
-	assert.match(steps, /200 first \(2%\)/);
-	assert.match(steps, /467 more \(5%\), 30 minutes later/);
-	assert.match(steps, /The other 8,668, 30 minutes after that/);
-	assert.match(steps, /To keep your emails out of spam/, "and why");
+	assert.match(steps, /1,000 first \(11%\)/);
+	assert.match(steps, /2,801 more \(30%\), 30 minutes later/);
+	assert.match(steps, /The other 5,534, 30 minutes after that/);
+	assert.match(steps, /it protects your sender reputation/, "and why");
 	assert.match(steps, /It&#x27;s only the first time: your next issues go to them at once\./, "and when it stops");
 	assert.equal(learnMore(steps), 1);
 	assert.match(steps, /href="\/help\/sending#first-send"/);
 	assert.doesNotMatch(steps, /Gmail/, "nothing about Gmail when it holds nothing back");
 
-	const selfHosted = render({ pace: null, emails: 1000, newContacts: 1000 });
-	assert.match(selfHosted, /1,000 new contacts get it in 3 steps/, "a self-hosted server sends in steps too");
+	const selfHosted = render({ pace: null, emails: 5000, newContacts: 5000 });
+	assert.match(selfHosted, /5,000 new contacts get it in 3 steps/, "a self-hosted server sends in steps too");
 	assert.doesNotMatch(selfHosted, /Gmail/);
+
+	const afterOthers = render({ pace: { sender: null }, emails: 800, newContacts: 800, earlierNewContacts: 600 });
+	assert.match(afterOthers, /800 new contacts get it in 2 steps/, "the week's new contacts count across the account");
+	assert.match(afterOthers, /400 first \(50%\)/);
+	assert.match(afterOthers, /The other 400, 30 minutes later/);
+	const lookFirst = render({ pace: { sender: null }, emails: 500, newContacts: 500, earlierNewContacts: 1000 });
+	assert.match(lookFirst, /A look at the new contacts your other sends reached this week/);
+	assert.match(lookFirst, /All 500, 30 minutes later/);
+	const later = render({ pace: { sender: null }, emails: 5000, newContacts: 5000, earlierNewContacts: 20_000 });
+	assert.match(later, /5,000 new contacts get it in 4 steps/, "a later send still starts with a step of its own");
+	assert.match(later, /1,000 first \(20%\), 30 minutes later/);
+	assert.match(later, /The other 2,500, 30 minutes after that/);
 });
 
-test("from a new domain, the notice says how many Gmail readers get a send today and how many tomorrow, and how to skip it", () => {
+test("the notice says how many Gmail readers get a send today and on the next days, and nudges toward a domain of their own", () => {
 	const render = (props) => renderToStaticMarkup(createElement(NoticePace, props));
-	const fresh = {
-		day: 1,
-		intoDayMs: 0,
-		waitMs: 0,
-		firstDay: 2000,
-		days: 1,
-		isGradual: false,
-		sentToday: 0,
-		inFlight: 0,
-		hasStarted: false,
-		domain: "made-simple.example.org",
-	};
+	const now = new Date("2026-10-13T12:00:00Z");
+	const cloud = { now, env: { MAILCHEAP_CLOUD: "true" } };
+	const fresh = getSenderPace({ domain: "made-simple.example.org" }, cloud);
 
 	const shared = render({ pace: { sender: fresh }, emails: 9335, newContacts: 9335, gmailShare: 6103 / 9335, isSharedSender: true });
 	assert.match(shared, /9,335 new contacts get it in 3 steps/);
-	assert.match(shared, /Some Gmail readers get it tomorrow/, "Gmail in a part of its own");
+	assert.match(shared, /Gmail readers get it over 3 days/, "Gmail in a part of its own");
 	assert.equal(shared.match(/>Learn more</g)?.length, 2, "each part says why");
 	assert.match(shared, /made-simple\.example\.org/);
 	assert.match(shared, /s2\/favicons\?domain=made-simple\.example\.org/, "the domain has its favicon");
 	assert.match(shared, /2,000 of your 6,103 Gmail readers today\./);
-	assert.match(shared, /Next: the other 4,103 tomorrow\./);
-	assert.match(shared, /Gmail is careful with the first emails from a new domain/);
-	assert.match(shared, /href="\/domains"[^>]*>Add a domain</);
+	assert.match(shared, /Next: the other 4,103 over the next 2 days\./);
+	assert.match(shared, /Gmail trusts a domain more as its volume grows steadily/);
+	assert.match(shared, /A domain of your own builds its own reputation: <a [^>]*href="\/domains"[^>]*>Add a domain<\/a>/);
 	assert.match(
 		shared,
-		/out of spam\. <a [^>]*>Add a domain<\/a> you already send newsletters with, and it all goes today\. <a [^>]*>Learn more<\/a><\/p>/,
-		"in the same paragraph as why"
+		/twice as many\. <a [^>]*href="\/help\/warm-up#gmail-pace"[^>]*>Learn more<\/a><\/span><span>A domain of your own/,
+		"why with its link, then the nudge apart from it"
 	);
 	assert.doesNotMatch(shared, /new account|you&#x27;re new/i, "about the domain, never the customer");
+	assert.doesNotMatch(shared, /spam|estimate/i);
 
 	const own = render({ pace: { sender: fresh }, emails: 6000, newContacts: 0, gmailShare: 0.5 });
 	assert.match(own, /Some Gmail readers get it tomorrow/);
 	assert.match(own, /2,000 of your 3,000 Gmail readers today\./);
-	assert.match(own, /href="\/help\/warm-up#new-domain"/);
+	assert.match(own, /Next: the other 1,000 tomorrow\./);
 	assert.doesNotMatch(own, /Add a domain/, "it's already a domain of their own");
+	const moving = render({ pace: { sender: fresh }, emails: 6000, newContacts: 0, gmailShare: 0.5, chatPath: "/?chat=open" });
+	assert.match(
+		moving,
+		/Learn more<\/a><\/span><span>Moving a domain that already sends newsletters elsewhere\? <a href="\/\?chat=open"[^>]*>Chat with us<\/a> and it starts at its usual pace\.<\/span>/
+	);
 
-	assert.equal(render({ pace: { sender: fresh }, emails: 3000, newContacts: 0, gmailShare: 0.5 }), "", "1,500 Gmail readers fit its first day");
+	assert.equal(render({ pace: { sender: fresh }, emails: 3000, newContacts: 0, gmailShare: 0.5 }), "", "1,500 Gmail readers fit its day");
 
-	const restart = { ...fresh, firstDay: 300, days: 3, isGradual: true, waitMs: 4 * 3_600_000, hasStarted: true };
+	const restart = getSenderPace({ cap: 300, floor: 300, resumeAt: new Date(now.getTime() + 4 * 3_600_000), domain: "made-simple.example.org" }, cloud);
 	const backingOff = render({ pace: { sender: restart }, emails: 1000, gmailShare: 1 });
 	assert.match(backingOff, /Gmail gets it more slowly for now/);
-	assert.match(backingOff, /Gmail gets it again in 4 hours: 300 of your Gmail readers that day\./);
-	assert.match(backingOff, /Next: the other 700 over the next 2 days\./);
-	assert.match(backingOff, /href="\/help\/warm-up#gmail"/);
+	assert.match(backingOff, /Gmail gets it again in 4 hours\./);
+	assert.match(backingOff, /your 1,000 Gmail readers over 3 days\./);
+	assert.match(backingOff, /href="\/help\/warm-up#gmail-pace"/);
 });
 
 test("an article's sections are its h2s with an id, in order, through fragments and plain elements", () => {
@@ -224,4 +234,46 @@ test("on wide screens, an article of 4 sections or more lists them beside it, ea
 		assert.equal(contents.match(/aria-current="location"/g)?.length, 1, `${slug}: one section is marked`);
 	}
 	assert.ok(listed >= 10, `most articles list their sections (${listed})`);
+});
+
+// What people read never says their emails may land in spam, nor calls their numbers estimates.
+test("the help center, the docs, the API and the dashboard's own words never say emails may land in spam, nor call stats estimates", async () => {
+	const banned = /estimat|lands? in spam|land email in spam|send email to spam|spam folder|junk folder|instead of spam|toward spam|look in spam|spam filters?/i;
+	const listFiles = async (dir) =>
+		(await readdir(join(ROOT, dir), { recursive: true })).filter((name) => /\.(m?js|jsx)$/.test(name)).map((name) => join(dir, name));
+	const files = [
+		...(await listFiles("app/(site)/help")),
+		...(await listFiles("app/(site)/docs")),
+		...(await listFiles("lib/actions")),
+		"lib/help.js",
+		"lib/inbox-check.js",
+		"lib/warmup-status.js",
+		"lib/content-warnings.js",
+		"components/SectionRecipients.jsx",
+		"components/CardInboxCheck.jsx",
+		"components/PanelSend.jsx",
+	];
+	const found = [];
+	for (const file of files) {
+		const lines = (await readFile(join(ROOT, file), "utf8")).split("\n");
+		lines.forEach((line, index) => banned.test(line) && found.push(`${file}:${index + 1}`));
+	}
+	assert.deepEqual(found, []);
+});
+
+// How soon a person at MailCheap replies is one number (lib/review-reply.js): no page, email or API description has its own.
+test("every reply time a person at MailCheap promises comes from REVIEW_REPLY_HOURS", async () => {
+	const { REVIEW_REPLY, REVIEW_REPLY_HOURS } = await import("../lib/review-reply.js");
+	const listFiles = async (dir) =>
+		(await readdir(join(ROOT, dir), { recursive: true })).filter((name) => /\.(m?js|jsx)$/.test(name)).map((name) => join(dir, name));
+	const found = [];
+	for (const file of [...(await listFiles("app")), ...(await listFiles("components")), ...(await listFiles("lib"))]) {
+		const lines = (await readFile(join(ROOT, file), "utf8")).split("\n");
+		lines.forEach((line, index) => /usually (within|takes) a few hours/i.test(line) && found.push(`${file}:${index + 1}`));
+	}
+	assert.deepEqual(found, []);
+	assert.equal(REVIEW_REPLY, `We typically reply within ${REVIEW_REPLY_HOURS} hours`);
+	const { SENDER_PAUSE_REASONS } = await import("../lib/sender-review-codes.js");
+	const { REVIEW_PAUSE_REASON } = await import("../lib/content-review-codes.js");
+	for (const reason of [SENDER_PAUSE_REASONS.review, SENDER_PAUSE_REASONS.answered, REVIEW_PAUSE_REASON]) assert.ok(reason.endsWith(REVIEW_REPLY), reason);
 });

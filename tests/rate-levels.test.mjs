@@ -7,20 +7,26 @@ import { getAccountCheckWindow, getAccountRateProblem, getCampaignRateProblem } 
 
 const level = (counts) => judgeRates(counts)?.level ?? null;
 
-test("the two levels live in one place", () => {
+test("the levels live in one place", () => {
 	assert.deepEqual(LIMITS.pause, { bounceRate: 0.025, minBounces: 5, complaintRate: 0.0008, minComplaints: 2, refusalRate: 0.02, minRefusals: 10 });
+	assert.deepEqual(LIMITS.hold, { refusalRate: 0.05, minRefusals: 25 });
 	assert.deepEqual(LIMITS.block, { bounceRate: 0.05, minBounces: 10, complaintRate: 0.003, minComplaints: 3 });
 });
 
-test("Gmail refusals: 10 at least to pause over 2%, and never a block", () => {
+test("inbox refusals: 10 at least to pause over 2%, 25 at least to wait for an admin over 5%, and never a block", () => {
 	assert.equal(level({ sent: 100, refused: 9 }), null, "9 refusals, at 9%");
 	assert.equal(level({ sent: 400, refused: 10 }), "pause", "10 refusals at 2.5%");
 	assert.equal(level({ sent: 500, refused: 10 }), null, "10 refusals at exactly 2%");
-	assert.equal(level({ sent: 100, refused: 100 }), "pause", "every email refused still only pauses");
-	assert.deepEqual(judgeRates({ sent: 3503, refused: 2140 }), { level: "pause", metric: "refusal", rate: 2140 / 3503, limit: 0.02 });
+	assert.equal(level({ sent: 50, refused: 24 }), "pause", "24 refusals only pause, even at 48%");
+	assert.equal(level({ sent: 499, refused: 25 }), "hold", "25 refusals just over 5%");
+	assert.equal(level({ sent: 500, refused: 25 }), "pause", "25 refusals at exactly 5%");
+	assert.equal(level({ sent: 735, refused: 225 }), "hold", "a list inboxes don't want: 31% refused");
+	assert.equal(level({ sent: 100, refused: 100 }), "hold", "every email refused waits for an admin, and never blocks");
+	assert.deepEqual(judgeRates({ sent: 3503, refused: 2140 }), { level: "hold", metric: "refusal", rate: 2140 / 3503, limit: 0.05 });
 	assert.equal(level({ sent: 100_000, refused: 50 }), null, "a good list's few refusals");
-	assert.deepEqual(judgeRates({ sent: 1000, bounced: 30, refused: 600 }), { level: "pause", metric: "bounce", rate: 0.03, limit: 0.025 }, "bounces first");
-	assert.deepEqual(judgeRates({ sent: 1000, bounced: 60, refused: 600 }), { level: "block", metric: "bounce", rate: 0.06, limit: 0.05 }, "a block before any pause");
+	assert.deepEqual(judgeRates({ sent: 1000, bounced: 30, refused: 40 }), { level: "pause", metric: "bounce", rate: 0.03, limit: 0.025 }, "bounces first");
+	assert.deepEqual(judgeRates({ sent: 1000, bounced: 30, refused: 600 }), { level: "hold", metric: "refusal", rate: 0.6, limit: 0.05 }, "a hold before a pause");
+	assert.deepEqual(judgeRates({ sent: 1000, bounced: 60, refused: 600 }), { level: "block", metric: "bounce", rate: 0.06, limit: 0.05 }, "a block before a hold");
 });
 
 test("complaints: one never counts, two pause over 0.08%, three block over 0.3%", () => {
@@ -33,6 +39,21 @@ test("complaints: one never counts, two pause over 0.08%, three block over 0.3%"
 	assert.equal(level({ sent: 1000, complained: 3 }), "pause", "3 complaints at exactly 0.3%");
 	assert.equal(level({ sent: 1001, complained: 3 }), "pause", "3 complaints just under 0.3%");
 	assert.equal(level({ sent: 3750, complained: 3 }), null, "3 complaints at 0.08%");
+});
+
+test("complaints from new form signups only pause, past the block level too, and the place says so", () => {
+	assert.equal(level({ sent: 100, complained: 4, signupComplained: 1 }), "block", "3 from older contacts");
+	assert.deepEqual(judgeRates({ sent: 100, complained: 4, signupComplained: 2 }), { level: "pause", metric: "complaint", rate: 0.04, limit: 0.003, isFromSignups: true });
+	assert.equal(judgeRates({ sent: 100, complained: 2, signupComplained: 2 }).isFromSignups, undefined, "under the block level, a pause like any");
+	assert.equal(level({ sent: 100, complained: 4, signupComplained: 4, refused: 30 }), "hold", "refusals far over the pause level still wait for an admin");
+	assert.equal(level({ sent: 100, complained: 4, signupComplained: 4, refused: 20 }), "pause", "under the hold level, the complaints' pause");
+	assert.deepEqual(getCampaignRateProblem({ sent: 100, complained: 4, signupComplained: 4 }), {
+		level: "pause",
+		metric: "complaint",
+		isFromSignups: true,
+		reason: "Complaint rate of 4.00% on this campaign (limit 0.30%), from contacts who signed up through your form in the last 3 days. Check where your latest signups come from before you resume",
+	});
+	assert.match(getAccountRateProblem({ sent: 100, complained: 4, signupComplained: 4 }).reason, /, from contacts who signed up through your form in the last 3 days\. Nothing is paused/);
 });
 
 test("hard bounces: 5 at least to pause over 2.5%, 10 at least to block over 5%", () => {
@@ -63,8 +84,13 @@ test("each place words its level: a campaign, a first send's slice, the last 7 d
 		level: "pause",
 		metric: "refusal",
 		reason:
-			"Gmail refusal rate of 2.50% on this campaign (limit 2.00%). Gmail refuses emails it reads as unsolicited: check that these contacts asked for your emails before you resume.",
+			"Refusal rate of 2.50% on this campaign (limit 2.00%). Inboxes like Gmail refuse emails they read as unsolicited: check that these contacts asked for your emails before you resume: at 5.00% with 25 refusals, a person at MailCheap takes a look before the rest goes out.",
 	});
+	assert.deepEqual(
+		getCampaignRateProblem({ sent: 400, refused: 30 }),
+		{ level: "hold", metric: "refusal", reason: "Refusal rate of 7.50% on this campaign (limit 5.00%)" },
+		"7.50% refused waits for an admin, and never blocks: what the admins read, its owner reads that a person takes a look"
+	);
 
 	assert.deepEqual(getFirstSendProblem({ sent: 200, bounced: 6 }), {
 		level: "pause",
@@ -77,10 +103,15 @@ test("each place words its level: a campaign, a first send's slice, the last 7 d
 		reason: "The first 200 new contacts had a bounce rate of 6.00% (limit 5.00%)",
 	});
 	assert.equal(getFirstSendProblem({ sent: 200, complained: 1 }), null);
-	assert.deepEqual(getFirstSendProblem({ sent: 200, refused: 61 }), {
+	assert.deepEqual(getFirstSendProblem({ sent: 1000, refused: 24 }), {
 		level: "pause",
 		metric: "refusal",
-		reason: "The first 200 new contacts had a Gmail refusal rate of 30.50% (limit 2.00%)",
+		reason: "The first 1000 new contacts had a refusal rate of 2.40% (limit 2.00%)",
+	});
+	assert.deepEqual(getFirstSendProblem({ sent: 200, refused: 61 }), {
+		level: "hold",
+		metric: "refusal",
+		reason: "The first 200 new contacts had a refusal rate of 30.50% (limit 5.00%)",
 	});
 
 	assert.deepEqual(getAccountRateProblem({ sent: 600, delivered: 580, bounced: 36 }), {
@@ -89,6 +120,15 @@ test("each place words its level: a campaign, a first send's slice, the last 7 d
 	});
 	assert.match(getAccountRateProblem({ sent: 600, bounced: 16 }).reason, /^Bounce rate of 2.67% over the last 7 days \(limit 2.50%\)\. Nothing is paused/);
 	assert.equal(getAccountRateProblem({ sent: 600, bounced: 16 }).level, "pause");
+	assert.equal(
+		getAccountRateProblem({ sent: 600, refused: 15 }).reason,
+		"Refusal rate of 2.50% over the last 7 days (limit 2.00%). Nothing is paused: check where your recent contacts came from."
+	);
+	assert.deepEqual(
+		getAccountRateProblem({ sent: 400, refused: 30 }),
+		{ level: "pause", reason: "Refusal rate of 7.50% over the last 7 days (limit 5.00%). Nothing is paused: check where your recent contacts came from." },
+		"the account's last days only warn: what's held is a send"
+	);
 });
 
 test("the account check adds up the last 7 days, or the days since an admin unblocked it", () => {

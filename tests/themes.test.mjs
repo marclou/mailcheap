@@ -122,6 +122,7 @@ test("the API gives the values in effect and what was changed", () => {
 		preset: "sunset",
 		name: "Sunset",
 		customized: ["fonts"],
+		appearance: "auto",
 		colors: { background: "#fff3ec", text: "#2b1a1e", accent: "#ff5a36" },
 		lightColors: { background: "#fff3ec", text: "#2b1a1e", accent: "#ff5a36" },
 		darkColors: { background: "#1b1115", text: "#f7e6e1", accent: "#ff7a57" },
@@ -285,11 +286,90 @@ test("a stored theme can't put CSS or markup of its own in a page: only hex colo
 		radius: "none;}",
 		shadow: "</style>",
 		emailAlign: 'left" onclick="alert(1)',
+		appearance: 'dark";alert(1);"',
 	};
 	assert.deepEqual(normalizeTheme(hostile), { preset: "garden" });
 	const resolved = resolveTheme(hostile);
 	const css = getThemeStyleSheet(resolved) + getThemeRules(resolved, '[data-theme-scope="a1"]');
 	assert.doesNotMatch(css, /display:none|<\/style>|<script|example\.com|body\{body/);
+});
+
+test("an appearance of light or dark is kept, stays when another preset is applied, and isn't a change to the preset", () => {
+	assert.deepEqual(normalizeTheme({ preset: "garden", appearance: "light" }), { preset: "garden", appearance: "light" });
+	assert.deepEqual(normalizeTheme({ preset: "garden", appearance: "auto" }), { preset: "garden" }, "auto is each reader's own");
+	assert.deepEqual(normalizeTheme({ preset: "garden", appearance: "sepia" }), { preset: "garden" });
+	const light = { preset: "garden", appearance: "light", radius: "none" };
+	assert.deepEqual(mergeTheme(light, { preset: "swiss" }), { preset: "swiss", appearance: "light" }, "another preset keeps it");
+	assert.deepEqual(mergeTheme(light, { preset: "swiss", appearance: "dark" }), { preset: "swiss", appearance: "dark" });
+	assert.deepEqual(mergeTheme(light, { appearance: "auto" }), { preset: "garden", radius: "none" });
+	assert.deepEqual(mergeTheme(light, { appearance: null }), { preset: "garden", radius: "none" });
+	assert.deepEqual(mergeTheme({ preset: "garden" }, { appearance: "dark" }), { preset: "garden", appearance: "dark" });
+	assert.equal(isCustomized({ preset: "garden", appearance: "dark" }), false);
+	assert.equal(resolveTheme({ preset: "garden", appearance: "dark" }).isCustomized, false);
+	const output = getThemeOutput({ preset: "garden", appearance: "dark" });
+	assert.equal(output.appearance, "dark");
+	assert.deepEqual(output.customized, []);
+	assert.equal(output.colors.background, "#101914", "its colors are the mode everyone gets");
+	assert.deepEqual(mergeTheme({ preset: "garden", appearance: "dark" }, { colors: { accent: "#ff0000" } }), {
+		preset: "garden",
+		darkColors: { accent: "#ff0000" },
+		appearance: "dark",
+	});
+});
+
+test("a website in one mode for everyone has that palette alone, whatever the page's mode", () => {
+	const dark = resolveTheme({ preset: "garden", appearance: "dark" });
+	assert.equal(dark.mode, "dark");
+	assert.equal(dark.colors.background, "#101914");
+	const sheet = getThemeStyleSheet(dark);
+	assert.match(sheet, /body\{--background:#101914;[^}]*color-scheme:dark/);
+	assert.doesNotMatch(sheet, /\.dark/);
+	const light = getThemeStyleSheet(resolveTheme({ preset: "midnight", appearance: "light" }));
+	assert.match(light, /body\{--background:#eef1f6;/);
+	assert.doesNotMatch(light, /\.dark/);
+	assert.doesNotMatch(getThemeRules(dark, '[data-theme-scope="a1"]'), /\.dark/, "the dashboard's previews show it too");
+	const mailcheap = resolveTheme({ preset: "mailcheap", appearance: "dark" });
+	assert.equal(mailcheap.isDefault, false);
+	assert.match(getThemeStyleSheet(mailcheap), /^body\{--background:#0a0a0a;/, "MailCheap's own colors no longer follow the page");
+	assert.doesNotMatch(getThemeStyleSheet(mailcheap), /--theme-font|--radius:/, "its fonts and corners stay the page's");
+});
+
+test("emails in one mode for everyone are written in it, without dark colors, and say which", () => {
+	const auto = getEmailTheme(resolveTheme({ preset: "garden" }));
+	assert.equal(auto.mode, "light");
+	assert.equal(auto.scheme, "light dark");
+	const light = getEmailTheme(resolveTheme({ preset: "midnight", appearance: "light" }));
+	assert.equal(light.background, "#eef1f6");
+	assert.equal(light.dark, null);
+	assert.equal(light.scheme, "light only");
+	const dark = getEmailTheme(resolveTheme({ preset: "garden", appearance: "dark" }));
+	assert.equal(dark.mode, "dark");
+	assert.equal(dark.background, "#101914");
+	assert.equal(dark.button, "#6cc290");
+	assert.equal(dark.dark, null);
+	assert.equal(dark.scheme, "dark only");
+	assert.equal(getEmailTheme(resolveTheme({ appearance: "light" })).text, "#27272a", "MailCheap's own colors, as emails always had them");
+});
+
+test("link previews and cards take the mode everyone gets, and a card's address names its mode", () => {
+	const issue = { archiveSlug: "hello" };
+	assert.equal(
+		getShareCardUrl({ slug: "notes", theme: { preset: "garden", appearance: "dark" } }, issue, "https://app.test"),
+		"https://app.test/archive/notes/og?p=hello&m=dark&t=101914e1eae36cc290",
+		"the dark card's address on auto"
+	);
+	assert.equal(
+		getShareCardUrl({ slug: "notes", theme: { appearance: "dark" } }, issue, "https://app.test"),
+		"https://app.test/archive/notes/og?p=hello&m=dark",
+		"MailCheap's own colors, which name none, name the mode"
+	);
+	assert.equal(
+		getShareCardUrl({ slug: "notes", theme: { preset: "midnight", appearance: "dark" } }, issue, "https://app.test"),
+		"https://app.test/archive/notes/og?p=hello&t=0d1017e6e8eec4f25c"
+	);
+	const mailcheap = resolveTheme({ appearance: "dark" });
+	assert.equal(getShareCardColors(mailcheap).background, "#0a0a0a");
+	assert.match(getIssueBackground("hello", mailcheap), /hsl\(\d+, 30%, 13%\)/, "MailCheap's cards keep their tints, in dark");
 });
 
 test("the dashboard's swatches paint each mode's colors, MailCheap's own being the dashboard's", () => {

@@ -51,12 +51,12 @@ before(async () => {
 
 after(() => app?.stop());
 
-test("two clusters: campaigns and every other email, each against its own caps, from what went out in the last hour and 24 hours", async () => {
+test("two clusters: campaigns and automations, and every other email, each against its own caps, from what went out in the last hour and 24 hours", async () => {
 	const capacity = await m.capacity.getSendingCapacity({ now: NOW, fresh: true });
 	assert.deepEqual(capacity, {
 		lanes: [
 			{
-				label: "Campaigns",
+				label: "Campaigns and automations",
 				status: null,
 				meters: [
 					{ label: "Last hour", used: 4, cap: 40_000 },

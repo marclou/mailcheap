@@ -22,7 +22,9 @@ const TELEGRAM = { TELEGRAM_BOT_TOKEN: "123456:test-bot-token-never-logged", TEL
 // Gmail's words as PostShiba's refusals carry them: a "blocked" bounce, its 5.7.1 kept apart in status.
 const GMAIL_UNSOLICITED =
 	"[192.0.2.10      12] Gmail has detected that this message is likely unsolicited mail. To reduce the amount of spam sent to Gmail, this message has been blocked. For more information, go to  https://support.google.com/mail/?p=UnsolicitedMessageError abc123 - gsmtp";
-const PAUSE_REASON = /^Gmail refusal rate of \d+\.\d{2}% on this campaign \(limit 2\.00%\)\. Gmail refuses emails it reads as unsolicited: check that these contacts asked for your emails before you resume\.$/;
+const PAUSE_REASON =
+	/^Refusal rate of \d+\.\d{2}% on this campaign \(limit 2\.00%\)\. Inboxes like Gmail refuse emails they read as unsolicited: check that these contacts asked for your emails before you resume: at 5\.00% with 25 refusals, a person at MailCheap takes a look before the rest goes out\.$/;
+const HOLD_REASON = /^In review: a person at MailCheap takes a look before the rest goes out\. We typically reply within 24 hours/;
 
 test("only Gmail refusing an email to a Gmail address as unsolicited counts against its send", () => {
 	const READER = "reader@gmail.com";
@@ -155,46 +157,78 @@ describe("a send Gmail refuses as unsolicited", () => {
 		assert.equal((await campaignOf(send)).status, "sending", "9 refusals, at 9% of 100, are under the minimum");
 
 		const before = { emails: platformEmails.length, telegram: telegramMessages.length };
-		const [again] = await refuse(send, 2);
-		await withEnv(TELEGRAM, () => runJobs(send, "send-batch", 1));
+		// A refusal is counted as it comes in, so the send pauses at once.
+		const [again] = await withEnv(TELEGRAM, () => refuse(send, 2));
+		await runJobs(send, "send-batch", 1);
 		const paused = await campaignOf(send);
 		assert.deepEqual([paused.status, paused.pauseCode, paused.stats.sent, paused.stats.refused], ["paused", "high_rates", 150, 11]);
 		assert.match(paused.pauseReason, PAUSE_REASON);
-		assert.match(paused.pauseReason, /^Gmail refusal rate of 7\.33%/, "11 of 150");
+		assert.match(paused.pauseReason, /^Refusal rate of 6\.67%/, "10 of 150, as the 10th came in");
 		assert.equal((await accountOf(send)).status, "active");
 
 		const emails = platformEmails.slice(before.emails).map(({ to, subject }) => [to[0], subject]);
 		assert.deepEqual(emails, [
 			["refused-list@example.com", "[MailCheap] Campaign paused"],
-			["admin@example.com", "[MailCheap] Gmail refuses a campaign as unsolicited"],
+			["admin@example.com", "[MailCheap] Action needed: Inboxes refuse a campaign as unsolicited"],
 		]);
 		const telegram = telegramMessages.slice(before.telegram);
 		assert.equal(telegram.length, 1);
-		assert.match(telegram[0].text, /Gmail refuses a campaign as unsolicited/);
+		assert.match(telegram[0].text, /Inboxes refuse a campaign as unsolicited/);
 		const alert = await adminAlert(send);
-		assert.match(alert.occurrences[0].detail, new RegExp(`^refused-list \\(refused-list\\.mailcheapmail\\.com\\), account ${send.accountId}, campaign ${send.campaignId}: Gmail refusal rate`));
+		assert.match(alert.occurrences[0].detail, new RegExp(`^refused-list \\(refused-list\\.mailcheapmail\\.com\\), account ${send.accountId}, campaign ${send.campaignId}: Refusal rate`));
 
 		await refuse(send, 1, { messages: [await m.Message.findOne({ accountId: send.accountId, _id: again._id }).lean()] });
 		assert.equal((await campaignOf(send)).stats.refused, 11, "the same refusal delivered twice counts once");
 	});
 
-	test("resumed, it goes on to the end: Gmail's refusals never block the account", async () => {
-		const send = await sending("resumed-refused@example.com", 600);
+	// The send waits for an admin: its owner reads that a person takes a look, the admins why, and only their release sends
+	// the rest.
+	async function assertHeld(send, holdReason) {
+		const held = await campaignOf(send);
+		assert.deepEqual([held.status, held.pauseCode], ["paused", "send_review"]);
+		assert.match(held.pauseReason, HOLD_REASON);
+		assert.match(held.sendCheck.holdReason, holdReason);
+		assert.ok(await m.Alert.exists({ accountId: send.accountId, key: `send-review:${send.campaignId}` }), "its owner hears of it");
+		assert.ok(await m.Alert.exists({ accountId: null, key: `send-review:${send.campaignId}` }), "and the admins");
+		assert.match((await as(send.user, () => m.campaigns.resumeCampaign(send.campaignId))).error, HOLD_REASON, "its owner can't resume it");
+		assert.equal((await accountOf(send)).status, "active", "refusals never block the account");
+	}
+
+	async function release(send) {
+		const admin = await signIn("admin@example.com");
+		const { releaseSendHoldAction } = await import("../app/admin/actions.js");
+		send.from = published.length;
+		assert.deepEqual(await as(admin, () => releaseSendHoldAction(String(send.campaignId))), { ok: true });
+	}
+
+	test("over 5%, with 25 at least, it waits for an admin even once paused: its owner can't resume it, and an admin's release sends the rest", async () => {
+		const send = await sending("held-refused@example.com", 600);
 		await runJobs(send, "send-batch", 4);
 		await refuse(send, 100);
 		await runJobs(send, "send-batch", 1);
-		assert.equal((await campaignOf(send)).status, "paused");
-		assert.equal((await adminAlert(send)).count, 1);
+		assert.equal((await campaignOf(send)).stats.refused, 100);
+		await assertHeld(send, /^Refusal rate of 12\.50% on this campaign \(limit 5\.00%\)$/);
+		assert.equal((await adminAlert(send)).count, 1, "its pause at the 10th told the admins first");
+
+		await release(send);
+		await runJobs(send);
+		const sent = await campaignOf(send);
+		assert.deepEqual([sent.status, sent.stats.sent, sent.stats.refused], ["sent", 600, 100], "what came before isn't judged again");
+		assert.equal((await accountOf(send)).status, "active");
+	});
+
+	test("resumed by its owner after a pause, refusals that go on past 5% hold it for an admin", async () => {
+		const send = await sending("resumed-refused@example.com", 600);
+		await runJobs(send, "send-batch", 4);
+		await refuse(send, 10);
+		assert.deepEqual([(await campaignOf(send)).status, (await campaignOf(send)).pauseCode], ["paused", "high_rates"], "10 of 200");
 
 		send.from = published.length;
 		assert.deepEqual(await as(send.user, () => m.campaigns.resumeCampaign(send.campaignId)), { ok: true });
 		await runJobs(send, "send-batch", 1);
-		await refuse(send, 100);
-		await runJobs(send);
-		const sent = await campaignOf(send);
-		assert.deepEqual([sent.status, sent.stats.sent, sent.stats.refused], ["sent", 600, 200]);
-		assert.equal((await accountOf(send)).status, "active", "a refusal rate of 33.33% only paused it");
-		assert.equal((await adminAlert(send)).count, 1, "the admins heard of it once");
+		await refuse(send, 20);
+		await assertHeld(send, /^Refusal rate of 10\.00% on this campaign \(limit 5\.00%\)$/);
+		assert.equal((await campaignOf(send)).stats.sent, 250, "the rest waits");
 	});
 
 	test("another mail server saying Gmail's words, to pause a newsletter, changes nothing", async () => {
@@ -207,19 +241,40 @@ describe("a send Gmail refuses as unsolicited", () => {
 	});
 
 	test("a first send's step Gmail refuses holds the rest of its new contacts, and the admins hear of it", async () => {
-		const send = await sending("refused-first-send@example.com", 400, { isNew: true });
-		assert.deepEqual((await campaignOf(send)).firstSend.steps, [200, 200]);
+		const send = await sending("refused-first-send@example.com", 2000, { isNew: true });
+		assert.deepEqual((await campaignOf(send)).firstSend.steps, [1000, 1000]);
 		await runJobs(send);
-		await refuse(send, 10, { firstSend: true });
+		// The step's results, as the provider's events leave them: 50 refused, the others delivered.
+		const sent = (await m.Message.find({ accountId: send.accountId, campaignId: send.campaignId, status: "sent" }).select({ _id: 1 }).lean()).map(({ _id }) => _id);
+		await m.Message.updateMany({ accountId: send.accountId, _id: { $in: sent.slice(0, 50) } }, { $set: { refusedAt: new Date() } });
+		await m.Message.updateMany({ accountId: send.accountId, _id: { $in: sent.slice(50) } }, { $set: { status: "delivered", deliveredAt: new Date() } });
 		await runJobs(send, "check-first-send");
 		const paused = await campaignOf(send);
 		assert.deepEqual([paused.status, paused.pauseCode], ["paused", "first_send_slice"]);
 		assert.equal(
 			paused.pauseReason,
-			"The first 200 new contacts had a Gmail refusal rate of 5.00% (limit 2.00%). The rest of the new contacts wait: clean the list of addresses you can't vouch for, then resume to send to them."
+			"The first 1000 new contacts had a refusal rate of 5.00% (limit 2.00%). The rest of the new contacts wait: clean the list of addresses you can't vouch for, then resume to send the next step, checked like this one."
 		);
-		assert.equal(await m.Message.countDocuments({ accountId: send.accountId, campaignId: send.campaignId, status: "held" }), 200);
+		assert.equal(await m.Message.countDocuments({ accountId: send.accountId, campaignId: send.campaignId, status: "held" }), 1000);
 		assert.ok(await adminAlert(send));
 		assert.equal((await accountOf(send)).status, "active");
+	});
+
+	test("a first send's step refused over 5% waits for an admin, whose release sends the next step", async () => {
+		const send = await sending("held-first-send@example.com", 2000, { isNew: true });
+		await runJobs(send);
+		const sent = (await m.Message.find({ accountId: send.accountId, campaignId: send.campaignId, status: "sent" }).select({ _id: 1 }).lean()).map(({ _id }) => _id);
+		await m.Message.updateMany({ accountId: send.accountId, _id: { $in: sent.slice(0, 60) } }, { $set: { refusedAt: new Date() } });
+		await m.Message.updateMany({ accountId: send.accountId, _id: { $in: sent.slice(60) } }, { $set: { status: "delivered", deliveredAt: new Date() } });
+		await runJobs(send, "check-first-send");
+		await assertHeld(send, /^The first 1000 new contacts had a refusal rate of 6\.00% \(limit 5\.00%\)$/);
+		assert.equal(await m.Message.countDocuments({ accountId: send.accountId, campaignId: send.campaignId, status: "held" }), 1000);
+
+		await release(send);
+		await runJobs(send, "check-first-send");
+		await runJobs(send);
+		const going = await campaignOf(send);
+		assert.equal(going.stats.sent, 2000, "its next step went out");
+		assert.equal(await m.Message.countDocuments({ accountId: send.accountId, campaignId: send.campaignId, status: "held" }), 0);
 	});
 });

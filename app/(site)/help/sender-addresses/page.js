@@ -41,7 +41,8 @@ export default function SenderAddressesPage() {
 				Sending from an address at your own domain{sharedDomain ? " is optional. It" : ""} puts your domain in the From address and
 				builds its own reputation with inboxes. On the <LinkApp href="/domains">Domains page</LinkApp>, under Add your domain, type
 				the domain and the address&apos;s name before the @.
-				{isCloud() && " Adding a domain needs a plan."}
+				{isCloud() &&
+					" Adding a domain needs a plan, and it has to be one you own: a subdomain from a free subdomain service, like duckdns.org, can't send from MailCheap, and neither can a domain on a list of known spam or throwaway domains."}
 				{hasOwnHost && (
 					<>
 						{" "}
@@ -77,8 +78,8 @@ export default function SenderAddressesPage() {
 			</p>
 			<p>
 				If your DNS is on Cloudflare, set each record to DNS only, with the grey cloud. Cloudflare turns its proxy on for a new
-				CNAME record, with the orange cloud, and the proxy hides where the record points: inboxes can&apos;t check your emails, and
-				they land in spam. The Domains page says when a record is behind a proxy.
+				CNAME record, with the orange cloud, and the proxy hides where the record points, so inboxes can&apos;t check that your emails
+				come from you. The Domains page says when a record is behind a proxy.
 			</p>
 
 			<h2 id="dns-checks">When a record changes</h2>
@@ -88,8 +89,8 @@ export default function SenderAddressesPage() {
 				when it hasn&apos;t looked in the last hour.
 			</p>
 			<p>
-				A record that&apos;s gone, that doesn&apos;t match anymore or that&apos;s behind a proxy stops the domain from sending, since
-				its emails would fail the checks and land in spam. The <LinkApp href="/domains">Domains page</LinkApp> shows which record
+				A record that&apos;s gone, that doesn&apos;t match anymore or that&apos;s behind a proxy stops the domain from sending until
+				it&apos;s fixed, so your issues only go out when inboxes can check them. The <LinkApp href="/domains">Domains page</LinkApp> shows which record
 				and how to fix it, a test email from it says the same, a campaign sending from it pauses, and you get an email. Fix the
 				record, click Check now, and resume the campaign from its page.
 			</p>

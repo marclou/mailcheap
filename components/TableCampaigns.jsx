@@ -1,6 +1,7 @@
 import Link from "next/link";
 import BadgeStatus from "@/components/BadgeStatus";
 import MenuCampaign from "@/components/MenuCampaign";
+import TableRowLink from "@/components/TableRowLink";
 import TextEmpty from "@/components/TextEmpty";
 import ThumbnailCampaign from "@/components/ThumbnailCampaign";
 import TimeLocal from "@/components/TimeLocal";
@@ -43,15 +44,14 @@ export default function TableCampaigns({ campaigns, newsletter, hasActions = fal
 						const { stats } = campaign;
 						const reached = stats.delivered || stats.sent;
 						const date = campaign.sentAt || campaign.startedAt;
+						// The clock its time shows on: the time zone it was scheduled in, else the newsletter's, else the browser's.
+						const timeZone = campaign.timeZone ?? newsletter?.timeZone ?? null;
 						return (
-							<TableRow key={id} className="relative">
+							<TableRowLink key={id} href={`/campaigns/${id}`}>
 								<TableCell className="w-full max-w-0 py-3 pl-4 sm:w-1/2">
 									<div className="flex min-w-0 items-center gap-3.5">
 										<ThumbnailCampaign campaign={campaign} newsletter={newsletter} hasBadge={false} />
-										<Link
-											href={`/campaigns/${id}`}
-											className="min-w-0 truncate font-medium after:absolute after:inset-0"
-										>
+										<Link href={`/campaigns/${id}`} className="min-w-0 truncate font-medium">
 											{campaign.subject || "Untitled"}
 										</Link>
 									</div>
@@ -75,7 +75,7 @@ export default function TableCampaigns({ campaigns, newsletter, hasActions = fal
 									)}
 								>
 									{campaign.status === "scheduled" && campaign.scheduledAt ? (
-										<TimeLocal value={campaign.scheduledAt.toISOString()} options={SCHEDULED_FORMAT} />
+										<TimeLocal value={campaign.scheduledAt.toISOString()} options={SCHEDULED_FORMAT} timeZone={timeZone} isZoneShown />
 									) : date ? (
 										formatDate(date)
 									) : (
@@ -89,12 +89,13 @@ export default function TableCampaigns({ campaigns, newsletter, hasActions = fal
 											status={campaign.status}
 											subject={campaign.subject}
 											scheduledAt={campaign.scheduledAt?.toISOString() ?? null}
+											timeZone={timeZone}
 											pageUrl={pageUrls[id] ?? null}
 											isWebOnly={campaign.publishTo === "web"}
 										/>
 									</TableCell>
 								)}
-							</TableRow>
+							</TableRowLink>
 						);
 					})}
 				</TableBody>

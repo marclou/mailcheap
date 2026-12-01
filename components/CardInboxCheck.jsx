@@ -68,7 +68,7 @@ export default function CardInboxCheck({ newsletterId }) {
 							<StepNext
 								number={2}
 								title="Reply to it with anything, like “got it”"
-								description="Not in your inbox? Look in spam and mark it as not spam."
+								description="Not in your inbox? Look in your other folders and move it to your inbox."
 							>
 								<div className="flex flex-wrap gap-2">
 									<Button size="sm" onClick={dismiss}>

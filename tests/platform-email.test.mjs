@@ -65,7 +65,7 @@ describe("MailCheap Cloud", () => {
 	test("sign-in codes and alerts go through Resend, never through the email provider, even with SES or PostShiba set up", async () => {
 		const before = counts();
 		assert.deepEqual(await requestCode("cloud@example.com"), { email: "cloud@example.com" });
-		await m.alerts.sendAlert({ accountId: null, key: "cloud-split", title: "Cloud alert", detail: "For the admins" });
+		await m.alerts.sendAlert({ accountId: null, key: "job-failing:cloud-split", title: "Cloud alert", detail: "For the admins" });
 		await withEnv(POSTSHIBA_ENV, async () => assert.deepEqual(await requestCode("cloud-ps@example.com"), { email: "cloud-ps@example.com" }));
 		assert.deepEqual(added(before), { resend: 3, ses: 0, postshiba: 0, customer: 0 });
 		assert.deepEqual(platformEmails.at(-3).to, ["cloud@example.com"]);
@@ -73,7 +73,7 @@ describe("MailCheap Cloud", () => {
 		assert.equal(platformEmails.at(-3).reply_to, "hello@mailcheap.ai", "replies reach support");
 		assert.deepEqual(platformEmails.at(-3).headers, { "OTP-Token": otpToken(platformEmails.at(-3).subject) });
 		assert.deepEqual(platformEmails.at(-2).to, ["admin@example.com"]);
-		assert.equal(platformEmails.at(-2).subject, "[MailCheap] Cloud alert");
+		assert.equal(platformEmails.at(-2).subject, "[MailCheap] Action needed: Cloud alert");
 		assert.equal(platformEmails.at(-2).headers, undefined, "an alert carries no code");
 	});
 
@@ -82,13 +82,13 @@ describe("MailCheap Cloud", () => {
 		await withEnv({ URGENT_REPLY_TO: "owner-help@example.com" }, async () => {
 			await m.alerts.sendAlert({ accountId: user.accountId, key: "urgent-block", title: "Blocked for the test", detail: "Blocked.", isUrgent: true });
 			await m.alerts.sendAlert({ accountId: user.accountId, key: "urgent-warning", title: "Warned for the test", detail: "Careful." });
-			await m.alerts.sendAlert({ accountId: null, key: "urgent-admins", title: "For the admins", detail: "Admins.", isUrgent: true });
+			await m.alerts.sendAlert({ accountId: null, key: "job-failing:urgent-admins", title: "For the admins", detail: "Admins.", isUrgent: true });
 			assert.deepEqual(await requestCode("urgent-owner@example.com"), { email: "urgent-owner@example.com" });
 		});
 		const replyTo = (subject) => platformEmails.findLast((email) => email.subject === subject).reply_to;
 		assert.equal(replyTo("[MailCheap] Blocked for the test"), "owner-help@example.com");
 		assert.equal(replyTo("[MailCheap] Warned for the test"), "hello@mailcheap.ai", "a warning");
-		assert.equal(replyTo("[MailCheap] For the admins"), "hello@mailcheap.ai", "the admins' own alerts");
+		assert.equal(replyTo("[MailCheap] Action needed: For the admins"), "hello@mailcheap.ai", "the admins' own alerts");
 		assert.equal(platformEmails.at(-1).reply_to, "hello@mailcheap.ai", "a sign-in code");
 	});
 
@@ -99,7 +99,7 @@ describe("MailCheap Cloud", () => {
 			assert.equal(result.error, "Couldn't send the code. Try again in a minute.");
 			assert.match(logged, /RESEND_API_KEY is not set: MailCheap Cloud sends its own emails through Resend only/);
 			assert.equal(m.platform.canSendPlatformEmail(), false, "alerts stay in the logs");
-			await m.alerts.sendAlert({ accountId: null, key: "cloud-no-resend", title: "Unsent", detail: "Logged only" });
+			await m.alerts.sendAlert({ accountId: null, key: "job-failing:cloud-no-resend", title: "Unsent", detail: "Logged only" });
 		});
 		assert.deepEqual(added(before), { resend: 0, ses: 0, postshiba: 0, customer: 0 });
 	});
@@ -139,14 +139,14 @@ describe("self-hosted server", () => {
 		const before = counts();
 		await withEnv({ ...SELF_HOSTED, RESEND_API_KEY: "", SENDING_ENABLED: "false", ALLOWED_EMAILS: "self-ses@example.com" }, async () => {
 			assert.deepEqual(await requestCode("self-ses@example.com"), { email: "self-ses@example.com" });
-			await m.alerts.sendAlert({ accountId: null, key: "self-ses", title: "Self-hosted alert", detail: "For the admins" });
+			await m.alerts.sendAlert({ accountId: null, key: "job-failing:self-ses", title: "Self-hosted alert", detail: "For the admins" });
 		});
 		assert.deepEqual(added(before), { resend: 0, ses: 2, postshiba: 0, customer: 0 });
 		const [code, alert] = platformSent.slice(-2);
 		assert.deepEqual([code.from, code.to, code.tenantName, code.configurationSet], ["MailCheap <login@mail.selfhost.dev>", "self-ses@example.com", undefined, undefined]);
 		assert.match(code.subject, CODE_SUBJECT);
 		assert.deepEqual(code.headers, { "OTP-Token": otpToken(code.subject) }, "SES carries the header too");
-		assert.deepEqual([alert.to, alert.subject], ["admin@example.com", "[MailCheap] Self-hosted alert"]);
+		assert.deepEqual([alert.to, alert.subject], ["admin@example.com", "[MailCheap] Action needed: Self-hosted alert"]);
 		assert.equal(alert.replyTo, null, "replies go to EMAIL_FROM");
 
 		await withEnv({ ...SELF_HOSTED, RESEND_API_KEY: "" }, () =>
@@ -193,7 +193,7 @@ describe("self-hosted server", () => {
 		});
 		await withEnv({ ...SELF_HOSTED, RESEND_API_KEY: "", SES_ACCESS_KEY_ID: "" }, async () => {
 			assert.equal(m.platform.canSendPlatformEmail(), false);
-			await m.alerts.sendAlert({ accountId: null, key: "self-nothing", title: "Nowhere to go", detail: "Logged only" });
+			await m.alerts.sendAlert({ accountId: null, key: "job-failing:self-nothing", title: "Nowhere to go", detail: "Logged only" });
 		});
 		assert.deepEqual(added(before), { resend: 0, ses: 0, postshiba: 0, customer: 0 });
 	});

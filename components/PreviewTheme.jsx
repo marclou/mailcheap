@@ -3,7 +3,8 @@ import { getThemeRules, getThemeVariables } from "@/lib/themes";
 import { cn } from "@/lib/utils";
 
 // A resolved theme (lib/themes.js) over its children, with the variables the archive's pages get from StyleTheme: in
-// mode when one is asked for, else in the page's light or dark mode, as the website shows each reader theirs.
+// mode when one is asked for, else as the website shows each reader theirs, in the page's light or dark mode unless the
+// appearance sets one.
 export function ScopeTheme({ theme, mode, className, children }) {
 	if (mode) {
 		return (
@@ -22,10 +23,10 @@ export function ScopeTheme({ theme, mode, className, children }) {
 	);
 }
 
-// A gallery card's picture: the newsletter's website, and one of its emails on top.
-export function PreviewThemeCard({ theme, newsletter }) {
+// A gallery card's picture: the newsletter's website, and one of its emails on top, in mode when one is asked for.
+export function PreviewThemeCard({ theme, newsletter, mode }) {
 	return (
-		<ScopeTheme theme={theme} className="relative h-60 overflow-hidden">
+		<ScopeTheme theme={theme} mode={mode} className="relative h-60 overflow-hidden">
 			<div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-44 bg-dots" />
 			<div className="relative flex h-9 items-center justify-between gap-2 border-b border-border/60 px-3.5">
 				<span className="flex min-w-0 items-center gap-1.5 text-[11px] font-medium [font-family:var(--theme-font-heading)]">

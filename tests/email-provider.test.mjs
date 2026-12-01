@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { getEmailProviderId } from "../lib/config.js";
 import { getEventPlan } from "../lib/email-event-rules.js";
-import { SEND_OUTCOMES, providerError } from "../lib/email-provider/outcomes.js";
+import { SEND_OUTCOMES, isProviderOutage, providerError } from "../lib/email-provider/outcomes.js";
 import { getRefusalCode, getSendErrorAction, isCustomerRefusal, isPauseForAdmins } from "../lib/sending-rules.js";
 
 test("PostShiba is the provider once its key is set, SES otherwise, and EMAIL_PROVIDER decides when set", () => {
@@ -30,6 +30,23 @@ test("provider outcomes become actions; SES errors keep theirs", () => {
 	assert.equal(getSendErrorAction(sesError("SendingPausedException")), "pause");
 	assert.equal(getSendErrorAction(sesError("MessageRejected", "Email address is not verified.")), "pause");
 	assert.equal(getSendErrorAction(sesError("MessageRejected", "Bad content")), "fail");
+});
+
+test("a provider that doesn't answer or is out of service for now is an outage, unlike one that refuses or fails on the call", () => {
+	const postshiba = (status, fields = {}) => Object.assign(new Error(`PostShiba POST /api/v1/teams/TeAm01/sending_domains: ${status ?? "timed out"}`), { name: "PostshibaError", status, ...fields });
+	assert.equal(isProviderOutage(postshiba(null, { isTimeout: true })), true, "timed out");
+	assert.equal(isProviderOutage(postshiba(null)), true, "no answer");
+	for (const status of [502, 503, 504]) assert.equal(isProviderOutage(postshiba(status)), true, status);
+	for (const status of [401, 403, 404, 422]) assert.equal(isProviderOutage(postshiba(status)), false, status);
+	assert.equal(isProviderOutage(postshiba(500)), false, "a 500 may be about the call itself, so someone looks");
+
+	const aws = (name, httpStatusCode) => Object.assign(new Error(name), { name, $metadata: { httpStatusCode } });
+	assert.equal(isProviderOutage(aws("ServiceUnavailable", 503)), true);
+	assert.equal(isProviderOutage(aws("InternalFailure", 500)), false);
+	assert.equal(isProviderOutage(aws("BadRequestException", 400)), false);
+	assert.equal(isProviderOutage(Object.assign(new Error("Socket timed out"), { name: "TimeoutError" })), true);
+	assert.equal(isProviderOutage(new Error("PostShiba didn't return the SMTP credential's login")), false, "MailCheap's own surprise is looked at");
+	assert.equal(isProviderOutage(undefined), false);
 });
 
 test("only the provider refusing one customer's own domain or sending space blocks that customer, named by its code alone", () => {

@@ -2,12 +2,14 @@ import Link from "next/link";
 import ArticleHelp from "@/components/ArticleHelp";
 import FigureHelp from "@/components/FigureHelp";
 import LinkApp from "@/components/LinkApp";
+import { NEVER_ENGAGED, READERS_ONLY_DAYS } from "@/lib/cleanup";
 import { FIRST_SEND, LIMITS, isCloud } from "@/lib/config";
 import { CLASSIFIER_CHECKS } from "@/lib/content-review-codes";
 import { getFirstSendSteps } from "@/lib/first-send";
 import { formatCount, formatNumber, formatPercent } from "@/lib/format";
 import { getHelpHref, getHelpPageMetadata } from "@/lib/help";
 import { COMPARED_ISSUES, MAX_VIEW_DAYS, REFRESH_HOURS, REFRESH_SECONDS, TIMELINE_HOURS } from "@/lib/report-stats";
+import { REVIEW_REPLY_HOURS } from "@/lib/review-reply";
 
 export const metadata = getHelpPageMetadata("sending");
 
@@ -62,8 +64,8 @@ export default function SendingPage() {
 				</li>
 				<li>
 					a link with no address, one that isn&apos;t a working address or needs the full one, starting with https://, one to a
-					placeholder like example.com or to your own computer, and one whose text shows a website it doesn&apos;t open, which spam
-					filters distrust;
+					placeholder like example.com or to your own computer, and one whose text shows a website it doesn&apos;t open, which
+					inboxes are wary of;
 				</li>
 				<li>
 					an <Link href={getHelpHref("writing", "html")}>HTML block</Link> whose tags don&apos;t match up, like one never closed,
@@ -85,7 +87,7 @@ export default function SendingPage() {
 				<>
 					<h2 id="tips">Tips for more opens</h2>
 					<p>
-						Some habits tend to send email to spam: a subject in capital letters, a row of exclamation marks, phrases like
+						Inboxes deliver email best without a few habits: a subject in capital letters, a row of exclamation marks, phrases like
 						&ldquo;100% free&rdquo; or &ldquo;act now&rdquo;, a subject starting with Re: when it isn&apos;t a reply, or a link
 						shortener like bit.ly. When you send or schedule an issue that has one, MailCheap shows you the tips first: the words
 						they&apos;re about, highlighted, what to change, and a button to edit them. Change them, or send or schedule it as it
@@ -148,54 +150,71 @@ export default function SendingPage() {
 				one. A scheduled issue goes out by itself, up to a year ahead; the checks and{isCloud() ? " your plan's limits" : " limits"} run
 				when you schedule it and again when it goes out. Unschedule turns it back into a draft.
 			</p>
+			<p>
+				Times are in your time zone, shown after the time it goes out with its offset, like GMT-6. To schedule in another one, like
+				your readers&apos;, click it and search for a city, a country or an offset: the day and time you picked stay the same on the
+				new time zone&apos;s clock, and the send step also shows the time where you are. The newsletter&apos;s next issues start in
+				the time zone you picked, and <LinkApp href="/campaigns">Campaigns</LinkApp> lists each scheduled issue at its time there.
+				When the clocks change for daylight saving time, 9:00 AM stays 9:00 AM, for the time you pick and for the time of your last
+				issue. AI assistants and the API schedule in a time zone too.
+			</p>
 			<FigureHelp
 				src="/help/sending/schedule.webp"
-				alt="The send step's calendar and times under Schedule, starting at the time of the last issue."
+				alt="The send step's calendar and times under Schedule, starting at the time of the last issue, with the time zone it goes out in."
 				caption="Scheduling an issue"
 			/>
 			{isCloud() && (
 				<p>
-					Most issues go out at once. From a new domain, Gmail&apos;s readers can get the issue the next day.{" "}
+					Most issues go out at once. Gmail&apos;s readers go at their domain&apos;s pace, so on a domain&apos;s first days some get the issue a day or two later.{" "}
 					<Link href={getHelpHref("warm-up")}>Sending pace</Link>
 				</p>
 			)}
 
 			<h2 id="first-send">First sends in steps</h2>
 			<p>
-				The first time an issue goes to contacts who never got an email from you, usually right after an import, it goes to them in
-				steps. With more than {formatNumber(firstStep.min)} of them:
+				The first time an issue goes to contacts who never got one from you, usually right after an import, it goes to them in
+				steps. Up to {formatNumber(firstStep.min)} of them get it at once. With more:
 			</p>
 			<ol>
 				<li>
-					<strong>{formatPercent(firstStep.share)} of them go first</strong>, between {formatNumber(firstStep.min)} and{" "}
-					{formatNumber(firstStep.max)}, picked at random.
+					<strong>{formatNumber(firstStep.min)} of them go first</strong>, picked at random.
 				</li>
 				<li>
-					<strong>{formatPercent(secondStep.share)} more go {formatCount(FIRST_SEND.waitMinutes, "minute")} later</strong>, between{" "}
-					{formatNumber(secondStep.min)} and {formatNumber(secondStep.max)}, if the first ones&apos; bounces and spam complaints are
-					low.
+					<strong>{formatPercent(secondStep.share)} more go once the first ones&apos; results are in</strong>, between{" "}
+					{formatNumber(secondStep.min)} and {formatNumber(secondStep.max)}, if their bounces, complaints and refusals are low.
 				</li>
 				<li>
-					<strong>The rest go {formatCount(FIRST_SEND.waitMinutes, "minute")} after that</strong>, if they still are.
+					<strong>The rest go once those results are in too</strong>, if they still are.
 				</li>
 			</ol>
 			<p>
-				It&apos;s for your deliverability: inboxes like Gmail put more of your emails in spam when many of them bounce or get marked as
-				spam. Sending to a small part first checks that the addresses work and the readers want your emails, and most bounces come
-				back within minutes. A list with bad addresses, or people who didn&apos;t expect your emails, shows itself after a few
-				hundred emails, before it reaches everyone. For {formatNumber(EXAMPLE_LIST)} new contacts, that&apos;s{" "}
-				{exampleSteps.map(formatNumber).join(", then ")}, about an hour from the first email to the last step.
+				It keeps your delivery strong: inboxes like Gmail trust senders whose emails rarely bounce or get marked as spam, and sending
+				to a part first checks that the addresses work and the readers want your emails. Each step waits at least{" "}
+				{formatCount(FIRST_SEND.waitMinutes, "minute")}, and until nearly all the emails before it have been delivered, bounced or refused,
+				usually within that time. {formatCount(FIRST_SEND.resultsWaitMinutes, "minute")} after they went out,{" "}
+				{formatPercent(FIRST_SEND.minResultsShare)} of them is enough. For {formatNumber(EXAMPLE_LIST)} new
+				contacts, that&apos;s {exampleSteps.map(formatNumber).join(", then ")}, about an hour from the first email to the last step.
 			</p>
 			<p>
 				It&apos;s only the first time: once contacts got an issue from you, your next ones go to them at once. Contacts you emailed
-				before go out with the first step. The send step shows the steps, with their numbers, and the campaign&apos;s page shows
-				which one is going out.
+				before go out with the first step. New contacts count across your account too: the ones your other sends reached in the
+				last {formatCount(FIRST_SEND.accountDays, "day")} come first, whatever their newsletter or segment, and each step goes at
+				the slower of your send&apos;s own pace and your account&apos;s. So a list sent a part at a time goes in the same steps, and
+				each send still starts with a step of its own. A welcome or confirmation email alone doesn&apos;t make someone a contact you
+				emailed. When
+				several of your campaigns go to new contacts at once, they take their steps one after the other. The send step shows the
+				steps, with their numbers, and the campaign&apos;s page shows which one is going out.{" "}
+				<Link href={getHelpHref("automations", "safety")}>Automations</Link> send to new contacts in steps too, counted with your
+				issues&apos;.
 			</p>
 			<p>
 				If the new contacts so far get more than {formatPercent(pause.bounceRate)} hard bounces (at least {pause.minBounces}),{" "}
-				{formatPercent(pause.complaintRate)} complaints (at least {pause.minComplaints}) or {formatPercent(pause.refusalRate)} Gmail
-				refusals (at least {pause.minRefusals}), the rest waits for you to resume it. Far over the bounce or complaint rates, your
-				account is blocked.
+				{formatPercent(pause.complaintRate)} complaints (at least {pause.minComplaints}) or {formatPercent(pause.refusalRate)}{" "}
+				refusals (at least {pause.minRefusals}), the rest waits for you. Resuming sends it in steps the size of the second one,
+				each checked the same way on its own emails before the next goes out, so a list you cleaned goes on step by step and
+				never all at once. Far over the refusal rate, a person takes a look before the rest goes out instead, and far over the
+				bounce or complaint rates, your account is blocked.{" "}
+				<Link href={getHelpHref("deliverability", "pauses")}>When a send pauses</Link>
 			</p>
 
 			<h2 id="pause">Pausing a send</h2>
@@ -204,7 +223,7 @@ export default function SendingPage() {
 				sent stays sent. Resume sends the rest, after checking your account again.
 			</p>
 			<p>
-				MailCheap pauses a send by itself when too many of its emails bounce, get marked as spam or are refused by Gmail.{" "}
+				MailCheap pauses a send by itself when too many of its emails bounce, get marked as spam or are refused by inboxes.{" "}
 				<Link href={getHelpHref("deliverability", "pauses")}>Bounces, complaints and pauses</Link>
 			</p>
 
@@ -212,19 +231,24 @@ export default function SendingPage() {
 				<>
 					<h2 id="content-check">The content check</h2>
 					<p>
-						Before an issue goes out, an automated check reads its subject, its author&apos;s name and its content for phishing,
-						malware, scams and explicit content: as you send or schedule it, and again as it goes out if it changed since. It never
-						reads your contacts, or your authors&apos; emails.
-						Almost every issue goes straight out.
+						Before an issue goes out, an automated check reads its subject, its author&apos;s name, the author bio on your website and
+						its content, who it&apos;s from and what MailCheap knows of your list, never your contacts&apos; addresses or your authors&apos;
+						emails: as you send or schedule it, and again as it goes out if it changed since. It reads all of it, however long,
+						as a mail app shows it. It looks for what MailCheap doesn&apos;t
+						send, like phishing, scams, explicit content, banned products, casino and betting promotions or email to people who never
+						signed up. Almost every issue
+						goes straight out.
 					</p>
 					<p>
-						When an issue looks clearly harmful, its send waits and its page says In review: a person at MailCheap looks at it,
-						usually within a few hours, then sends it as you wrote it or tells you why it can&apos;t go out. The bell in the
-						dashboard tells you when it&apos;s in review and when it&apos;s on its way.{" "}
-						<Link href="/acceptable-use">Acceptable use policy</Link>
+						When an issue needs a second look, its send waits and its page says In review: a person at MailCheap looks at it,
+						then sends it as you wrote it or tells you why it can&apos;t go out. We typically reply within {REVIEW_REPLY_HOURS} hours. You get an email
+						when it&apos;s in review and when it&apos;s on its way, the bell in the dashboard says so too, and a card on your{" "}
+						<LinkApp href="/">overview</LinkApp>, the <LinkApp href="/campaigns">campaigns page</LinkApp> and the issue&apos;s page
+						shows what waits, with Chat with us if you have a question. <Link href="/acceptable-use">Acceptable use policy</Link>
 					</p>
 					<p>
-						The same happens when an issue&apos;s text speaks to the check itself, and to new content past{" "}
+						The same happens when an issue&apos;s text speaks to the check itself, when it&apos;s longer or has more links than
+						the check reads, when the check can&apos;t finish on one of your first issues, and to new content past{" "}
 						{formatNumber(CLASSIFIER_CHECKS.limit)} checks an hour from one account. An issue whose content was already checked
 						still goes straight out.
 					</p>
@@ -235,6 +259,85 @@ export default function SendingPage() {
 						page says In review until a person at MailCheap looks at it. Meanwhile, MailCheap&apos;s own confirmation and last-chance
 						emails go out instead, and new subscribers get no welcome email. If it can&apos;t go out, you get an email saying why, and
 						changing it has it checked again.
+					</p>
+					<p>
+						It reads each <Link href={getHelpHref("automations")}>automation</Link> email too, when the automation turns on and
+						after you change one while it&apos;s on. While one is in review, its step on the automation&apos;s page says so, and
+						the people who reach it wait for it.
+					</p>
+					<h3 id="newsletter-review">Before a newsletter&apos;s first issues</h3>
+					<p>
+						Before a newsletter&apos;s first issues go out, MailCheap also looks at who sends it, as you send or schedule one: the
+						newsletter, its author, its addresses and website, your list, and your account&apos;s sign-up and payment details. It
+						never reads your contacts&apos; addresses, and only MailCheap&apos;s team sees your payment details. Almost every
+						newsletter goes straight out. When the
+						look takes a little longer, its issue waits and its card says it&apos;s being checked, usually for a few minutes, then it
+						goes out on its own. Once it has sent a few issues to its readers with good numbers, or a person approved it, it&apos;s
+						only looked at again when who sends it changes, like a new from address or website, or when its list grows a lot. A
+						person at MailCheap can also take another look at any time, and you get an email when they do.
+					</p>
+					<p>
+						When a person takes a look, its issues wait and you know right away, even for an issue scheduled days ahead: you get an
+						email, the bell says so, and a card on
+						your <LinkApp href="/">overview</LinkApp>, the <LinkApp href="/campaigns">campaigns page</LinkApp> and each waiting issue&apos;s
+						page says it&apos;s in review, with Chat with us. We typically reply within {REVIEW_REPLY_HOURS} hours. Meanwhile, people who
+						sign up on your forms still get their welcome and confirmation emails, and contacts you add by hand, through the API or
+						with an AI assistant get theirs once it&apos;s approved. When we have a few questions, like how your contacts signed up,
+						you often get them right away by email, and answer them on the card. Once
+						it&apos;s approved, you get an email and its latest waiting issue goes out as you sent it, even when it couldn&apos;t send at
+						first. Older issues that waited go back to your drafts, so you can check them before sending. A scheduled issue keeps its
+						time: approved by then, it goes out on time.
+					</p>
+					<p>
+						If we can&apos;t take your newsletter on board, its issues stay unsent. While your account is new, before your second issue
+						and before your plan renews, we also cancel your plan and refund your payment in full, unless another of your newsletters
+						was approved. <Link href={getHelpHref("plans", "first-payment")}>Your first payment</Link>
+					</p>
+					<p>
+						If your newsletter hasn&apos;t sent yet, adding contacts by hand or through the API starts its review too, and their welcome
+						or confirmation emails go out once it&apos;s done. While a newsletter can&apos;t send, its signup emails wait as well.
+					</p>
+					<FigureHelp
+						src="/help/sending/newsletter-review.webp"
+						alt="The overview with the card for a newsletter in review on top: why we look at new newsletters, when we typically reply, the issue that waits and Chat with us."
+						caption="A newsletter in review"
+					/>
+					<h3 id="readers-only">When an issue goes on to your readers</h3>
+					<p>
+						As an issue goes out, MailCheap sees how its first Gmail readers open it. When they barely do, the rest of it goes on to
+						your readers: people who opened, clicked or confirmed, signed up on your forms in the last {NEVER_ENGAGED.days} days, or
+						opened on the platform you imported them from. Everyone else gets your{" "}
+						<Link href={getHelpHref("list-cleanup", "last-chance-email")}>last-chance email</Link> instead, where a click keeps them,
+						and so does everyone you&apos;ve emailed who was on your list then at your next issue. Contacts you&apos;ve never emailed
+						are left out of that issue and stay active: your next issues reach them <a href="#first-send">in steps</a>, like
+						everyone you&apos;ve never emailed. The bell tells you how many it asked and left out, and Gmail readers get the rest
+						from the next day. There&apos;s nothing to do: your issues keep going out to the people who read them.
+					</p>
+					<p>
+						When even your readers barely open an issue, or a newsletter&apos;s first readers barely open another one within{" "}
+						{READERS_ONLY_DAYS} days, a person at MailCheap takes a look instead.
+					</p>
+					<h3 id="in-review">A look during a send</h3>
+					<p>
+						Now and then, a person at MailCheap takes a look at an issue while it goes out, before the rest of it goes. Its page and
+						a card on your <LinkApp href="/">overview</LinkApp> say it&apos;s in review, with Chat with us, you get an email, and we
+						typically reply within {REVIEW_REPLY_HOURS} hours. Once it&apos;s approved, it goes on where it stopped. A look about how
+						Gmail readers opened it is read again six hours later, and it goes on by itself if enough of them opened it by then. An
+						issue goes to your most engaged readers first, so when the ones left rarely open your emails, it can end there instead:
+						it counts as sent, and you get an email. When we take a look at your account&apos;s sending as a whole, your next
+						issues and your automations wait the same way. Welcome and confirmation emails keep going out meanwhile, and so do
+						automation emails to people who just signed up on your forms.
+					</p>
+					<p>
+						When the look is about how Gmail took the issue, readers on other inboxes get the rest as soon as it&apos;s approved, and
+						Gmail readers from the next day: your domain&apos;s Gmail day starts again from half of what it sent that day, and grows
+						from there. <Link href={getHelpHref("warm-up", "gmail-pace")}>Your domain&apos;s pace with Gmail</Link>
+					</p>
+					<h3 id="review-why">Why we take a look</h3>
+					<p>
+						We look at new newsletters before they send because we care about your deliverability: inboxes like Gmail and Outlook
+						get to know a newsletter by its first issues. When something could be better, we hold its issues and take a look first,
+						and tell you if we&apos;d change anything. It&apos;s part of how MailCheap keeps deliverability high for every newsletter.
 					</p>
 				</>
 			)}
@@ -252,8 +355,8 @@ export default function SendingPage() {
 				there. Each sent campaign&apos;s page shows at the top how many emails were delivered, opened and clicked, and how many bounced or
 				led to an unsubscribe. It counts the list cleanup&apos;s last-chance emails apart. Bounced only counts hard bounces, like an
 				address that doesn&apos;t exist: an email still on its way, or that an inbox refused for another reason, like a full
-				mailbox, shows under Delivered as not delivered. Opens are an estimate: some inboxes, like Gmail, load an email&apos;s
-				images as it arrives, which counts as an open within seconds whether or not it&apos;s read, and some readers block images.
+				mailbox, shows under Delivered as not delivered. An open counts when an email&apos;s images load, which some inboxes, like
+				Gmail, do as it arrives.
 			</p>
 			<p>
 				As an issue goes out, and for {formatCount(REFRESH_HOURS, "hour")} after, its page updates its numbers on its own every{" "}
@@ -290,9 +393,17 @@ export default function SendingPage() {
 			<p>
 				Links lists the links readers clicked, each with its website&apos;s icon, most clicked first: how many contacts clicked
 				each one, every click, and each link&apos;s share of the contacts who clicked a link. A link counts once
-				whatever its tracking parameters, like utm_source, and link scanners and the unsubscribe link don&apos;t count. An issue
+				whatever its tracking parameters, like utm_source. The unsubscribe link doesn&apos;t count, and neither do link scanners,
+				the security checks that open every link as an email arrives. An issue
 				sent before clicks were counted per link only has the clicks since then. The API and AI assistants get the same numbers,
 				the comparison, the hours and the page&apos;s views day by day included, in the campaign&apos;s report.
+			</p>
+			<p>
+				Each link in your emails says where its visits come from, so Google Analytics, Shopify and other analytics tools show
+				the visits and sales each issue brings: utm_source is your newsletter&apos;s slug, utm_medium is email, and utm_campaign
+				is the issue&apos;s slug, the end of its web page&apos;s address, or an automated email&apos;s subject. A link with
+				parameters of its own, like ?ref= or your own utm_campaign, goes out as you wrote it, and MailCheap&apos;s links, like
+				the one to unsubscribe, get none.
 			</p>
 			<p>
 				Click map, in Links, shows the email as it went out, in a mail app or in Gmail on a phone, as a sample reader or as one
@@ -326,7 +437,8 @@ export default function SendingPage() {
 			<p>
 				Recipients lists everyone an issue went to and what each did with it: when it reached them, when they
 				first opened and clicked it, the links they clicked, and whether it bounced, they marked it as spam or they unsubscribed
-				through it. Pick Opened, Clicked or Didn&apos;t open to see only them, and Not delivered, Bounced or Unsubscribed once
+				through it. Not delivered and Bounced show a short line from their inbox when MailCheap has one, the same line on that
+				contact&apos;s page. Pick Opened, Clicked or Didn&apos;t open to see only them, and Not delivered, Bounced or Unsubscribed once
 				someone is there. People come in the order they joined your list, and each one opens their contact&apos;s page. An
 				unsubscribe counts for the latest issue they got, and a contact you deleted shows without their address.
 			</p>
@@ -336,9 +448,8 @@ export default function SendingPage() {
 				caption="Who opened and clicked"
 			/>
 			<p>
-				Opens there are an estimate too: Gmail and some other inboxes load an email&apos;s images as it arrives, so an open within
-				seconds of it reaching them can be their inbox rather than them. Link scanners&apos; visits don&apos;t count as clicks. The API
-				and AI assistants list recipients the same way.
+				Opens there count the same way, when an email&apos;s images load, which Gmail and some other inboxes do as it arrives. Link
+				scanners&apos; visits don&apos;t count as clicks. The API and AI assistants list recipients the same way.
 			</p>
 		</ArticleHelp>
 	);

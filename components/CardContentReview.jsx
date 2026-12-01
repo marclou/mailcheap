@@ -3,7 +3,7 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Check, Loader2, X } from "lucide-react";
-import { approveContentReview, approveSignupEmail, rejectContentReview, rejectSignupEmail } from "@/app/admin/actions";
+import { approveAutomationEmail, approveContentReview, approveSignupEmail, rejectAutomationEmail, rejectContentReview, rejectSignupEmail } from "@/app/admin/actions";
 import BadgeStatus from "@/components/BadgeStatus";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -14,11 +14,23 @@ import { formatRelative } from "@/lib/format";
 import { toast } from "@/lib/toast";
 
 // What the automated content check found (lib/content-review.js), for admins only, and the decision on what it holds: an
-// issue (campaignId), or a newsletter's own welcome, confirmation or last-chance email (newsletterId and kind). isDraft: an issue's
-// check at its review step, before any send, which holds nothing yet.
-export default function CardContentReview({ campaignId, newsletterId, kind, review, isPending = false, ownerEmail, isDraft = false, stagger = 6 }) {
+// issue (campaignId), a newsletter's own welcome, confirmation or last-chance email (newsletterId and kind), or an
+// automation's email (automationId and stepId). isDraft: an issue's check at its review step, before any send, which holds
+// nothing yet.
+export default function CardContentReview({
+	campaignId,
+	newsletterId,
+	kind,
+	automationId,
+	stepId,
+	review,
+	isPending = false,
+	ownerEmail,
+	isDraft = false,
+	stagger = 6,
+}) {
 	const status = getStatus(review, isPending, isDraft);
-	const target = campaignId ? getCampaignTarget(campaignId) : getSignupEmailTarget(newsletterId, kind);
+	const target = getTarget({ campaignId, newsletterId, kind, automationId, stepId });
 	const rows = [
 		review.categories?.length > 0 && { label: "Found", value: review.categories.map((name) => name.replaceAll("_", " ")).join(", ") },
 		review.reasons?.length > 0 && {
@@ -84,7 +96,24 @@ export default function CardContentReview({ campaignId, newsletterId, kind, revi
 }
 
 // What a decision does, by what the check holds: an issue sends or stays paused, a newsletter's own email goes out or
-// stays replaced.
+// stays replaced, an automation's email goes out or its people keep waiting.
+function getTarget({ campaignId, newsletterId, kind, automationId, stepId }) {
+	if (campaignId) return getCampaignTarget(campaignId);
+	if (automationId) return getAutomationEmailTarget(automationId, stepId);
+	return getSignupEmailTarget(newsletterId, kind);
+}
+
+function getAutomationEmailTarget(automationId, stepId) {
+	return {
+		approve: () => approveAutomationEmail(automationId, stepId),
+		reject: (options) => rejectAutomationEmail(automationId, stepId, options),
+		approveLabel: "Approve",
+		approved: "Approved, the people waiting for it get it",
+		rejectTitle: "Reject this automation email?",
+		rejectEffect: "The people who reach it keep waiting until it's changed.",
+	};
+}
+
 function getCampaignTarget(campaignId) {
 	return {
 		approve: () => approveContentReview(campaignId),

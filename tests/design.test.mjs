@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
 import mongoose from "mongoose";
-import { activate, as, callApi, catchRedirect, form, signIn, startTestApp } from "./helpers/app.mjs";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { activate, as, callApi, catchRedirect, form, signIn, startTestApp, withEnv } from "./helpers/app.mjs";
 import { sent } from "./stubs/ses.mjs";
 
 // A newsletter's design, saved from the Design page or through update_newsletter's theme, and the emails that follow it.
@@ -14,6 +16,8 @@ before(async () => {
 		newsletters: await import("../app/(app)/newsletters/actions.js"),
 		campaigns: await import("../app/(app)/campaigns/actions.js"),
 		apiKeys: await import("../app/(app)/api-keys/actions.js"),
+		StyleTheme: (await import("../components/StyleTheme.jsx")).default,
+		FooterArchive: (await import("../components/FooterArchive.jsx")).default,
 	};
 });
 
@@ -69,5 +73,79 @@ describe("where emails sit", () => {
 		const stranger = await customer("align-stranger@example.com");
 		assert.ok((await as(stranger, () => m.newsletters.saveTheme(owner.newsletterId, { emailAlign: "left" }))).error);
 		assert.deepEqual(await storedTheme(owner), { preset: "mailcheap" });
+	});
+});
+
+// The website's page and its footer, as a reader gets them.
+function renderWebsite(theme) {
+	const style = renderToStaticMarkup(createElement(m.StyleTheme, { theme }));
+	const footer = renderToStaticMarkup(createElement(m.FooterArchive, { newsletter: { name: "Notes", theme }, indexHref: "/" }));
+	return { style, footer };
+}
+
+describe("who gets which colors", () => {
+	test("is saved from the Design page and the API, stays when another theme is applied, and the website and emails follow it", async () => {
+		const user = await customer("appearance-notes@example.com");
+		const saved = await as(user, () => m.newsletters.saveTheme(user.newsletterId, { preset: "garden", appearance: "dark" }));
+		assert.equal(saved.theme.appearance, "dark");
+		assert.deepEqual(saved.theme.customized, []);
+		assert.deepEqual(await storedTheme(user), { preset: "garden", appearance: "dark" });
+		const email = (await sendTest(user)).html;
+		assert.match(email, /<meta name="color-scheme" content="dark only">/);
+		assert.match(email, /<body class="email-page" style="margin:0;padding:0;background:#101914;">/);
+		assert.doesNotMatch(email, /prefers-color-scheme/);
+
+		await as(user, () => m.newsletters.saveTheme(user.newsletterId, { preset: "swiss" }));
+		assert.deepEqual(await storedTheme(user), { preset: "swiss", appearance: "dark" }, "applying another theme keeps it");
+		const dark = renderWebsite(await storedTheme(user));
+		assert.match(dark.style, /body\{--background:#0e0e0e;/);
+		assert.doesNotMatch(dark.style, /\.dark body/);
+		assert.match(dark.style, /root\.classList\.add\("dark"\)/, "the whole page, whatever the reader's device");
+		assert.doesNotMatch(dark.footer, /aria-label="Appearance"/, "readers get no switch");
+
+		const { key } = await as(user, () => m.apiKeys.createApiKey(null, form({ name: "Agent", level: "full" })));
+		const patch = (theme) => callApi("PATCH", `/api/v1/newsletters/${user.newsletterId}`, { key, body: { theme } });
+		assert.equal((await patch({ appearance: "sepia" })).status, 400);
+		const auto = await patch({ appearance: "auto" });
+		assert.equal(auto.status, 200);
+		assert.equal(auto.body.theme.appearance, "auto");
+		assert.deepEqual(await storedTheme(user), { preset: "swiss" });
+		const site = renderWebsite(await storedTheme(user));
+		assert.match(site.style, /\.dark body\{--background:#0e0e0e;/);
+		assert.doesNotMatch(site.style, /<script/);
+		assert.match(site.footer, /aria-label="Appearance"/, "on auto, readers pick theirs");
+		assert.match((await sendTest(user)).html, /<meta name="color-scheme" content="light dark">/);
+
+		assert.equal((await patch({ appearance: "light" })).body.theme.appearance, "light");
+		assert.match((await sendTest(user)).html, /<meta name="color-scheme" content="light only">/);
+		const themes = await callApi("GET", "/api/v1/themes", { key });
+		assert.deepEqual(themes.body.appearance, ["auto", "light", "dark"]);
+	});
+
+	test("only its own account changes it", async () => {
+		const owner = await customer("appearance-owner@example.com");
+		const stranger = await customer("appearance-stranger@example.com");
+		assert.ok((await as(stranger, () => m.newsletters.saveTheme(owner.newsletterId, { appearance: "dark" }))).error);
+		assert.deepEqual(await storedTheme(owner), { preset: "mailcheap" });
+	});
+});
+
+describe("made with MailCheap", () => {
+	const renderFooter = () =>
+		renderToStaticMarkup(createElement(m.FooterArchive, { newsletter: { name: "Notes", slug: "notes", theme: { preset: "mailcheap" } }, indexHref: "/" }));
+
+	test("every page of a newsletter's website on MailCheap Cloud links to it, its visits counted as the newsletter's", async () => {
+		const footer = await withEnv({ MAILCHEAP_CLOUD: "true", APP_URL: "https://mailcheap.example.com" }, renderFooter);
+		assert.match(
+			footer,
+			/<a href="https:\/\/mailcheap\.example\.com\/\?utm_source=notes&amp;utm_medium=website&amp;utm_campaign=made-with" target="_blank" rel="noopener"/
+		);
+		assert.match(footer, /<span>Made with <span[^>]*>MailCheap<\/span><\/span>/);
+	});
+
+	test("a self-hosted server's websites don't have it", async () => {
+		const footer = await withEnv({ MAILCHEAP_CLOUD: "" }, renderFooter);
+		assert.doesNotMatch(footer, /Made with|utm_campaign/);
+		assert.match(footer, /© \d{4} Notes/);
 	});
 });

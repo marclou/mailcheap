@@ -137,7 +137,8 @@ export default function ContactsPage() {
 			<p>
 				Click a contact on the <LinkApp href="/contacts">Contacts page</LinkApp> to open their page. At the top: their picture, name
 				and address. Under them, a globe turned to their country, next to how many of your emails they got and the share they opened
-				and clicked. Below, three tabs:
+				and clicked, or for someone you imported who hasn&apos;t got one yet, their rates on your previous platform. Below, three
+				tabs:
 			</p>
 			<ul>
 				<li>
@@ -146,8 +147,9 @@ export default function ContactsPage() {
 				</li>
 				<li>
 					<strong>About</strong>: when they subscribed, where they came from, their email provider (Gmail, Outlook, or their own
-					domain, like their company&apos;s), when they confirmed and when they last clicked, the segments they&apos;re in and your
-					other newsletters they&apos;re on.
+					domain, like their company&apos;s), when they confirmed and when they last clicked, the segments and{" "}
+					<Link href={getHelpHref("automations", "people")}>automations</Link> they&apos;re in, with Add for the ones that start when
+					someone is added to them, and your other newsletters they&apos;re on.
 				</li>
 				<li>
 					<strong>Fields and tags</strong>: their fields, each with what prints it in your emails, between double braces, and their
@@ -268,8 +270,8 @@ export default function ContactsPage() {
 							<Link href={getHelpHref("importing-contacts", "check")}>Check before you import</Link>
 						</li>
 						<li>
-							<strong>From your signup form</strong>: turn on First name in{" "}
-							<LinkApp href="/newsletters/form">Form for your site</LinkApp>, and new readers can type theirs as they sign up. The
+							<strong>From your signup forms</strong>: turn on First name in a form on the{" "}
+							<LinkApp href="/newsletters/form">Signup forms page</LinkApp>, and new readers can type theirs as they sign up. The
 							form asks for nothing else.
 						</li>
 						<li>
@@ -347,7 +349,7 @@ export default function ContactsPage() {
 			</p>
 			<FigureHelp
 				src="/help/contacts/add-contacts.webp"
-				alt="The Add contacts window: Import a CSV, With the API, Form for your site and By hand, each with what it's for."
+				alt="The Add contacts window: Import a CSV, With the API, Signup forms and By hand, each with what it's for."
 				caption="Adding contacts"
 			/>
 			<ul>
@@ -361,7 +363,7 @@ export default function ContactsPage() {
 					<Link href={getHelpHref("api-and-ai")}>API and AI assistants</Link>
 				</li>
 				<li>
-					<strong>Form for your site</strong> opens the <LinkApp href="/newsletters/form">signup form</LinkApp> to paste on your site,
+					<strong>Signup forms</strong> opens the <LinkApp href="/newsletters/form">forms</LinkApp> to paste on your site,
 					blog or link page: readers who sign up there join on their own.{" "}
 					<Link href={getHelpHref("website", "form-on-your-site")}>A signup form on your own site</Link>
 				</li>

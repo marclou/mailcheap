@@ -167,7 +167,7 @@ describe("an account's notifications", () => {
 
 	test("within its cooldown an alert adds nothing; after it, the same notification comes back on top, unread", async () => {
 		const user = await customer("bell-again@example.com");
-		const alert = { accountId: user.accountId, key: "rates-warning", title: "Bounces or complaints are high", detail: "3% of emails bounced", path: "/", cooldownMinutes: 60 };
+		const alert = { accountId: user.accountId, key: "rates-warning", title: "Bounces, complaints or refusals are high", detail: "3% of emails bounced", path: "/", cooldownMinutes: 60 };
 		await m.alerts.sendAlert(alert);
 		const [first] = (await listFor(user)).notifications;
 		assert.deepEqual(await as(user, () => m.notifications.markNotificationsRead([first.id])), { marked: 1, unread: 0 });

@@ -44,6 +44,21 @@ test("emails are written in the theme's light colors, and mail apps in dark mode
 	assert.ok(renderEmail({ ...base, markdown: block, newsletter: { name: "N", theme: { preset: "midnight" } } }).html.includes(block), "an HTML block keeps its colors");
 });
 
+test("an email in one mode for everyone is written in it, with nothing for mail apps to repaint", () => {
+	const dark = render({ preset: "garden", appearance: "dark" }).html;
+	assert.match(dark, /<meta name="color-scheme" content="dark only">/);
+	assert.match(dark, /<meta name="supported-color-schemes" content="dark only">/);
+	assert.match(dark, /:root \{ color-scheme: dark only; supported-color-schemes: dark only; \}/);
+	assert.match(dark, /<body class="email-page" style="margin:0;padding:0;background:#101914;">/);
+	assert.match(dark, /\.body img \{ [^}]*background: #ffffff; \}/, "pictures get the website's white backdrop");
+	assert.doesNotMatch(dark, /prefers-color-scheme/);
+	assert.equal(withEmailMode(dark, "light"), dark, "previews show it as everyone gets it");
+	const light = render({ preset: "midnight", appearance: "light" }).html;
+	assert.match(light, /<meta name="color-scheme" content="light only">/);
+	assert.match(light, /<body class="email-page" style="margin:0;padding:0;background:#eef1f6;">/);
+	assert.doesNotMatch(light, /prefers-color-scheme|\.body img \{ [^}]*background/);
+});
+
 test("previews show an email as a mail app in light mode does, and the customizer in the mode it shows", () => {
 	const { html } = render({ preset: "midnight" });
 	assert.equal(withEmailMode(html, "light"), html.replace("@media (prefers-color-scheme: dark) {", "@media not all {"));

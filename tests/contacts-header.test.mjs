@@ -41,7 +41,7 @@ test("Add contacts has every way, in order: an import, the API, the form for the
 		]
 	);
 	for (const { title, description } of ways) assert.ok(description, `${title} says what it's for`);
-	assert.equal(FORM_SECTION.label, "Form for your site");
+	assert.equal(FORM_SECTION.label, "Signup forms");
 	assert.equal(getSectionPath(FORM_SECTION.id), "/newsletters/form", "the form opens its settings");
 	assert.match(source, /function pick\(name\) \{[^}]*if \(name === "import" && paywall && !paywall\.hasPlan\) paywall\.open\("import"\);\s*else setWay\(name\);/);
 
@@ -154,7 +154,7 @@ describe("the Contacts page", () => {
 		assert.match(text, /Click Fields at the top of the Contacts page, or Contact fields in its ⋯ menu on a phone\./);
 		assert.match(text, /Segments, at the top of the Contacts page, opens yours,/);
 		assert.match(text, /Click Add contacts, at the top of the Contacts page, and pick how people join your list:/);
-		const ways = ["Import a CSV brings in", "With the API shows", "Form for your site opens", "By hand adds one person"].map((way) => text.indexOf(way));
+		const ways = ["Import a CSV brings in", "With the API shows", "Signup forms opens", "By hand adds one person"].map((way) => text.indexOf(way));
 		assert.ok(ways.every((index, at) => index > (ways[at - 1] ?? 0)), "in Add contacts' order");
 		assert.match(text, /Export, in the ⋯ menu at the top of the Contacts page, downloads the contacts that match your filters/);
 		assert.match(text, /They join at once, without a confirmation email, and get your welcome email if it&#x27;s on\./);

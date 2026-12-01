@@ -437,7 +437,11 @@ describe("the API", () => {
 		const id = (await callApi("POST", "/api/v1/campaigns", { key: user.key, body: { subject: "Issue", content: "Hello" } })).body.id;
 		const pick = (author) => callApi("PATCH", `/api/v1/campaigns/${id}`, { key: user.key, body: { author: String(author) } });
 		assert.deepEqual((await pick(strangers._id)).body.error, { code: "not_found", message: "Author not found" });
-		assert.deepEqual((await pick(elsewhere._id)).body.error, { code: "validation_failed", message: "author: they write for another newsletter" });
+		assert.deepEqual((await pick(elsewhere._id)).body.error, {
+			code: "validation_failed",
+			message: "author: they write for another newsletter",
+			reason: "invalid_request",
+		});
 		assert.equal((await load(user, id)).authorId, undefined);
 		assert.equal((await callApi("PATCH", `/api/v1/authors/${strangers._id}`, { key: user.key, body: { name: "Mine" } })).status, 404);
 		assert.equal((await callApi("DELETE", `/api/v1/authors/${strangers._id}`, { key: user.key })).status, 404);

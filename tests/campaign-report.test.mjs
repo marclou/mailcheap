@@ -11,6 +11,7 @@ const { default: RefreshPage } = await import("../components/RefreshPage.jsx");
 const { TooltipProvider } = await import("../components/ui/tooltip.jsx");
 const { UNSUBSCRIBE_PLACEHOLDER } = await import("../lib/render-email.js");
 const { REFRESH_HOURS, REFRESH_SECONDS } = await import("../lib/report-stats.js");
+const { getSenderPace } = await import("../lib/send-spread.js");
 
 const STATS = { recipients: 1000, sent: 1000, delivered: 990, opened: 462, clicked: 70, bounced: 10, complained: 1, unsubscribed: 4 };
 
@@ -224,7 +225,10 @@ const sending = (campaign) => ({
 	stats: { ...STATS, sent: 200 },
 	...campaign,
 });
-const restart = { day: 1, intoDayMs: 0, waitMs: 4 * HOUR_MS, firstDay: 500, days: 3, isGradual: true, sentToday: 0, inFlight: 0, hasStarted: true, domain: "news.example.com" };
+const restart = getSenderPace(
+	{ cap: 500, floor: 500, resumeAt: new Date("2026-10-13T16:00:00Z"), domain: "news.example.com" },
+	{ now: new Date("2026-10-13T12:00:00Z"), env: { MAILCHEAP_CLOUD: "true" } }
+);
 
 test("a first send going out in steps says which step it's on, what comes next and when, and why", () => {
 	const html = renderReport({
@@ -237,7 +241,7 @@ test("a first send going out in steps says which step it's on, what comes next a
 	assert.match(html, /200 first \(2%\)/);
 	assert.match(html, /467 more \(5%\), 30 minutes later/);
 	assert.match(html, /The other 8,668, in about 23 minutes/, "the step coming next, and when");
-	assert.match(html, /To keep your emails out of spam/);
+	assert.match(html, /it protects your sender reputation/);
 	assert.match(html, /It&#x27;s only the first time/);
 	assert.match(html, /href="\/help\/sending#first-send"/);
 	assert.doesNotMatch(html, /Gmail readers/, "nothing about Gmail while none wait for another day");
@@ -258,24 +262,24 @@ test("a send in steps whose Gmail readers also wait for the next day says both, 
 	});
 	assert.match(html, /New contacts get it in steps: 2 of 3/);
 	assert.match(html, /1,000 first \(0\.5%\)/, "a capped first step, a fraction of a percent of a large list");
-	assert.match(html, /Some Gmail readers get it tomorrow/);
+	assert.match(html, /Some Gmail readers get it later/);
 	assert.match(html, /The other 400 Gmail readers get it in about 20 hours\./);
 	assert.match(html, /href="\/help\/sending#first-send"/);
-	assert.match(html, /href="\/help\/warm-up#new-domain"/);
-	assert.ok(html.indexOf("New contacts get it in steps") < html.indexOf("Some Gmail readers get it tomorrow"), "the steps first");
+	assert.match(html, /href="\/help\/warm-up#gmail-pace"/);
+	assert.ok(html.indexOf("New contacts get it in steps") < html.indexOf("Some Gmail readers get it later"), "the steps first");
 });
 
-test("a send's Gmail readers its new domain sends the next day say so, with the domain", () => {
+test("a send's Gmail readers its domain's pace sends later say so, with the domain", () => {
 	const html = renderReport({
 		campaign: sending({ status: "sending", sendingUntil: inHours(20) }),
 		newsletter: { name: "Weekly", fromName: "Weekly", fromEmail: "hi@example.com", sendingDomain: "news.example.com" },
 		gmail: { waiting: 4103, later: 4103, laterAt: inHours(20) },
 	});
-	assert.match(html, /Some Gmail readers get it tomorrow/);
+	assert.match(html, /Some Gmail readers get it later/);
 	assert.match(html, /news\.example\.com/);
 	assert.match(html, /The other 4,103 Gmail readers get it in about 20 hours\./);
-	assert.match(html, /Gmail is careful with the first emails from a new domain/);
-	assert.match(html, /href="\/help\/warm-up#new-domain"/);
+	assert.match(html, /Gmail trusts a domain more as its volume grows steadily/);
+	assert.match(html, /href="\/help\/warm-up#gmail-pace"/);
 });
 
 test("a send Gmail paused says when it starts again, in the same look", () => {
@@ -287,8 +291,8 @@ test("a send Gmail paused says when it starts again, in the same look", () => {
 	// Read only: without its buttons, whose tooltips need the dashboard's provider.
 	const html = renderReport({ campaign, readOnly: true, pace: { sender: restart }, gmail: { waiting: 800, later: 0, laterAt: null } });
 	assert.match(html, /Paused: Gmail asked to slow down/);
-	assert.match(html, /Gmail gets it again in 4 hours: 500 of your Gmail readers that day\./);
-	assert.match(html, /Next: the other 300 tomorrow\./);
+	assert.match(html, /Gmail gets it again in 4 hours\./);
+	assert.match(html, /Next: your 800 Gmail readers over 2 days\./);
 	assert.match(html, /href="\/help\/warm-up#gmail"/);
 	assert.doesNotMatch(html, /Paused: Gmail asked to slow down, so/, "not the look of a pause that needs something from its owner");
 

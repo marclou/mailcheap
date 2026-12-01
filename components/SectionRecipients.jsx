@@ -76,7 +76,7 @@ export default function SectionRecipients({ campaignId, filter, counts, recipien
 				)}
 			</div>
 			<p className="px-1 text-xs text-pretty text-muted-foreground">
-				Opens are an estimate: Gmail and some other inboxes load an email&apos;s images as it arrives.{" "}
+				An open counts when an email&apos;s images load, which Gmail and some other inboxes do as it arrives.{" "}
 				<LinkHelp article="sending" section="recipients" />
 			</p>
 		</section>
@@ -139,6 +139,11 @@ function RowRecipient({ recipient, timeZone }) {
 					>
 						{formatMoment(at, timeZone)}
 					</time>
+				)}
+				{recipient.deliveryReason && (
+					<span className="max-w-[14rem] text-xs text-pretty text-muted-foreground sm:max-w-xs" title={recipient.deliveryReason}>
+						{recipient.deliveryReason}
+					</span>
 				)}
 				{recipient.unsubscribedAt && <span className="text-xs font-medium text-red-600 dark:text-red-400">Unsubscribed</span>}
 			</div>

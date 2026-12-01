@@ -3,6 +3,7 @@ import { TriangleAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { getWelcomePauseNotice } from "@/lib/account-state";
 import { formatNumber } from "@/lib/format";
+import { CHANGE_PLAN_PATH } from "@/lib/plans";
 
 // Shown near or over a plan limit: campaign sends stop at the limit, and so do welcome emails; signups don't.
 // isWelcomePaused: the month's emails are used up while a newsletter has its welcome email on.
@@ -17,7 +18,7 @@ export default function BannerUsage({ usage, isWelcomePaused = false }) {
 				<span className="text-pretty">{message}</span>
 			</p>
 			<Button asChild size="sm">
-				<Link href="/billing">Upgrade</Link>
+				<Link href={CHANGE_PLAN_PATH}>Upgrade</Link>
 			</Button>
 		</div>
 	);

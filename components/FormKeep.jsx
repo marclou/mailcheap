@@ -1,19 +1,19 @@
 "use client";
 
-import { useActionState, useEffect, useRef } from "react";
+import { startTransition, useActionState, useEffect } from "react";
 import { HeartHandshake, Link2Off, Loader2, MailCheck } from "lucide-react";
-import { keepSending } from "@/app/keep/actions";
 import CardNotice from "@/components/CardNotice";
 import { Button } from "@/components/ui/button";
+import { postLinkToken } from "@/lib/link-pages";
 
-// Link scanners open the page without submitting forms, so only a person's browser says yes.
+// Says yes once the page's script runs, so a link scanner that only loads the page doesn't (lib/link-pages.js). No
+// <form>, so nothing posts before the script does.
 export default function FormKeep({ token, newsletterName, archiveUrl }) {
-	const [state, action, isPending] = useActionState(keepSending.bind(null, token), null);
-	const formRef = useRef(null);
+	const [state, keep, isPending] = useActionState(postLinkToken.bind(null, "/api/keep", token), null);
 
 	useEffect(() => {
-		formRef.current?.requestSubmit();
-	}, []);
+		startTransition(keep);
+	}, [keep]);
 
 	if (state?.ok) {
 		return (
@@ -49,12 +49,12 @@ export default function FormKeep({ token, newsletterName, archiveUrl }) {
 		>
 			{state?.error === "busy"
 				? "Too many clicks from your network. Try again in a few minutes."
-				: "One click and it keeps coming."}
-			<form ref={formRef} action={action} className="mt-6">
-				<Button type="submit" size="lg" disabled={isPending} className="w-full">
-					{isPending ? "Saving…" : "Yes, keep sending it"}
-				</Button>
-			</form>
+				: state?.error
+					? "That didn't go through. Try again in a minute."
+					: "One click and it keeps coming."}
+			<Button size="lg" disabled={isPending} onClick={() => startTransition(keep)} className="mt-6 w-full">
+				{isPending ? "Saving…" : "Yes, keep sending it"}
+			</Button>
 		</CardNotice>
 	);
 }

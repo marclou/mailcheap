@@ -1,7 +1,54 @@
 import mongoose from "mongoose";
 import { accountScoped } from "../lib/account-scope.js";
 import { contentReviewSchema } from "../lib/content-review-schema.js";
+import { SENDER_REVIEW_STATUSES } from "../lib/sender-review-codes.js";
 import { SUMMARY_FREQUENCIES } from "../lib/summary.js";
+
+// The review of who sends it (lib/sender-review.js): where it's at, what the admins read of it (summary, reasons and the
+// questions it suggests), the questions an admin asked its owner and their answers, and the decision. contacts: the
+// people its next issue reached when it was checked. details: what MailCheap Cloud's review keeps for itself
+// (siteExtensions.senderReview).
+const senderReviewSchema = new mongoose.Schema(
+	{
+		status: { type: String, enum: SENDER_REVIEW_STATUSES, required: true },
+		checkedAt: { type: Date },
+		contacts: { type: Number },
+		reasons: { type: [String], default: undefined },
+		summary: { type: String },
+		suggested: { type: [String], default: undefined },
+		questions: { type: [{ _id: false, text: String, answer: String }], default: undefined },
+		askedAt: { type: Date },
+		answeredAt: { type: Date },
+		decidedBy: { type: String },
+		decidedAt: { type: Date },
+		note: { type: String },
+		// An admin sent it back to review after it passed or was approved (lib/sender-review-decisions.js).
+		revokedBy: { type: String },
+		revokedAt: { type: Date },
+		details: { type: mongoose.Schema.Types.Mixed },
+		// One more at each review kept and each decision, so a review that ran meanwhile never writes over a newer one or a
+		// decision (lib/sender-review.js). Unset counts as 0.
+		revision: { type: Number },
+	},
+	{ _id: false }
+);
+
+// A signup form's own settings (lib/signup-form.js). display: inline, popup or slide-in; trigger: when a popup or
+// slide-in opens. The card's text above the form: unset follows the newsletter's name and description, empty hides it.
+// tag: what its signups get.
+const signupFormFields = {
+	name: { type: String, trim: true },
+	display: { type: String },
+	trigger: { type: String },
+	layout: { type: String },
+	headline: { type: String, trim: true },
+	subheadline: { type: String, trim: true },
+	askFirstName: { type: Boolean },
+	buttonText: { type: String, trim: true },
+	placeholder: { type: String, trim: true },
+	tag: { type: String, trim: true },
+};
+const signupFormSchema = new mongoose.Schema({ ...signupFormFields, createdAt: { type: Date } });
 
 const newsletterSchema = new mongoose.Schema(
 	{
@@ -53,6 +100,8 @@ const newsletterSchema = new mongoose.Schema(
 		},
 		// The domain it last sent a campaign from, whose warm-up its sends follow (models/SenderDomain.js).
 		sendingDomain: { type: String, lowercase: true, trim: true },
+		// The IANA time zone its last issue was scheduled in, which the dashboard schedules its next one in.
+		timeZone: { type: String },
 		description: { type: String, trim: true },
 		socialLinks: [{ type: String, trim: true }],
 		// The archive's author page; the author's name is fromName.
@@ -76,6 +125,9 @@ const newsletterSchema = new mongoose.Schema(
 			issues: { type: Number, min: 1 },
 			days: { type: Number, min: 1 },
 		},
+		// When a send went on to its readers only (lib/sending.js narrowSend): the list cleanup sends everyone it emailed who
+		// joined before it and isn't one the last-chance email instead of their next issue. Out of cleanup, which its settings replace.
+		readersOnlyAt: { type: Date },
 		// Its own emails (lib/newsletter-emails.js), each written in the editor (format rich, in html) or in Markdown, as
 		// they were before it and as the API takes them.
 		welcome: {
@@ -112,19 +164,16 @@ const newsletterSchema = new mongoose.Schema(
 			),
 			select: false,
 		},
-		// The signup form its owner pastes on their own site (lib/signup-form.js), off until they turn it on. No domains:
-		// any site can hold it.
+		senderReview: { type: senderReviewSchema, select: false },
+		// The signup forms its owner pastes on their own sites (lib/signup-form.js), off until they turn them on: the switch
+		// and the sites for all of them, and its first form, whose ID is the newsletter's. No domains: any site can hold them.
 		signupForm: {
 			enabled: { type: Boolean, default: false },
-			layout: { type: String },
-			// The card's text above the form: unset follows the newsletter's name and description, empty hides it.
-			headline: { type: String, trim: true },
-			subheadline: { type: String, trim: true },
-			askFirstName: { type: Boolean },
-			buttonText: { type: String, trim: true },
-			placeholder: { type: String, trim: true },
+			...signupFormFields,
 			allowedDomains: { type: [String], default: undefined },
 		},
+		// Its other forms, each with an ID of its own.
+		signupForms: { type: [signupFormSchema], default: undefined },
 		// Dashboard helpers its owner closed: ownDomain, the step the own-domain helper suggested (lib/sender-rules.js), and
 		// inboxCheck, when the settings card about getting MailCheap's emails in their inbox went (lib/inbox-check.js).
 		dismissedNudges: {
@@ -152,9 +201,11 @@ const newsletterSchema = new mongoose.Schema(
 		},
 		// Its look on its website and in its emails (lib/themes.js): a preset, and only what was changed on top of it.
 		// lightColors and darkColors: each mode's palette changes. colors: the mode the preset is made for's, as themes
-		// were saved before they had two; the next save of the theme moves them.
+		// were saved before they had two; the next save of the theme moves them. appearance: light or dark for everyone,
+		// unset for each reader's own.
 		theme: {
 			preset: { type: String, trim: true },
+			appearance: { type: String },
 			colors: { background: { type: String }, text: { type: String }, accent: { type: String } },
 			lightColors: { background: { type: String }, text: { type: String }, accent: { type: String } },
 			darkColors: { background: { type: String }, text: { type: String }, accent: { type: String } },
@@ -171,6 +222,8 @@ const newsletterSchema = new mongoose.Schema(
 
 newsletterSchema.plugin(accountScoped);
 newsletterSchema.index({ accountId: 1, createdAt: 1 });
+// A signup form's frame and endpoint find its newsletter by the form's ID.
+newsletterSchema.index({ "signupForms._id": 1 }, { partialFilterExpression: { "signupForms._id": { $exists: true } } });
 newsletterSchema.index({ archiveHost: 1 }, { unique: true, partialFilterExpression: { archiveHost: { $type: "string" } } });
 
 export default mongoose.models.Newsletter || mongoose.model("Newsletter", newsletterSchema);

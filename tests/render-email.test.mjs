@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { getPresendChecks } from "../lib/presend-checks.js";
-import { UNSUBSCRIBE_PLACEHOLDER, renderEmail } from "../lib/render-email.js";
+import { UNSUBSCRIBE_PLACEHOLDER, isHtmlDocument, renderEmail } from "../lib/render-email.js";
 
 const newsletter = { name: "Jane Doe", postalAddress: "1 Main St, Paris" };
 
@@ -72,6 +72,33 @@ test("emails link to their web version at the top, the web version doesn't", () 
 
 	assert.ok(!renderEmail({ markdown: "Hello", newsletter, webUrl, isWebVersion: true }).html.includes("Read online"));
 	assert.ok(!renderEmail({ markdown: "Hello", newsletter }).html.includes("Read online"));
+});
+
+test("the text part of a designed HTML email shows its words, not its preheader's padding or entities", () => {
+	const padding = "&nbsp;&zwnj;&#847;&#8203;&shy;".repeat(30);
+	const { text } = renderEmail({
+		format: "html",
+		html: `<!doctype html><html><head><title>Issue</title></head><body>
+			<div style="display:none;max-height:0;">Last call before Friday${padding}</div>
+			<p>Tom &amp; Jerry&nbsp;&nbsp;go &#8212; far, &lt;on foot&gt; &amp;amp; more</p>
+		</body></html>`,
+		previewText: "This week",
+		newsletter,
+	});
+	assert.ok(text.startsWith("Last call before Friday\n"), text.slice(0, 80));
+	assert.ok(text.includes("Tom & Jerry go — far, <on foot> &amp; more"));
+	assert.ok(!/&(?:zwnj|nbsp|shy|#\d+);/.test(text));
+	assert.ok(!/[\u00ad\u034f\u200b\u200c]/.test(text));
+	assert.ok(!/ {2}|\n /.test(text), "spaces and indentation read as HTML shows them");
+});
+
+test("a whole HTML document is told apart from the editor's HTML", () => {
+	for (const html of ["<!doctype html><html>", "\n  <!DOCTYPE HTML>\n<html lang=\"it\">", "<html><body>Hi</body></html>", '\uFEFF<?xml version="1.0"?>\n<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0//EN">']) {
+		assert.ok(isHtmlDocument(html), html);
+	}
+	for (const html of ["<p>Hi</p>", '<div data-html-block="">&lt;!doctype html&gt;</div>', "<htmlx>", "Hi <html>", "", null]) {
+		assert.ok(!isHtmlDocument(html), String(html));
+	}
 });
 
 test("generated HTML prints the subject and preview text, and email-only parts stay out of the web version", () => {

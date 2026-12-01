@@ -230,7 +230,7 @@ describe("contact imports", () => {
 		]) {
 			const response = await signup(email);
 			assert.equal(response.status, 400, email);
-			assert.deepEqual(response.body.error, { code: "validation_failed", message }, email);
+			assert.deepEqual(response.body.error, { code: "validation_failed", message, reason: "address_rejected" }, email);
 		}
 		assert.equal((await signup("jane.doe@gmail.com")).status, 201);
 		assert.equal((await signup("info@acme.com")).status, 201, "a role address someone signs up with");

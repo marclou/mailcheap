@@ -233,17 +233,18 @@ describe("segments through the API", () => {
 
 		const sent = await api(user.key, "POST", `/campaigns/${created.body.id}/send`);
 		assert.equal(sent.status, 200, JSON.stringify(sent.body));
-		assert.deepEqual([sent.body.segmentId, sent.body.stats.recipients], [segment.id, 3]);
-		const messages = await m.Message.find({ accountId: user.accountId, campaignId: created.body.id, kind: "campaign" }).lean();
+		assert.deepEqual([sent.body.segmentId, sent.body.stats.recipients], [segment.id, 2]);
+		const messages = await m.Message.find({ accountId: user.accountId, campaignId: created.body.id }).lean();
 		assert.deepEqual(
-			messages.map(({ contactId }) => String(contactId)).sort(),
-			[lapsed, cold, newbie].map(({ _id }) => String(_id)).sort()
+			messages.map(({ contactId, kind }) => `${contactId} ${kind}`).sort(),
+			[`${lapsed._id} campaign`, `${cold._id} last-chance`, `${newbie._id} campaign`].sort(),
+			"list cleanup, always on MailCheap Cloud, asks the cold one first"
 		);
 
 		// Sending another draft to everyone instead, from the send call itself.
 		const everyone = await api(user.key, "POST", "/campaigns", { subject: "To all", previewText: "Hi", content: "Hello.", segment: segment.id });
 		const toAll = await api(user.key, "POST", `/campaigns/${everyone.body.id}/send`, { segment: null });
-		assert.deepEqual([toAll.body.segmentId, toAll.body.stats.recipients], [null, 4]);
+		assert.deepEqual([toAll.body.segmentId, toAll.body.stats.recipients], [null, 3]);
 	});
 
 	test("a segment a campaign waits for can't be deleted, and a deleted one stops its drafts", async () => {

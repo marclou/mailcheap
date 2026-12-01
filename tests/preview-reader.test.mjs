@@ -31,7 +31,7 @@ describe("the preview's reader", () => {
 	test("a reader's preview reads as their own copy of the email: the subject, the preview text and the content", () => {
 		// As the campaign editor renders its preview, from the draft.
 		const frame = toPreviewFrame(renderEmail({ ...CAMPAIGN, newsletter: NEWSLETTER }).html);
-		const names = ["Jo & Co", '<img src=x onerror="alert(1)">', "Zoë", "Ana\r\nBcc: x@example.com", "", "   ", undefined];
+		const names = ["Jo & Co", '<img src=x onerror="alert(1)">', "Zoë", "Ana\r\nBcc: someone", "", "   ", undefined];
 		for (const firstName of names) {
 			const sent = buildRecipientEmail({ campaign: CAMPAIGN, newsletter: NEWSLETTER, contact: { _id: "64f1a2b3c4d5e6f7a8b9c0d1", email: "jo@example.com", firstName } });
 			const shown = fillForReader({ subject: CAMPAIGN.subject, previewText: CAMPAIGN.previewText, html: frame }, { firstName });
@@ -47,7 +47,7 @@ describe("the preview's reader", () => {
 		const hostile = fillForReader({ subject: CAMPAIGN.subject, html: frame }, { firstName: '<img src=x onerror="alert(1)">' });
 		assert.ok(hostile.html.includes("Hi &lt;img src=x onerror=&quot;alert(1)&quot;&gt;,"));
 		assert.ok(!hostile.html.includes("<img src=x"));
-		assert.equal(fillForReader({ subject: CAMPAIGN.subject }, { firstName: "Ana\r\nBcc: x@example.com" }).subject, "Ana Bcc: x@example.com, issue 12");
+		assert.equal(fillForReader({ subject: CAMPAIGN.subject }, { firstName: "Ana\r\nBcc: someone" }).subject, "Ana Bcc: someone, issue 12");
 
 		const nameless = fillForReader({ subject: CAMPAIGN.subject, previewText: CAMPAIGN.previewText, html: frame }, { firstName: null });
 		assert.equal(nameless.subject, "Friend, issue 12");

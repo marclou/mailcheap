@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import Form from "next/form";
 import Link from "next/link";
 import { Users } from "lucide-react";
+import CardAdminTask from "@/components/CardAdminTask";
 import CardPostmaster from "@/components/CardPostmaster";
 import CardSendingCapacity from "@/components/CardSendingCapacity";
 import CardSettings from "@/components/CardSettings";
@@ -24,6 +25,7 @@ import { formatNumber, formatPercent } from "@/lib/format";
 import { countGlobalSuppressions } from "@/lib/global-suppressions";
 import { getSendingCapacity } from "@/lib/sending-capacity";
 import { serialize } from "@/lib/serialize";
+import { siteExtensions } from "@/lib/site-extensions";
 import { cn } from "@/lib/utils";
 import { isObjectIdString } from "@/lib/validation";
 
@@ -51,6 +53,7 @@ export default async function AdminPage({ searchParams }) {
 		countGlobalSuppressions(),
 	]);
 	const hasPlans = isCloud();
+	const tasks = isCloud() ? siteExtensions.adminTasks : [];
 	const listed = [...pinned, ...accounts.filter(({ _id }) => String(_id) !== pinnedId)];
 
 	return (
@@ -144,6 +147,15 @@ export default async function AdminPage({ searchParams }) {
 						<CardPostmaster notice={typeof postmaster === "string" ? postmaster : undefined} />
 					</Suspense>
 				</section>
+
+				{tasks.length > 0 && (
+					<section style={{ "--stagger": 6 }} className="flex flex-col gap-3 animate-enter">
+						<h2 className="text-sm font-medium text-muted-foreground">One-off jobs</h2>
+						{tasks.map(({ id, title, description }) => (
+							<CardAdminTask key={id} id={id} title={title} description={description} />
+						))}
+					</section>
+				)}
 			</div>
 		</>
 	);

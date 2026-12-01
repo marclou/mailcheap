@@ -123,17 +123,30 @@ describe("what the editor marks beside a block", () => {
 		assert.deepEqual(fromEditor, findContentWarnings(html).map(({ id, message }) => [id, message]));
 	});
 
+	// Eight times the content takes about eight times as long, where reading it in quadratic time would take sixty-four. Only
+	// how the time grows is checked, in CPU time, which doesn't count waiting for a busy machine's processors, with the
+	// fastest of a few runs at each size, taken in turns.
 	test("a long issue is read in linear time", () => {
-		const content = doc(
-			...Array.from({ length: 4000 }, (_, index) => paragraph(text(`Paragraph ${index}, [your note] and **bold** with `), text("a link", [link("#")]))),
-			paragraph(text("**a".repeat(150_000))),
-			paragraph(text("[your ".repeat(80_000))),
-			htmlBlock("<div>".repeat(100_000))
-		);
-		const startedAt = performance.now();
-		const blocks = findDocProblems(content);
-		assert.ok(performance.now() - startedAt < 2000, `${Math.round(performance.now() - startedAt)} ms`);
-		assert.equal(blocks.length, 4002, "the brackets never close, so they're no placeholder");
+		const issue = (scale) =>
+			doc(
+				...Array.from({ length: 500 * scale }, (_, index) => paragraph(text(`Paragraph ${index}, [your note] and **bold** with `), text("a link", [link("#")]))),
+				paragraph(text("**a".repeat(18_750 * scale))),
+				paragraph(text("[your ".repeat(10_000 * scale))),
+				htmlBlock("<div>".repeat(12_500 * scale))
+			);
+		const sizes = [issue(2), issue(16)];
+		const fastest = sizes.map(() => Infinity);
+		for (let run = 0; run < 6; run += 1) {
+			sizes.forEach((content, index) => {
+				const startedAt = process.cpuUsage();
+				findDocProblems(content);
+				const { user, system } = process.cpuUsage(startedAt);
+				fastest[index] = Math.min(fastest[index], user + system);
+			});
+		}
+		const growth = fastest[1] / fastest[0];
+		assert.ok(growth < 24, `8 times the content took ${growth.toFixed(1)} times as long`);
+		assert.equal(findDocProblems(sizes[1]).length, 500 * 16 + 2, "the brackets never close, so they're no placeholder");
 	});
 });
 

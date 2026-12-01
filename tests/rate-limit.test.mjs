@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { getLimiter, isLimitedInMemory, isRateLimited } from "../lib/rate-limit.js";
+import { countLeft, getLimiter, isLimitedInMemory, isRateLimited } from "../lib/rate-limit.js";
 
 delete process.env.UPSTASH_REDIS_REST_URL;
 delete process.env.UPSTASH_REDIS_REST_TOKEN;
@@ -61,6 +61,19 @@ test("with Redis, each limit has its own limiter, all keeping their name's count
 		delete process.env.UPSTASH_REDIS_REST_URL;
 		delete process.env.UPSTASH_REDIS_REST_TOKEN;
 	}
+});
+
+test("what's left of a limit is read without counting a request, from Redis or memory", async (t) => {
+	const limits = { name: "test-left", limit: 3, window: "1 d", key: "newsletter-a" };
+	assert.equal(await countLeft(limits), 3);
+	await isRateLimited(limits);
+	assert.deepEqual([await countLeft(limits), await countLeft(limits)], [2, 2], "reading it twice takes nothing");
+	assert.equal(await countLeft({ ...limits, limit: 6 }), 5, "a bigger plan's limit on the same count");
+
+	t.mock.method(console, "error", () => {});
+	assert.equal(await countLeft(limits, { getRemaining: async () => ({ remaining: 1 }) }), 1);
+	assert.equal(await countLeft(limits, { getRemaining: async () => ({ remaining: -2 }) }), 0);
+	assert.equal(await countLeft(limits, { getRemaining: async () => Promise.reject(new Error("fetch failed")) }), 2, "memory's count while Redis is down");
 });
 
 test("memory limits open again once the window has passed", () => {

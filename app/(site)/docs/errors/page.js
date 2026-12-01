@@ -1,9 +1,12 @@
+import Link from "next/link";
 import BlockCode from "@/components/BlockCode";
 import HeaderDocs from "@/components/HeaderDocs";
 import { ERRORS } from "@/lib/actions/errors";
 import { getDocsPageMetadata } from "@/lib/docs/llms";
 
 export const metadata = getDocsPageMetadata("/docs/errors");
+
+const LINK_CLASS = "font-medium text-foreground underline decoration-foreground/30 underline-offset-4 hover:decoration-foreground";
 
 export default function ErrorsPage() {
 	return (
@@ -21,6 +24,22 @@ export default function ErrorsPage() {
 					The message names the field when the input is wrong, and says what to do when a rule stops the action. MCP tools answer the
 					same object in an error result. Sending a campaign that is already sending or sent answers <Code>conflict</Code>, so a retried
 					send never goes out twice.
+				</p>
+				<BlockCode
+					title="400 Bad Request"
+					code={JSON.stringify(
+						{ error: { code: "validation_failed", message: "This address can't receive email", reason: "address_rejected" } },
+						null,
+						2
+					)}
+				/>
+				<p className="text-[15px] leading-7 text-pretty text-foreground/80">
+					<Code>validation_failed</Code> also has a <Code>reason</Code>: <Code>address_rejected</Code> when the address given to{" "}
+					<Link href="/docs/api#add-contact" className={LINK_CLASS}>
+						add_contact
+					</Link>{" "}
+					can&apos;t be added, so a script adding many contacts skips it and goes on, and <Code>invalid_request</Code> when the
+					request itself is wrong.
 				</p>
 			</div>
 

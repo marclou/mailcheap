@@ -59,17 +59,32 @@ export async function startMongo() {
 	const port = await getFreePort();
 	const dbpath = await mkdtemp(join(tmpdir(), "mailcheap-test-"));
 	const binary = process.env.MONGOD_PATH || "mongod";
-	const child = spawn(binary, ["--dbpath", dbpath, "--port", String(port), "--bind_ip", "127.0.0.1", "--replSet", "rs0", "--quiet"], {
-		stdio: "ignore",
-	});
+	let child;
 	let spawnError = null;
-	child.once("error", (error) => {
-		spawnError = new Error(`Integration tests need mongod on the PATH or in MONGOD_PATH (${error.message})`);
-	});
+	function spawnMongod() {
+		child = spawn(binary, ["--dbpath", dbpath, "--port", String(port), "--bind_ip", "127.0.0.1", "--replSet", "rs0", "--quiet"], {
+			stdio: "ignore",
+		});
+		child.once("error", (error) => {
+			spawnError = new Error(`Integration tests need mongod on the PATH or in MONGOD_PATH (${error.message})`);
+		});
+	}
+	spawnMongod();
 
 	async function stop() {
 		await stopProcess(child);
 		await rm(dbpath, { recursive: true, force: true });
+	}
+
+	// Stops mongod and starts it again on the same port and data once whileDown resolves, like a database server
+	// restarting.
+	async function restart(whileDown) {
+		await stopProcess(child);
+		try {
+			await whileDown();
+		} finally {
+			spawnMongod();
+		}
 	}
 
 	const deadline = Date.now() + STARTUP_TIMEOUT_MS;
@@ -95,5 +110,5 @@ export async function startMongo() {
 		await client?.close();
 	}
 
-	return { uri: `mongodb://127.0.0.1:${port}/mailcheap-test?directConnection=true`, stop };
+	return { uri: `mongodb://127.0.0.1:${port}/mailcheap-test?directConnection=true`, stop, restart };
 }

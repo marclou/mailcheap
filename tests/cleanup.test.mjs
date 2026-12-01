@@ -2,11 +2,14 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
 	LAST_CHANCE_DAYS,
+	NEVER_ENGAGED,
 	addToPreview,
 	emptyPreview,
 	getCleanupAction,
 	getCleanupSettings,
 	getLastSignOfLife,
+	isNeverMailed,
+	isReader,
 	splitAudience,
 	summarizePreview,
 	withEngagement,
@@ -39,11 +42,19 @@ test("a newsletter saved without cleanup has it off, and saved numbers win over 
 	assert.deepEqual(getCleanupSettings(null), { enabled: false, issues: 6, days: 180 });
 });
 
+test("on MailCheap Cloud it's always on, whatever the newsletter saved, with its numbers", () => {
+	const always = { isAlwaysOn: true };
+	assert.deepEqual(getCleanupSettings({ slug: "weekly", cleanup: { enabled: false, issues: 8 } }, always), { enabled: true, issues: 8, days: 180 });
+	assert.deepEqual(getCleanupSettings({ slug: "weekly" }, always), { enabled: true, issues: 6, days: 180 });
+	assert.deepEqual(getCleanupSettings(null, always), { enabled: true, issues: 6, days: 180 });
+});
+
 test("cold means both: enough ignored issues and an old last sign of life", () => {
-	assert.equal(getCleanupAction(contact("a", { ignoredIssues: 6 }), ON, NOW), "lastChance");
-	assert.equal(getCleanupAction(contact("b", { ignoredIssues: 5 }), ON, NOW), "issue", "one issue short");
+	const opened = (fields) => ({ lastOpenAt: daysAgo(300), ...fields });
+	assert.equal(getCleanupAction(contact("a", opened({ ignoredIssues: 6 })), ON, NOW), "lastChance");
+	assert.equal(getCleanupAction(contact("b", opened({ ignoredIssues: 5 })), ON, NOW), "issue", "one issue short");
 	assert.equal(
-		getCleanupAction(contact("c", { ignoredIssues: 40, subscribedAt: daysAgo(179) }), ON, NOW),
+		getCleanupAction(contact("c", { ignoredIssues: 40, lastOpenAt: daysAgo(179) }), ON, NOW),
 		"issue",
 		"issues alone never flag anyone"
 	);
@@ -54,6 +65,79 @@ test("cold means both: enough ignored issues and an old last sign of life", () =
 	);
 	assert.equal(getCleanupAction(contact("e", { ignoredIssues: 6 }), { ...ON, enabled: false }, NOW), "issue");
 	assert.equal(getCleanupAction(contact("f"), ON, NOW), "issue", "no issue counted yet");
+});
+
+test("contacts who never opened, clicked or confirmed are cold after 3 issues over 30 days, whatever the settings", () => {
+	const lenient = { ...ON, issues: 50, days: 3000 };
+	const never = (fields) => contact("never", { subscribedAt: daysAgo(NEVER_ENGAGED.days), ...fields });
+	assert.equal(getCleanupAction(never({ ignoredIssues: 3 }), lenient, NOW), "lastChance");
+	assert.equal(getCleanupAction(never({ ignoredIssues: 2 }), lenient, NOW), "issue", "one issue short");
+	assert.equal(getCleanupAction(never({ ignoredIssues: 3, subscribedAt: daysAgo(29) }), lenient, NOW), "issue", "on the list for less than 30 days");
+	assert.equal(getCleanupAction(never({ ignoredIssues: 3, createdAt: daysAgo(31), subscribedAt: undefined }), lenient, NOW), "lastChance");
+	for (const field of ["lastOpenAt", "lastClickAt", "lastEngagedAt", "confirmedAt"]) {
+		assert.equal(getCleanupAction(never({ ignoredIssues: 5, [field]: daysAgo(200) }), ON, NOW), "issue", `${field}: the settings decide`);
+	}
+	assert.equal(getCleanupAction(never({ ignoredIssues: 3 }), { ...ON, enabled: false }, NOW), "issue");
+});
+
+test("an import that says they never opened the platform's emails counts those, so they can be cold at their first issue", () => {
+	const imported = (stats, fields = {}) => contact("imported", { subscribedAt: daysAgo(2), ignoredIssues: 0, imported: stats, ...fields });
+	assert.equal(getCleanupAction(imported({ emailsReceived: 3, openRate: 0 }), ON, NOW), "lastChance");
+	assert.equal(getCleanupAction(imported({ emailsReceived: 40, openRate: 0, clickRate: 0 }), ON, NOW), "lastChance");
+	assert.equal(getCleanupAction(imported({ emailsReceived: 2, openRate: 0 }), ON, NOW), "issue", "two aren't enough on their own");
+	assert.equal(
+		getCleanupAction(imported({ emailsReceived: 2, openRate: 0 }, { ignoredIssues: 1, subscribedAt: daysAgo(31) }), ON, NOW),
+		"lastChance",
+		"with one ignored here, after 30 days"
+	);
+	assert.equal(getCleanupAction(imported({ emailsReceived: 40, openRate: 0.05 }), ON, NOW), "issue", "opened there");
+	assert.equal(getCleanupAction(imported({ emailsReceived: 40, openRate: 0, clickRate: 0.01 }), ON, NOW), "issue", "clicked there");
+	assert.equal(getCleanupAction(imported({ emailsReceived: 40 }), ON, NOW), "issue", "no open rate: nothing known");
+	assert.equal(
+		getCleanupAction(imported({ emailsReceived: 40, openRate: 0.3 }, { ignoredIssues: 3, subscribedAt: daysAgo(60) }), ON, NOW),
+		"issue",
+		"a reader there isn't never engaged"
+	);
+});
+
+test("after a send went on to its readers only, everyone who joined before it and isn't a reader gets the last-chance email", () => {
+	const narrowed = { ...ON, readersOnlyAt: daysAgo(1) };
+	const joined = (days, fields = {}) =>
+		contact("joined", { subscribedAt: daysAgo(days), ignoredIssues: 1, lastIssueAt: daysAgo(3), lastSentAt: daysAgo(3), ...fields });
+	assert.equal(getCleanupAction(joined(10), narrowed, NOW), "lastChance");
+	assert.equal(getCleanupAction(joined(10, { ignoredIssues: 0 }), narrowed, NOW), "lastChance", "even before their first issue");
+	assert.equal(getCleanupAction(joined(0.5), narrowed, NOW), "issue", "joined since");
+	assert.equal(getCleanupAction(joined(10, { lastOpenAt: daysAgo(300) }), narrowed, NOW), "issue", "a reader");
+	assert.equal(getCleanupAction(joined(10, { imported: { openRate: 0.4 } }), narrowed, NOW), "issue", "a reader on the platform before");
+	assert.equal(getCleanupAction(joined(10, { formSignupAt: daysAgo(10) }), narrowed, NOW), "issue", "a form signed them up lately");
+	assert.equal(getCleanupAction(joined(40, { formSignupAt: daysAgo(40) }), narrowed, NOW), "lastChance");
+	assert.equal(getCleanupAction(joined(10, { lastChanceAt: daysAgo(0.5) }), narrowed, NOW), "waiting", "asked already");
+	assert.equal(getCleanupAction(joined(10), { ...narrowed, enabled: false }, NOW), "issue");
+
+	assert.equal(isReader({ confirmedAt: daysAgo(500) }, NOW), true);
+	assert.equal(isReader({ formSignupAt: daysAgo(NEVER_ENGAGED.days - 1) }, NOW), true);
+	assert.equal(isReader({ formSignupAt: daysAgo(NEVER_ENGAGED.days) }, NOW), false);
+	assert.equal(isReader({ imported: { openRate: 0, clickRate: 0 } }, NOW), false);
+	assert.equal(isReader({}, NOW), false);
+});
+
+test("after a send went on to its readers only, contacts it never emailed stay new to its sends: they get the issue, not dormant", () => {
+	const narrowed = { ...ON, readersOnlyAt: daysAgo(1) };
+	const never = (fields = {}) => contact("never", { subscribedAt: daysAgo(10), ...fields });
+	assert.equal(getCleanupAction(never(), narrowed, NOW), "issue");
+	assert.equal(getCleanupAction(never({ imported: { emailsReceived: 40, openRate: 0 } }), narrowed, NOW), "lastChance", "cold on the platform before");
+	assert.equal(getCleanupAction(never({ lastSentAt: daysAgo(5) }), narrowed, NOW), "lastChance", "a welcome email went out");
+	assert.equal(getCleanupAction(never({ lastIssueAt: daysAgo(5), lastSentAt: daysAgo(5) }), narrowed, NOW), "lastChance");
+	assert.equal(getCleanupAction(never({ subscribedAt: daysAgo(0.5) }), narrowed, NOW), "issue", "joined since");
+	assert.equal(getCleanupAction(never({ formSignupAt: daysAgo(10) }), narrowed, NOW), "issue", "a reader");
+	assert.equal(getCleanupAction(never({ imported: { openRate: 0.3 } }), narrowed, NOW), "issue", "a reader on the platform before");
+	assert.equal(getCleanupAction(never(), ON, NOW), "issue", "no send went on to its readers only");
+	assert.equal(getCleanupAction(never(), { ...narrowed, enabled: false }, NOW), "issue");
+
+	assert.equal(isNeverMailed({}), true);
+	assert.equal(isNeverMailed({ lastSentAt: daysAgo(1) }), false);
+	assert.equal(isNeverMailed({ lastIssueAt: daysAgo(1) }), false);
+	assert.equal(isNeverMailed({ lastChanceAt: daysAgo(1) }), false);
 });
 
 test("any sign of life counts, and the join date stands in for people who never engaged", () => {

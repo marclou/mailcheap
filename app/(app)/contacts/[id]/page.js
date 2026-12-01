@@ -27,10 +27,11 @@ import ButtonMergeTag from "@/components/ButtonMergeTag";
 import CardLocation from "@/components/CardLocation";
 import CardSettings from "@/components/CardSettings";
 import CardStat from "@/components/CardStat";
-import { EMAIL_OUTCOME_LOOKS, ICON_TONES } from "@/components/IconEmailOutcome";
+import { EMAIL_OUTCOME_LOOKS } from "@/components/IconEmailOutcome";
 import ImageFavicon from "@/components/ImageFavicon";
 import LinkHelpFields from "@/components/LinkHelpFields";
 import LinkHelpTags from "@/components/LinkHelpTags";
+import MenuAddToAutomation from "@/components/MenuAddToAutomation";
 import MenuContactMore from "@/components/MenuContactMore";
 import MenuContactStatus from "@/components/MenuContactStatus";
 import ProviderContactOptions from "@/components/ProviderContactOptions";
@@ -42,6 +43,8 @@ import { countContactEmails, listContactEmails } from "@/lib/contact-emails";
 import { MAX_CONTACT_FIELDS, contactFieldValues } from "@/lib/contact-fields";
 import { getContactHistory } from "@/lib/contact-history";
 import { UNDELIVERABLE_LABELS } from "@/lib/contact-status";
+import { EXIT_LABELS, getEmailNumber } from "@/lib/automation-rules";
+import { listContactAutomations, listManualAutomations } from "@/lib/automations";
 import { listContactTags } from "@/lib/contacts";
 import { formatDate, formatDateTime, formatNumber, formatRate, formatRelative } from "@/lib/format";
 import { gravatarHash } from "@/lib/gravatar";
@@ -51,8 +54,8 @@ import { PROVIDER_DOMAINS, PROVIDER_LABELS, mailboxProvider } from "@/lib/provid
 import { rootDomain } from "@/lib/root-domain";
 import { findContactSegments, listLiveSegments } from "@/lib/segment-queries";
 import { findInNewsletters, getSelectedNewsletter, openNewsletter } from "@/lib/selected-newsletter";
+import { hasRole } from "@/lib/team-rules";
 import { TIME_ZONE_COOKIE, resolveTimeZone } from "@/lib/time-zone";
-import { cn } from "@/lib/utils";
 import { isObjectIdString } from "@/lib/validation";
 import Contact from "@/models/Contact";
 import ContactImport from "@/models/ContactImport";
@@ -78,7 +81,8 @@ export default async function ContactPage({ params, searchParams }) {
 	const timeZone = resolveTimeZone(cookieStore.get(TIME_ZONE_COOKIE)?.value);
 	const limit = Math.min(MAX_EMAILS, Math.max(EMAILS_STEP, Number.parseInt(query.emails, 10) || EMAILS_STEP));
 	const fields = (account.contactFields ?? []).map(({ key, label, type }) => ({ key, label, type }));
-	const [{ emails, nextCursor }, counts, tags, segments, others, contactImport] = await Promise.all([
+	const canOpenAutomations = hasRole(view.role, "admin");
+	const [{ emails, nextCursor }, counts, tags, segments, others, contactImport, automations, manual] = await Promise.all([
 		listContactEmails(account, contact, { limit }),
 		countContactEmails(account, contact),
 		listContactTags(account, contact.newsletterId),
@@ -87,9 +91,15 @@ export default async function ContactPage({ params, searchParams }) {
 			.select({ newsletterId: 1, status: 1 })
 			.lean(),
 		contact.importId ? ContactImport.findOne(scoped(account, { _id: contact.importId })).select({ fileName: 1 }).lean() : null,
+		canOpenAutomations ? listContactAutomations(account, contact) : [],
+		canOpenAutomations && contact.status === "active" ? listManualAutomations(account, contact.newsletterId) : [],
 	]);
 
 	const name = contact.firstName || null;
+	const shownAutomations = automations.filter(({ automation }) => !automation.deletedAt);
+	const addable = manual
+		.filter(({ _id }) => !automations.some(({ automation }) => automation._id.equals(_id)))
+		.map(({ _id, name: automationName }) => ({ id: String(_id), name: automationName || "Untitled automation" }));
 	const inbox = getInbox(contact.email);
 	const values = contactFieldValues(contact, fields);
 	const details = { id, email: contact.email, firstName: contact.firstName ?? "", tags: contact.tags ?? [], fields: values };
@@ -166,6 +176,7 @@ export default async function ContactPage({ params, searchParams }) {
 											email={item.email}
 											contact={contact}
 											contactFields={account.contactFields}
+											canOpenAutomations={canOpenAutomations}
 											timeZone={timeZone}
 										/>
 									) : (
@@ -204,8 +215,22 @@ export default async function ContactPage({ params, searchParams }) {
 							</dl>
 						</section>
 
-						{(segments.hasAny || otherNewsletters.length > 0) && (
+						{(segments.hasAny || otherNewsletters.length > 0 || shownAutomations.length > 0 || addable.length > 0) && (
 							<div className="grid grid-cols-1 items-start gap-4 md:grid-cols-2">
+								{(shownAutomations.length > 0 || addable.length > 0) && (
+									<CardSettings title="Automations" action={addable.length > 0 && <MenuAddToAutomation contactId={id} automations={addable} />}>
+										{shownAutomations.length > 0 ? (
+											shownAutomations.map(({ run, automation }) => (
+												<RowLink key={String(run._id)} href={`/automations/${automation._id}`}>
+													<span className="truncate">{automation.name || "Untitled automation"}</span>
+													<span className="ml-auto shrink-0 text-xs text-muted-foreground">{describeRun(run, automation)}</span>
+												</RowLink>
+											))
+										) : (
+											<p className="px-4 py-3 text-sm text-muted-foreground">In none of your automations yet</p>
+										)}
+									</CardSettings>
+								)}
 								{segments.hasAny && (
 									<CardSettings title="Segments">
 										{segments.matched.length > 0 ? (
@@ -365,11 +390,11 @@ function RowLink({ href, children }) {
 
 // One step of the timeline: its icon on the line, what happened, when, and anything under it. before: for a step whose
 // date wasn't recorded, the date of the step that revealed it.
-function ItemTimeline({ icon: Icon, tone = "muted", title, at, before = null, timeZone, children }) {
+function ItemTimeline({ icon: Icon, title, at, before = null, timeZone, children }) {
 	return (
 		<li className="group relative flex gap-3 pb-5 last:pb-0">
 			<span aria-hidden="true" className="absolute top-8 bottom-0 left-3.5 w-px -translate-x-1/2 bg-border group-last:hidden" />
-			<span className={cn("grid size-7 shrink-0 place-items-center rounded-full", ICON_TONES[tone])}>
+			<span className="grid size-7 shrink-0 place-items-center rounded-full bg-muted text-muted-foreground">
 				<Icon className="size-3.5" />
 			</span>
 			<div className="flex min-w-0 flex-1 flex-col gap-1.5 pt-1">
@@ -396,21 +421,23 @@ function ItemTimeline({ icon: Icon, tone = "muted", title, at, before = null, ti
 }
 
 // An email, by what it came to: the furthest of delivered, opened and clicked, or what stopped it. Its subject shows as
-// they got it, with their first name and field values.
-function ItemEmail({ email, contact, contactFields, timeZone }) {
+// they got it, with their first name and field values. canOpenAutomations: an automation's email links its automation.
+function ItemEmail({ email, contact, contactFields, canOpenAutomations, timeZone }) {
 	const { outcome } = email;
-	const { verb, icon, tone } = EMAIL_OUTCOME_LOOKS[outcome];
+	const { verb, icon } = EMAIL_OUTCOME_LOOKS[outcome];
 	const links = email.clickedLinks.filter((url) => /^https?:\/\//i.test(url));
 	const moments = [
 		email.openedAt && `Opened ${formatMoment(email.openedAt, timeZone)}`,
 		email.clickedAt && `Clicked ${formatMoment(email.clickedAt, timeZone)}`,
 	].filter(Boolean);
-	const note = OUTCOME_NOTES[outcome] ?? (outcome === "unsent" ? UNSENT_REASONS[email.status] : moments.join(" · "));
+	const note =
+		email.deliveryReason ??
+		OUTCOME_NOTES[outcome] ??
+		(outcome === "unsent" ? UNSENT_REASONS[email.status] : moments.join(" · "));
 
 	return (
 		<ItemTimeline
 			icon={icon}
-			tone={tone}
 			at={email.sentAt ?? email.createdAt}
 			timeZone={timeZone}
 			title={
@@ -423,13 +450,32 @@ function ItemEmail({ email, contact, contactFields, timeZone }) {
 						>
 							{fillSubject(email.campaign.subject || "Untitled", { firstName: contact.firstName, values: contact.fields, contactFields })}
 						</Link>
+					) : email.automation ? (
+						<>
+							<span className="font-medium">
+								{email.automation.subject
+									? fillSubject(email.automation.subject, { firstName: contact.firstName, values: contact.fields, contactFields })
+									: "An automation email"}
+							</span>
+							<span className="text-muted-foreground"> from </span>
+							{canOpenAutomations ? (
+								<Link
+									href={`/automations/${email.automation.id}`}
+									className="underline decoration-foreground/0 underline-offset-4 transition-colors duration-150 hover:decoration-foreground/40"
+								>
+									{email.automation.name}
+								</Link>
+							) : (
+								email.automation.name
+							)}
+						</>
 					) : (
 						<span className="font-medium">{KIND_LABELS[email.kind] ?? "An email"}</span>
 					)}
 				</>
 			}
 		>
-			{note && <p className="text-xs text-muted-foreground tabular-nums">{note}</p>}
+			{note && <p className="text-xs text-pretty text-muted-foreground tabular-nums">{note}</p>}
 			{links.length > 0 && (
 				<ul className="flex flex-col gap-1">
 					{links.map((url) => (
@@ -453,9 +499,9 @@ function ItemEmail({ email, contact, contactFields, timeZone }) {
 
 // Joining, or a change of status, whatever made it (lib/contact-history.js).
 function ItemEvent({ event, source, timeZone }) {
-	const { icon, tone, title, note } = describeEvent(event, source);
+	const { icon, title, note } = describeEvent(event, source);
 	return (
-		<ItemTimeline icon={icon} tone={tone} title={title} at={event.at} before={event.before} timeZone={timeZone}>
+		<ItemTimeline icon={icon} title={title} at={event.at} before={event.before} timeZone={timeZone}>
 			{note && <p className="text-xs text-muted-foreground">{note}</p>}
 		</ItemTimeline>
 	);
@@ -493,11 +539,11 @@ function getTimeline({ emails, hasMore, history }) {
 }
 
 function describeEvent(event, contact) {
-	if (event.type === "added") return { icon: UserPlus, tone: "green", title: describeJoin(contact) };
-	if (event.type === "signed-up-again") return { icon: UserPlus, tone: "green", title: "Signed up again" };
-	if (event.type === "confirmed") return { icon: MailCheck, tone: "green", title: "Confirmed their subscription" };
-	if (event.type === "unsubscribed") return { icon: UserX, tone: "red", title: "Unsubscribed" };
-	if (event.type === "stopped") return { icon: Ban, tone: "red", title: STOP_TITLES[event.reason] ?? STOP_TITLES.default };
+	if (event.type === "added") return { icon: UserPlus, title: describeJoin(contact) };
+	if (event.type === "signed-up-again") return { icon: UserPlus, title: "Signed up again" };
+	if (event.type === "confirmed") return { icon: MailCheck, title: "Confirmed their subscription" };
+	if (event.type === "unsubscribed") return { icon: UserX, title: "Unsubscribed" };
+	if (event.type === "stopped") return { icon: Ban, title: STOP_TITLES[event.reason] ?? STOP_TITLES.default };
 	return describeStatusChange(event);
 }
 
@@ -611,6 +657,15 @@ const UNSENT_REASONS = {
 
 const KIND_LABELS = { welcome: "Welcome email", confirmation: "Confirmation email", "last-chance": "Last-chance email" };
 
+// Where they are in an automation: the email or condition they wait at, or how they came out of it.
+function describeRun(run, automation) {
+	if (run.status === "finished") return "Finished";
+	if (run.status === "exited") return EXIT_LABELS[run.exitReason] ?? "Left";
+	if (automation.steps.some((step) => step.type === "condition" && step._id.equals(run.stepId))) return "At a condition";
+	const number = getEmailNumber(automation.steps, run.stepId);
+	return number ? `Waiting for email ${number}` : "In progress";
+}
+
 const JOIN_TITLES = {
 	website: "Signed up on your website",
 	dashboard: "Added by hand",
@@ -627,12 +682,12 @@ const SOURCE_LABELS = {
 
 // Each status's icon, and its title for a change someone made.
 const CHANGE_LOOKS = {
-	active: { title: "Marked active", icon: UserCheck, tone: "green" },
-	pending: { title: "Waiting to confirm", icon: UserPlus, tone: "green" },
-	dormant: { title: "Marked dormant", icon: Moon, tone: "amber" },
-	unsubscribed: { title: "Unsubscribed", icon: UserX, tone: "red" },
-	bounced: { title: "Bounced", icon: Ban, tone: "red" },
-	complained: { title: "Marked an email as spam", icon: ShieldAlert, tone: "red" },
+	active: { title: "Marked active", icon: UserCheck },
+	pending: { title: "Waiting to confirm", icon: UserPlus },
+	dormant: { title: "Marked dormant", icon: Moon },
+	unsubscribed: { title: "Unsubscribed", icon: UserX },
+	bounced: { title: "Bounced", icon: Ban },
+	complained: { title: "Marked an email as spam", icon: ShieldAlert },
 };
 
 const ACTORS = { dashboard: "by you", api: "through the API", mcp: "by an AI assistant" };
@@ -656,7 +711,6 @@ const SIGNUP_PLACES = { website: " on your website", embed: " with the form on y
 const CAUSES = {
 	signup: ({ to, source }) => ({
 		icon: UserPlus,
-		tone: "green",
 		title: `Signed up again${SIGNUP_PLACES[source] ?? (source ? " through the API" : "")}`,
 		note: to === "pending" ? "Waiting for them to confirm" : null,
 	}),

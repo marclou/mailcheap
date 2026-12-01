@@ -19,16 +19,18 @@ export default function GettingStartedPage() {
 			<p>
 				{isGoogleEnabled() ? "Sign in with Google, or with your email address: " : "Sign in with your email address: "}
 				MailCheap emails you a code to type in. Each code works once, for 5 minutes, so there&apos;s no password to remember.
+				{isGoogleEnabled() && " The sign-in page marks the way you signed in last time on that browser."}
 				{!isCloud() && " On this server, only the addresses its admin allowed can sign in."}
 				{isCloud() &&
 					" Codes only go to addresses that can receive email: a misspelled one like gmail.co gets the right spelling back, and throwaway inboxes can't open an account."}
 			</p>
 
 			<h2 id="setup">Set up your newsletter</h2>
-			<p>The first time you sign in, MailCheap asks four things:</p>
+			<p>The first time you sign in, MailCheap asks five things:</p>
 			<ul>
 				<li>Your newsletter&apos;s name.</li>
 				<li>What it&apos;s about, in one line, under its name on your signup form and website. You can skip it.</li>
+				<li>Your website, if you have one: a link to it shows on your newsletter&apos;s website. You can skip it too.</li>
 				<li>Who it&apos;s from: the name your readers see in their inbox.</li>
 				<li>
 					Whether you have subscribers already, and where they are now
@@ -45,7 +47,8 @@ export default function GettingStartedPage() {
 					<p>
 						Without a plan, you can still set up your newsletter, write and preview drafts, upload pictures, and add up to{" "}
 						{TRIAL_CONTACTS.limit} contacts a day by hand. Sending, test emails, imports, your own domain, API keys and AI assistants
-						start with a plan. See <Link href={getHelpHref("plans")}>Plans and billing</Link>.
+						start with a plan, and so do your website and signup forms. Picking one charges its first month or year, and everything
+						works right away. <Link href={getHelpHref("plans", "first-payment")}>Your first payment</Link>
 					</p>
 				</>
 			)}
@@ -132,8 +135,8 @@ export default function GettingStartedPage() {
 				MailCheap logo on a touch screen. Your browser remembers your choice.
 			</p>
 			<p>
-				While you edit a campaign, the sidebar also folds down on its own to leave the issue more room. The next page shows it
-				open again, unless you folded it yourself.
+				While you edit a campaign or an automation, the sidebar also folds down on its own to leave the issue or the path more
+				room. The next page shows it open again, unless you folded it yourself.
 			</p>
 		</ArticleHelp>
 	);

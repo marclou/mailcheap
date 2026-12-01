@@ -204,10 +204,12 @@ export async function sendCampaign(id, { audienceLimit, checkTips = false } = {}
 	return output?.status === "paused" ? { ok: true, held: true } : { ok: true };
 }
 
-export async function scheduleCampaign(id, { scheduledAt, audienceLimit, checkTips = false } = {}) {
+// timeZone: the one the send step picked the time in, which the newsletter's next schedule starts in.
+export async function scheduleCampaign(id, { scheduledAt, timeZone, audienceLimit, checkTips = false } = {}) {
 	const { output, failure } = await runDashboardAction("schedule_campaign", {
 		id: String(id),
 		scheduledAt: String(scheduledAt ?? ""),
+		...(timeZone && { timeZone: String(timeZone) }),
 		audienceLimit: readCount(audienceLimit),
 		checkTips: checkTips === true,
 	});

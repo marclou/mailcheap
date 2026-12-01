@@ -2,15 +2,17 @@ import BadgeStatus from "@/components/BadgeStatus";
 import MenuAccount from "@/components/MenuAccount";
 import TextEmpty from "@/components/TextEmpty";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { describeBlocker, getAccountStatus, isBlocked } from "@/lib/account-state";
+import { describeBlocker, getAccountStatus, isBlocked, isTrustedAccount } from "@/lib/account-state";
 import { LIMITS, isCloud } from "@/lib/config";
 import { formatCompact, formatDate, formatNumber } from "@/lib/format";
 import { getAccountLimits, getAccountPlan, getPlan, hasActiveFreePlan, isOnFreePlan } from "@/lib/plans";
+import { siteExtensions } from "@/lib/site-extensions";
 import { cn } from "@/lib/utils";
 
 // A box that scrolls under its header, so a long list stays short on the page.
 export default function TableAccounts({ accounts, pinnedId }) {
 	const hasPlans = isCloud();
+	const canTrust = Boolean(siteExtensions.sendCheck || siteExtensions.senderReview);
 	return (
 		<div className="overflow-hidden rounded-xl bg-card shadow-border [&_[data-slot=table-container]]:max-h-[min(30rem,70dvh)] [&_[data-slot=table-container]]:overflow-y-auto [&_th]:sticky [&_th]:top-0 [&_th]:z-10 [&_th]:bg-card [&_th]:shadow-[inset_0_-1px_0_var(--border)]">
 			<Table>
@@ -33,6 +35,7 @@ export default function TableAccounts({ accounts, pinnedId }) {
 						const limits = getAccountLimits(account);
 						const hasOverrides = Object.values(account.limitOverrides ?? {}).some((value) => value !== undefined && value !== null);
 						const blockedBy = isBlocked(account) ? `Blocked by ${describeBlocker(account.pausedBy)}` : null;
+						const isTrusted = canTrust && isTrustedAccount(account);
 						return (
 							<TableRow key={account._id} data-state={account._id === pinnedId ? "selected" : undefined} className="tabular-nums">
 								<TableCell className="max-w-0 py-2.5 pl-4 sm:w-1/4">
@@ -43,6 +46,7 @@ export default function TableAccounts({ accounts, pinnedId }) {
 											{account.pauseReason && `: ${account.pauseReason}`}
 										</span>
 									)}
+									{isTrusted && <span className="block truncate text-xs text-muted-foreground">Trusted: its sends never wait for a review</span>}
 								</TableCell>
 								{hasPlans && (
 									<TableCell className="whitespace-nowrap">
@@ -75,6 +79,8 @@ export default function TableAccounts({ accounts, pinnedId }) {
 										freePlan={freePlan}
 										overrides={account.limitOverrides ?? {}}
 										planLimits={plan ? { emailsPerMonth: plan.emailsPerMonth, subscribers: plan.subscribers } : null}
+										canTrust={canTrust}
+										isTrusted={isTrusted}
 									/>
 								</TableCell>
 							</TableRow>
@@ -112,13 +118,14 @@ function PlanName({ account, plan, freePlan }) {
 	);
 }
 
-// Bounce and complaint rates from the last account check (lib/account-health.js).
+// Bounce, complaint and refusal rates from the last account check (lib/account-health.js).
 function Health({ health }) {
 	if (!health?.sent) return <TextEmpty />;
 	return (
 		<span className="text-xs">
 			<Rate value={health.bounceRate} limit={LIMITS.pause.bounceRate} /> bounces ·{" "}
-			<Rate value={health.complaintRate} limit={LIMITS.pause.complaintRate} digits={3} /> complaints
+			<Rate value={health.complaintRate} limit={LIMITS.pause.complaintRate} digits={3} /> complaints ·{" "}
+			<Rate value={health.refusalRate} limit={LIMITS.pause.refusalRate} /> refusals
 		</span>
 	);
 }

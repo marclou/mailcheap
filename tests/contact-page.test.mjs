@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { getContactHistory } from "../lib/contact-history.js";
 import { flagUrl, getCountryName, readCountry } from "../lib/countries.js";
 import { getClickUrl } from "../lib/tracking.js";
-import { activate, addAuthor, as, callApi, catchNotFound, catchRedirect, form, signIn, startTestApp } from "./helpers/app.mjs";
+import { activate, addAuthor, as, callApi, catchNotFound, catchRedirect, confirmFromPage, form, keepFromPage, signIn, startTestApp } from "./helpers/app.mjs";
 import { runWithRequest } from "./stubs/next-headers.mjs";
 import { flushAfter } from "./stubs/next-server.mjs";
 
@@ -107,13 +107,12 @@ describe("the contact page and its data", () => {
 			apiKeys: await import("../app/(app)/api-keys/actions.js"),
 			contacts: await import("../app/(app)/contacts/actions.js"),
 			archive: await import("../app/archive/actions.js"),
-			confirm: await import("../app/confirm/actions.js"),
 			clickRoute: await import("../app/c/[token]/route.js"),
 			embed: await import("../app/api/embed/[id]/route.js"),
 			contactPage: await import("../app/(app)/contacts/[id]/page.js"),
 			campaigns: await import("../app/(app)/campaigns/actions.js"),
-			keep: await import("../app/keep/actions.js"),
 			unsubscribeRoute: await import("../app/api/unsubscribe/route.js"),
+			unsubscribePage: await import("../app/unsubscribe/page.js"),
 			confirmation: await import("../lib/confirmation.js"),
 			events: await import("../lib/email-events.js"),
 			formTokens: await import("../lib/signup-form-token.js"),
@@ -222,9 +221,9 @@ describe("the contact page and its data", () => {
 		const pending = await findContact(user, "pending@example.org");
 		assert.deepEqual([pending.status, pending.country], ["pending", "US"]);
 		const confirmToken = m.confirmation.createConfirmToken({ contactId: pending._id, newsletterId: user.newsletterId });
-		assert.deepEqual(await visit("BR", () => m.confirm.confirmSubscription(confirmToken)), { ok: true });
+		assert.deepEqual((await confirmFromPage(confirmToken, { country: "BR" })).body, { ok: true });
 		assert.equal((await findContact(user, "pending@example.org")).country, "BR", "only the address's owner confirms");
-		assert.deepEqual(await visit("PT", () => m.confirm.confirmSubscription(confirmToken)), { ok: true });
+		assert.deepEqual((await confirmFromPage(confirmToken, { country: "PT" })).body, { ok: true });
 		assert.equal((await findContact(user, "pending@example.org")).country, "BR", "confirming again changes nothing");
 
 		const reader = await m.Contact.create({ accountId: user.accountId, newsletterId: user.newsletterId, email: "clicker@example.org", status: "active" });
@@ -421,7 +420,7 @@ describe("the contact page and its data", () => {
 		assert.deepEqual(await as(user, () => m.contacts.setContactStatus(id, "active", true)), { ok: true });
 		assert.deepEqual(await as(user, () => m.contacts.setContactStatus(id, "dormant")), { ok: true });
 		const keepToken = m.lastChance.createKeepToken({ contactId: contact._id, newsletterId: user.newsletterId });
-		assert.deepEqual(await visit("FR", () => m.keep.keepSending(keepToken)), { ok: true });
+		assert.deepEqual((await keepFromPage(keepToken, { country: "FR" })).body, { ok: true });
 		await providerEvent(user, await emailTo(user, contact), { type: "unsubscribe" });
 
 		const { statusChanges } = await findContact(user, "steps@example.org");
@@ -453,10 +452,50 @@ describe("the contact page and its data", () => {
 			assert.ok(html.includes(text), text);
 		}
 		assert.ok(!html.includes("Before "), "nothing is missing");
+		const timeline = html.match(/<ol class="flex flex-col p-4">([\s\S]*?)<\/ol>/)[1];
+		const icons = [...timeline.matchAll(/<span class="(grid size-7[^"]*)"/g)].map(([, className]) => className);
+		assert.ok(icons.length >= 8, String(icons.length));
+		assert.deepEqual(new Set(icons), new Set(["grid size-7 shrink-0 place-items-center rounded-full bg-muted text-muted-foreground"]), "every step in gray");
 
 		const api = await callApi("GET", `/api/v1/contacts/${id}`, { key: user.key });
 		assert.deepEqual(api.body.statusChanges.map(({ via }) => via), ["link", "signup", "mail-app", "dashboard", "dashboard", "keep", "provider"]);
 		assert.equal(api.body.statusChanges[3].consent, true);
+	});
+
+	test("someone who'd rather not confirm unsubscribes from the confirmation email, every way, and the page says so only then", async () => {
+		const user = await customer("history-pending@example.com", { requireConfirmation: "on" });
+		const [fromPage, fromMailApp, fromProvider] = await Promise.all(
+			["page@example.org", "mail-app@example.org", "provider@example.org"].map((email) =>
+				m.Contact.create({ accountId: user.accountId, newsletterId: user.newsletterId, email, status: "pending", source: "api" })
+			)
+		);
+		async function renderUnsubscribePage(contact) {
+			const token = m.unsubscribeTokens.createUnsubscribeToken({ contactId: contact._id, newsletterId: user.newsletterId });
+			return renderToStaticMarkup(await m.unsubscribePage.default({ searchParams: Promise.resolve({ token }) }));
+		}
+
+		const asked = await renderUnsubscribePage(fromPage);
+		assert.ok(asked.includes("Unsubscribe from history-pending news?") && asked.includes("<form"), "it asks, as it asks subscribers");
+		const answer = await unsubscribeFrom(user, fromPage, { isPage: true });
+		assert.equal(new URL(answer.headers.get("location")).searchParams.get("status"), "done");
+		assert.equal((await unsubscribeFrom(user, fromMailApp, { isPage: false })).status, 200);
+		const confirmation = await m.Message.create({
+			accountId: user.accountId,
+			newsletterId: user.newsletterId,
+			contactId: fromProvider._id,
+			kind: "confirmation",
+			email: fromProvider.email,
+			status: "delivered",
+			sentAt: new Date(),
+		});
+		await providerEvent(user, confirmation, { type: "unsubscribe" });
+
+		for (const [contact, via] of [[fromPage, "link"], [fromMailApp, "mail-app"], [fromProvider, "provider"]]) {
+			const { status, statusChanges } = await findContact(user, contact.email);
+			assert.deepEqual([status, statusChanges.map((change) => [change.from, change.to, change.via])], ["unsubscribed", [["pending", "unsubscribed", via]]], via);
+		}
+		const done = await renderUnsubscribePage(fromPage);
+		assert.ok(done.includes("You&#x27;re unsubscribed") && !done.includes("<form"));
 	});
 
 	test("bounces, complaints, imports, the list cleanup and the never-email list keep their changes too", async () => {

@@ -6,7 +6,7 @@ import { cn } from "@/lib/utils";
 // Every place the dashboard says a send goes slower than at once, in one card: a section for each reason (lib/
 // warmup-status.js), like a first send's steps and a new domain's Gmail readers, each with what happens, its steps
 // (done, current, next) and a bar of them once it's going out (progress), how Gmail's readers are held back (tracks),
-// and why, with a link to read more.
+// and why, with a link to read more and, apart from it, what its owner can do about it (action).
 export default function NoticeWarmup({ sections, className }) {
 	return (
 		<div className={cn("flex flex-col rounded-xl bg-muted/60 text-sm", className)}>
@@ -18,7 +18,7 @@ export default function NoticeWarmup({ sections, className }) {
 }
 
 function SectionPace({ section, isFirst }) {
-	const { title, progress, steps = [], tracks = [], why, help, children } = section;
+	const { title, progress, steps = [], tracks = [], why, help, action, children } = section;
 	return (
 		<div className={cn("flex flex-col gap-3 p-3.5", !isFirst && "border-t border-border/60")}>
 			<p className="font-medium text-balance">{title}</p>
@@ -46,8 +46,11 @@ function SectionPace({ section, isFirst }) {
 				<TrackPace key={track.label} track={track} />
 			))}
 			{why && (
-				<p className="text-xs text-pretty text-muted-foreground">
-					{why} {help && <LinkHelp article={help.article} section={help.section} />}
+				<p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-pretty text-muted-foreground">
+					<span>
+						{why} {help && <LinkHelp article={help.article} section={help.section} />}
+					</span>
+					{action && <span>{action}</span>}
 				</p>
 			)}
 			{children}

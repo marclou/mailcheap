@@ -94,6 +94,7 @@ describe("an issue's page on the website", () => {
 			archive: await import("../lib/archive-data.js"),
 			review: await import("../lib/content-review.js"),
 			TooltipProvider: (await import("../components/ui/tooltip.jsx")).TooltipProvider,
+			Alert: (await import("../models/Alert.js")).default,
 			Campaign: (await import("../models/Campaign.js")).default,
 			Newsletter: (await import("../models/Newsletter.js")).default,
 			Upload: (await import("../models/Upload.js")).default,
@@ -229,7 +230,7 @@ describe("an issue's page on the website", () => {
 		assert.equal((await load(user, id)).thumbnailUrl, "https://cdn.example.com/one.png");
 	});
 
-	test("a change the content check would hold stays off the website, and the admins hear of it", async () => {
+	test("a change the content check would hold stays off the website, and the admin page shows it", async () => {
 		answer = "clean";
 		const user = await customer("web-held@example.com");
 		const id = await publish(user, "<p>Our news</p>");
@@ -241,9 +242,10 @@ describe("an issue's page on the website", () => {
 		assert.equal(refused.body.error.message, WEB_CHANGE_REFUSED);
 		assert.ok(renderIssueBody(await shown(user, id)).html.includes("Our news"), "the page keeps what it showed");
 		assert.equal((await load(user, id)).web?.format, undefined);
-		const alerts = platformEmails.slice(emailsBefore).filter(({ subject }) => subject === "[MailCheap] Page change refused");
-		assert.equal(alerts.length, 1);
-		assert.ok(!JSON.stringify(alerts).includes("Log in to your bank"), "alerts name the page, never its words");
+		assert.ok(!platformEmails.slice(emailsBefore).some(({ to }) => [to].flat().includes("admin@example.com")), "nothing to decide: it stayed off the website");
+		const alert = await m.Alert.findOne({ accountId: null, key: `web-page-review:${id}` }).lean();
+		assert.equal(alert?.count, 1);
+		assert.ok(!JSON.stringify(alert).includes("Log in to your bank"), "alerts name the page, never its words");
 
 		const requests = openaiRequests.length;
 		assert.equal((await patch(user, id, { content: '<p>Log in to your bank <a href="https://bank.example.net">here</a></p>' })).status, 409);

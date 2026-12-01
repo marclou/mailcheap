@@ -3,7 +3,7 @@ import { FIELD_TYPE_IDS } from "../lib/contact-fields.js";
 import { INTERVALS, PLAN_IDS } from "../lib/plans.js";
 
 export const ACCOUNT_STATUSES = ["active", "paused"];
-export const BLOCK_SOURCES = ["admin", "rates", "campaign", "slice", "trap", "ses", "postshiba", "gmail"];
+export const BLOCK_SOURCES = ["admin", "rates", "campaign", "automation", "slice", "trap", "ses", "postshiba", "gmail"];
 
 const accountSchema = new mongoose.Schema(
 	{
@@ -24,6 +24,35 @@ const accountSchema = new mongoose.Schema(
 		// While the hourly check ends the plan of an account blocked too long (lib/billing-pause.js): unblocking waits
 		// for it, so a plan never ends on an unblocked account.
 		planEndingAt: { type: Date },
+		// A plan picked while first plans started with their first issue, in a Stripe trial that charged nothing (since,
+		// until, a hold set aside on the card, endedBy). lib/legacy-pending-plans.js ends the ones left without a charge
+		// and unsets it.
+		pendingPlan: { type: mongoose.Schema.Types.Mixed },
+		// A new account MailCheap couldn't take on board (lib/new-account-refund.js): its newsletter rejected or the account
+		// blocked before a second issue went out and before its plan renewed. Its plan is canceled at once and what it paid
+		// refunded in full, once per account. requestedAt: claimed, and retried by the hourly check until refundedAt.
+		// amount: what was refunded, in the smallest unit of currency.
+		newAccountRefund: {
+			requestedAt: { type: Date },
+			reason: { type: String },
+			refundedAt: { type: Date },
+			amount: { type: Number },
+			currency: { type: String },
+		},
+		// Its owner's cancellation of a plan that started (lib/plan-cancellation.js), which Stripe keeps too: why, from the
+		// cancel page or cancel_plan, and when they kept the plan after all.
+		cancellation: {
+			requestedAt: { type: Date },
+			reason: { type: String },
+			tool: { type: String, trim: true },
+			comment: { type: String, trim: true },
+			keptAt: { type: Date },
+		},
+		// "Remind me instead" on the cancel page: the renewal its owner hears about a few days before.
+		renewalReminder: {
+			for: { type: Date },
+			requestedAt: { type: Date },
+		},
 		// Emails sent this month of the paid period (lib/usage-period.js): every kind counts. welcomePausedAt: when the
 		// month's first welcome email was skipped for want of emails left, which told the owner; a new month clears it.
 		usage: {
@@ -40,13 +69,30 @@ const accountSchema = new mongoose.Schema(
 		status: { type: String, enum: ACCOUNT_STATUSES, default: "active" },
 		pausedAt: { type: Date },
 		pauseReason: { type: String, trim: true },
-		// admin: by hand. rates: the 7-day check (lib/account-health.js). campaign: a send's own rates. slice: a first
-		// send's slice (lib/first-send.js). trap: a bounce from a spam trap. ses, postshiba: the provider stopped the
+		// admin: by hand. rates: the 7-day check (lib/account-health.js). campaign: a send's own rates. automation: an
+		// automation's own (lib/automations.js). slice: a first send's slice (lib/first-send.js). trap: a bounce from a spam trap. ses, postshiba: the provider stopped the
 		// account's tenant. gmail: Gmail's spam rate in Google Postmaster Tools (lib/postmaster.js).
 		pausedBy: { type: String, enum: BLOCK_SOURCES },
 		// The last time an admin unblocked it: the bounces and complaints of the emails sent before, and Gmail's data on the
 		// days up to then, don't block it again.
 		unblockedAt: { type: Date },
+		// Its sends wait for an admin (lib/sending-checks.js): the campaigns going out pause, new ones wait, and only an
+		// admin's release lets them go on. reason is for the admins only; campaignId: the send that led to it.
+		sendingHold: {
+			at: { type: Date },
+			reason: { type: String, trim: true },
+			campaignId: { type: mongoose.Schema.Types.ObjectId },
+			// Which of a check's floors held it, the account's or its send's: what a recheck reads again (lib/sending.js).
+			check: { type: String, enum: ["account", "send"] },
+		},
+		// When an admin last released a hold: what the sends did until then isn't judged again.
+		holdReleasedAt: { type: Date },
+		// An admin trusts its sends (lib/sending-checks.js trustAccount): neither the checks during a send nor the review of who
+		// sends holds them for an admin anymore. by: that admin's email.
+		sendingTrust: {
+			at: { type: Date },
+			by: { type: String, trim: true },
+		},
 		// The account's SES tenant and configuration set, created when its plan starts (lib/email-provider/ses.js).
 		ses: {
 			tenantName: { type: String },
@@ -80,6 +126,12 @@ const accountSchema = new mongoose.Schema(
 				credentialId: { type: String },
 				clusterId: { type: String },
 			},
+			// Set by an admin: a share of its readers (0 to 100) get its emails from this IP pool's own IPs
+			// (lib/email-provider/postshiba-rules.js getPoolName).
+			ipPool: {
+				name: { type: String, match: /^[a-z0-9_-]{1,63}$/ },
+				share: { type: Number, min: 0, max: 100 },
+			},
 		},
 		// The last account-level check on recent sends.
 		health: {
@@ -88,6 +140,7 @@ const accountSchema = new mongoose.Schema(
 			delivered: { type: Number },
 			bounceRate: { type: Number },
 			complaintRate: { type: Number },
+			refusalRate: { type: Number },
 		},
 		// What the account answered at /welcome (lib/onboarding.js): listSize picks the plan the paywall shows first.
 		// checklistDismissedAt and checklistFinishedAt are from before each newsletter had its own get-started panel

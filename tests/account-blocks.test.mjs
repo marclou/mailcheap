@@ -7,18 +7,35 @@ import { getEventPlan } from "../lib/email-event-rules.js";
 import { formatDate } from "../lib/format.js";
 import { getClickUrl, getOpenUrl } from "../lib/tracking.js";
 import { createUnsubscribeToken } from "../lib/unsubscribe.js";
-import { activate, addAuthor, anonymous, as, callApi, catchNotFound, catchRedirect, form, jsonRequest, platformEmails, signIn, startTestApp } from "./helpers/app.mjs";
+import {
+	activate,
+	addAuthor,
+	anonymous,
+	as,
+	callApi,
+	catchNotFound,
+	catchRedirect,
+	confirmFromPage,
+	form,
+	jsonRequest,
+	platformEmails,
+	signIn,
+	startTestApp,
+} from "./helpers/app.mjs";
 import { flushAfter } from "./stubs/next-server.mjs";
 import { published } from "./stubs/qstash.mjs";
 import { sent as sesEmails } from "./stubs/ses.mjs";
 
-test("only a hard bounce that names a spam trap counts as a trap hit", () => {
-	const bounce = (type, reason) => getEventPlan({ type: "bounce", bounce: type, reason, email: "reader@example.org" });
-	assert.equal(bounce("hard", "550 5.1.1 This address is a spam trap").isSpamTrap, true);
-	assert.equal(bounce("hard", "550 honeypot address, mail refused").isSpamTrap, true);
-	assert.equal(bounce("hard", "550 5.1.1 spamtrap@example.org: user unknown").isSpamTrap, true);
-	assert.equal(bounce("hard", "550 5.1.1 User unknown").isSpamTrap, false);
-	assert.equal(bounce("soft", "554 5.7.1 Client host listed for spamtrap hits").isSpamTrap, false, "a shared IP's listing isn't this account's");
+test("only a hard bounce where a mailbox provider or a trap operator names a spam trap counts as a trap hit", () => {
+	const bounce = (type, reason, email = "mailcheap-test-reader@gmail.com") => getEventPlan({ type: "bounce", bounce: type, reason, email }).isSpamTrap;
+	assert.equal(bounce("hard", "550 5.1.1 This address is a spam trap"), true);
+	assert.equal(bounce("hard", "550 honeypot address, mail refused"), true);
+	assert.equal(bounce("hard", "550 5.1.1 User unknown"), false);
+	assert.equal(bounce("hard", "550 5.1.1 This address is a spam trap", "reader@example.org"), false, "any server can say it");
+	assert.equal(bounce("hard", "550 5.7.1 Spam trap hit, reported by Cloudmark", "reader@example.org"), true, "a trap operator's word");
+	assert.equal(bounce("hard", "550 5.7.1 Your IP is listed for spam trap hits"), false, "the sending IP's, which every sender shares");
+	assert.equal(bounce("hard", "550 5.7.1 Spamtrap hit, see the Spamhaus blocklist"), false, "a blocklist's");
+	assert.equal(bounce("soft", "554 5.7.1 Client host listed for spamtrap hits"), false, "a shared IP's listing isn't this account's");
 	assert.equal(getEventPlan({ type: "complaint", email: "reader@example.org" }).isSpamTrap, false);
 });
 
@@ -123,8 +140,9 @@ function event(user, message, fields) {
 	return m.events.handleEmailEvent({ accountId: String(user.accountId), messageId: String(message._id), email: message.email, emails: [message.email], ...fields });
 }
 
+// The owner's and the admins', whose says it needs them.
 function alertsSince(index) {
-	return platformEmails.slice(index).filter(({ subject }) => subject === "[MailCheap] Account blocked");
+	return platformEmails.slice(index).filter(({ subject }) => /^\[MailCheap\] (Action needed: )?Account blocked$/.test(subject));
 }
 
 function assertError(response, status, code) {
@@ -165,13 +183,13 @@ before(async () => {
 		clickRoute: await import("../app/c/[token]/route.js"),
 		openRoute: await import("../app/o/[token]/route.js"),
 		unsubscribeRoute: await import("../app/api/unsubscribe/route.js"),
-		confirm: await import("../app/confirm/actions.js"),
 		blocks: await import("../lib/account-blocks.js"),
 		health: await import("../lib/account-health.js"),
 		events: await import("../lib/email-events.js"),
 		scheduling: await import("../lib/scheduling.js"),
 		sending: await import("../lib/sending.js"),
 		Account: (await import("../models/Account.js")).default,
+		Alert: (await import("../models/Alert.js")).default,
 		Campaign: (await import("../models/Campaign.js")).default,
 		Contact: (await import("../models/Contact.js")).default,
 		Message: (await import("../models/Message.js")).default,
@@ -187,6 +205,8 @@ describe("what blocks an account", () => {
 	test("a hard bounce from a spam trap, at once: the admins get the address, the owner the reason", async () => {
 		const user = await customer("trap@example.com", { contacts: 0 });
 		const [soft, hard] = await sentMessages(user, 2);
+		hard.email = "mailcheap-test-trap@gmail.com";
+		await m.Message.updateOne({ accountId: user.accountId, _id: hard._id }, { $set: { email: hard.email } });
 		await event(user, soft, { type: "bounce", bounce: "soft", reason: "554 5.7.1 Client host listed for spamtrap hits" });
 		assert.equal((await loadAccount(user)).status, "active");
 
@@ -212,6 +232,76 @@ describe("what blocks an account", () => {
 		assert.ok(!toOwner.text.includes("hello@mailcheap.ai"), "the chat, not email");
 	});
 
+	test("a spam trap a form signed up in the last days pauses its send instead, which its owner resumes, and the admin page shows it", async () => {
+		const user = await customer("signup-trap@example.com", { contacts: 0 });
+		const id = await draft(user);
+		await m.Campaign.updateOne({ accountId: user.accountId, _id: id }, { $set: { status: "sending" } });
+		const [message] = await sentMessages(user, 1);
+		await m.Message.updateOne(
+			{ accountId: user.accountId, _id: message._id },
+			{ $set: { campaignId: id, email: "mailcheap-test-signup-trap@gmail.com", recentSignup: true } }
+		);
+		const emailsBefore = platformEmails.length;
+		await event(user, { _id: message._id, email: "mailcheap-test-signup-trap@gmail.com" }, { type: "bounce", bounce: "hard", reason: "550 5.1.1 This address is a spam trap" });
+		assert.equal((await loadAccount(user)).status, "active", "a script can sign anyone up through a form");
+		const campaign = await loadCampaign(user, id);
+		assert.deepEqual([campaign.status, campaign.pauseCode], ["paused", "high_rates"]);
+		assert.match(campaign.pauseReason, /^An email reached a spam trap that signed up through your form in the last few days/);
+		assert.ok(!platformEmails.slice(emailsBefore).some(({ to }) => to.includes("admin@example.com")), "nothing waits for the admins");
+		const alert = await m.Alert.findOne({ accountId: null, key: `signup-trap:${user.accountId}` }).lean();
+		assert.match(alert.occurrences.at(-1).detail, /so its send paused instead of the account's block/);
+	});
+
+	test("complaints from contacts a form signed up in the last days pause a send, and never block the account", async () => {
+		const user = await customer("signup-complaints@example.com", { contacts: 3 });
+		const messages = await sentMessages(user, 100);
+		await m.Message.updateMany({ accountId: user.accountId, _id: { $in: messages.slice(0, 3).map(({ _id }) => _id) } }, { $set: { recentSignup: true } });
+		for (const message of messages.slice(0, 3)) await event(user, message, { type: "complaint" });
+		assert.equal((await loadAccount(user)).status, "active", "3 of them over 7 days, all from new form signups");
+		await event(user, messages[3], { type: "complaint" });
+		assert.equal((await loadAccount(user)).status, "active");
+
+		const id = await draft(user, "Signed up");
+		assert.deepEqual(await as(user, () => m.campaigns.sendCampaign(id, {})), { ok: true });
+		await m.Campaign.updateOne({ accountId: user.accountId, _id: id }, { $set: { "stats.sent": 100, "stats.complained": 4, "stats.signupComplained": 3 } });
+		await runJobs(user);
+		const paused = await loadCampaign(user, id);
+		assert.deepEqual([paused.status, paused.pauseCode], ["paused", "high_rates"], "past the block level, a pause for its owner");
+		assert.match(paused.pauseReason, /from contacts who signed up through your form in the last 3 days/);
+		assert.equal((await loadAccount(user)).status, "active");
+
+		assert.deepEqual(await as(user, () => m.campaigns.resumeCampaign(id)), { ok: true });
+		await runJobs(user);
+		const held = await loadCampaign(user, id);
+		assert.deepEqual([held.status, held.pauseCode], ["paused", "send_review"], "resumed, an admin looks before the rest goes out");
+		assert.equal((await loadAccount(user)).status, "active");
+		assert.deepEqual(await as(admin, () => m.admin.releaseSendHoldAction(id)), { ok: true });
+		await runJobs(user);
+		assert.equal((await loadCampaign(user, id)).status, "sent", "let go on, it's judged on what it sends after");
+	});
+
+	test("a contact a form signs up is a recent signup for 3 days; one an import or the API adds never is", async () => {
+		const user = await customer("recent-signups@example.com", { contacts: 1 });
+		assert.equal((await anonymous(() => m.archive.subscribe(null, form({ newsletter: user.slug, email: "visitor@recent-signups.example.org" })))).ok, true);
+		await flushAfter();
+		assert.equal((await callApi("POST", "/api/v1/contacts", { key: user.key, body: { newsletter: user.slug, email: "api@recent-signups.example.org" } })).status, 201);
+		await flushAfter();
+		const byEmail = Object.fromEntries((await m.Contact.find({ accountId: user.accountId }).lean()).map((contact) => [contact.email, contact]));
+		assert.ok(byEmail["visitor@recent-signups.example.org"].formSignupAt);
+		assert.equal(byEmail["api@recent-signups.example.org"].formSignupAt, undefined);
+		assert.equal(byEmail["reader0@recent-signups.example.org"].formSignupAt, undefined, "imported");
+		await m.Contact.updateMany({ accountId: user.accountId }, { $set: { status: "active" } });
+
+		const id = await draft(user);
+		assert.deepEqual(await as(user, () => m.campaigns.sendCampaign(id, {})), { ok: true });
+		const recent = await m.Message.find({ accountId: user.accountId, campaignId: id, recentSignup: true }).lean();
+		assert.deepEqual(recent.map(({ email }) => email), ["visitor@recent-signups.example.org"]);
+		await m.Contact.updateOne({ accountId: user.accountId, email: "visitor@recent-signups.example.org" }, { $set: { formSignupAt: new Date(Date.now() - 4 * 86_400_000) } });
+		const later = await draft(user, "Later");
+		assert.deepEqual(await as(user, () => m.campaigns.sendCampaign(later, {})), { ok: true });
+		assert.equal(await m.Message.countDocuments({ accountId: user.accountId, campaignId: later, recentSignup: true }), 0, "4 days on, a contact like any other");
+	});
+
 	test("over 7 days: 1 complaint does nothing, 2 warn the owner, 3 over 0.3% block, each counted at once", async () => {
 		const user = await customer("complaints@example.com", { contacts: 0 });
 		const messages = await sentMessages(user, 100);
@@ -224,7 +314,7 @@ describe("what blocks an account", () => {
 		emailsBefore = platformEmails.length;
 		await event(user, messages[1], { type: "complaint" });
 		assert.equal((await loadAccount(user)).status, "active", "2 complaints never block");
-		assert.deepEqual(subjectsSince(emailsBefore), ["complaints@example.com [MailCheap] Bounces or complaints are high"]);
+		assert.deepEqual(subjectsSince(emailsBefore), ["complaints@example.com [MailCheap] Bounces, complaints or refusals are high"]);
 
 		emailsBefore = platformEmails.length;
 		await event(user, messages[2], { type: "complaint" });
@@ -489,7 +579,7 @@ describe("links in emails", () => {
 		for (const contact of [oneClick, footer]) assert.equal((await loadContact(contact)).status, "unsubscribed");
 
 		const token = createConfirmToken({ contactId: pending._id, newsletterId: user.newsletterId });
-		assert.deepEqual(await anonymous(() => m.confirm.confirmSubscription(token)), { ok: true });
+		assert.deepEqual((await confirmFromPage(token)).body, { ok: true });
 		await flushAfter();
 		assert.equal((await loadContact(pending)).status, "active");
 	});

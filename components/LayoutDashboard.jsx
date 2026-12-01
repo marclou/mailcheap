@@ -2,6 +2,7 @@ import { cookies } from "next/headers";
 import { Suspense } from "react";
 import BannerBlocked from "@/components/BannerBlocked";
 import BannerPlan from "@/components/BannerPlan";
+import BannerPlanEnding from "@/components/BannerPlanEnding";
 import ButtonNotifications from "@/components/ButtonNotifications";
 import MenuUser from "@/components/MenuUser";
 import NavMobile from "@/components/NavMobile";
@@ -19,6 +20,7 @@ import { runAction } from "@/lib/actions/run-action";
 import { isCloud } from "@/lib/config";
 import { gravatarHash } from "@/lib/gravatar";
 import { getRecommendedPlanId } from "@/lib/onboarding";
+import { isPlanEnding } from "@/lib/plan-cancellation-rules";
 import { PLANS } from "@/lib/plans";
 import { getPricing } from "@/lib/pricing";
 import { SIDEBAR_COLLAPSED, SIDEBAR_COOKIE } from "@/lib/sidebar";
@@ -56,7 +58,7 @@ export default async function LayoutDashboard({ user, account, ownAccount = acco
 		<ProviderPaywall hasPlan={hasPlan} pricing={getPricing(getRecommendedPlanId(account, plans), plans)}>
 			<ProviderTeamRole role={role}>
 				<ProviderNotifications initial={notifications} supportChatPath={siteExtensions.supportChatPath}>
-					{!isTeam && (isBlocked(account) ? <BannerBlocked account={account} /> : isCloud() && !hasPlan && <BannerPlan account={account} plans={plans} />)}
+					{!isTeam && <BannerAccount account={account} hasPlan={hasPlan} plans={plans} />}
 					<div className="flex min-h-[calc(100dvh-var(--plan-bar-height))] flex-col md:flex-row">
 						<NavSidebar
 							isCollapsed={isSidebarCollapsed}
@@ -82,8 +84,11 @@ export default async function LayoutDashboard({ user, account, ownAccount = acco
 							footer={menu}
 						/>
 						<main className="min-w-0 flex-1">
-							{/* The campaign editor takes the whole width: its top bar runs across it, and it centers its own column. */}
-							<div className="mx-auto w-full max-w-6xl px-4 py-6 has-[[data-campaign-steps]]:max-w-none md:px-10 md:py-10">{children}</div>
+							{/* The campaign editor takes the whole width: its top bar runs across it, and it centers its own column. An
+							automation's canvas takes the whole page. */}
+							<div className="mx-auto w-full max-w-6xl px-4 py-6 has-[[data-campaign-steps]]:max-w-none has-[[data-automation-canvas]]:max-w-none has-[[data-automation-canvas]]:p-0 md:px-10 md:py-10">
+								{children}
+							</div>
 						</main>
 					</div>
 				</ProviderNotifications>
@@ -111,4 +116,11 @@ export default async function LayoutDashboard({ user, account, ownAccount = acco
 			{SiteAnalytics && <SiteAnalytics />}
 		</ProviderPaywall>
 	);
+}
+
+// The owner's bar across the top, one at a time: a block first, then no plan, then a plan that's ending.
+function BannerAccount({ account, hasPlan, plans }) {
+	if (isBlocked(account)) return <BannerBlocked account={account} />;
+	if (isCloud() && !hasPlan) return <BannerPlan account={account} plans={plans} />;
+	return isPlanEnding(account) ? <BannerPlanEnding account={account} /> : null;
 }

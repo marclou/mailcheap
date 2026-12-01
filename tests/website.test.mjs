@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { createConfirmToken } from "../lib/confirmation.js";
 import { getNewsletterDraft } from "../lib/newsletter-form.js";
 import { createUnsubscribeToken } from "../lib/unsubscribe.js";
-import { activate, addAuthor, anonymous, as, callApi, catchNotFound, catchRedirect, form, signIn, startTestApp } from "./helpers/app.mjs";
+import { activate, addAuthor, anonymous, as, callApi, catchNotFound, catchRedirect, confirmFromPage, form, signIn, startTestApp } from "./helpers/app.mjs";
 import { revalidatedPaths } from "./stubs/next-cache.mjs";
 import { runWithRequest } from "./stubs/next-headers.mjs";
 import { flushAfter } from "./stubs/next-server.mjs";
@@ -28,7 +28,11 @@ async function customer(email) {
 }
 
 async function createNewsletter(user, body) {
-	const response = await callApi("POST", "/api/v1/newsletters", { key: user.key, body });
+	// Own address in the body: the open-source tree has no server default (MailCheap Cloud's is private).
+	const response = await callApi("POST", "/api/v1/newsletters", {
+		key: user.key,
+		body: { postalAddress: "1 Main St, Paris", ...body },
+	});
 	assert.equal(response.status, 201, JSON.stringify(response.body));
 	await addAuthor(user, response.body.id);
 	return response.body;
@@ -123,10 +127,10 @@ before(async () => {
 		ScriptWebsiteCode: (await import("../components/ScriptWebsiteCode.jsx")).default,
 		websiteCodeRoute: await import("../app/api/website-code/route.js"),
 		archivePage: (await import("../app/archive/[slug]/page.js")).default,
+		archiveData: await import("../lib/archive-data.js"),
 		issuePage: (await import("../app/archive/[slug]/p/[post]/page.js")).default,
 		sitemapRoute: await import("../app/archive/[slug]/sitemap/route.js"),
 		robotsRoute: await import("../app/archive/[slug]/robots/route.js"),
-		confirm: await import("../app/confirm/actions.js"),
 		confirmPage: (await import("../app/confirm/page.js")).default,
 		unsubscribeRoute: await import("../app/api/unsubscribe/route.js"),
 		mcpRoute: await import("../app/mcp/route.js"),
@@ -167,7 +171,7 @@ describe("before the first issue", () => {
 		assert.equal(waiting.archiveEnabled, true);
 		assert.deepEqual(await visitWebsite(waiting.slug, "first-issue"), HIDDEN);
 		assert.deepEqual(await visitWebsite(off.slug, "first-issue"), HIDDEN, "the same as a website that's off");
-		for (const path of ["/unsubscribe?token=token", "/api/unsubscribe?token=token", "/confirm?token=token"]) {
+		for (const path of ["/unsubscribe?token=token", "/api/unsubscribe?token=token", "/confirm?token=token", "/api/confirm"]) {
 			assert.equal((await visitHost(waiting.slug, path)).headers.get("x-middleware-next"), "1", path);
 		}
 
@@ -177,7 +181,7 @@ describe("before the first issue", () => {
 		const reader = await m.Contact.findOne({ accountId: user.accountId, email: "early@example.org" }).lean();
 		const token = createConfirmToken({ contactId: reader._id, newsletterId: waiting.id });
 		assert.equal(await confirmPageArchiveUrl(token), null, "the confirm page doesn't link to a website that isn't up");
-		assert.deepEqual(await anonymous(() => m.confirm.confirmSubscription(token)), { ok: true });
+		assert.deepEqual((await confirmFromPage(token, { host: `${waiting.slug}.${SHARED_DOMAIN}` })).body, { ok: true });
 		await flushAfter();
 
 		const other = await m.Contact.create({ accountId: user.accountId, newsletterId: waiting.id, email: "footer@example.org", status: "active" });
@@ -227,6 +231,28 @@ describe("the first issue", () => {
 	});
 });
 
+describe("the issues on it", () => {
+	test("the newest leads from the moment it starts going out, before its last email has gone", async () => {
+		const user = await customer("website-order@example.com");
+		const created = await createNewsletter(user, { name: "Order notes" });
+		await sendFirstIssue(user, created);
+		const HOUR_MS = 3_600_000;
+		const first = await m.Campaign.findOne({ accountId: user.accountId, newsletterId: created.id }).lean();
+		const startedAt = new Date(Date.now() - 2 * HOUR_MS);
+		await m.Campaign.updateOne({ accountId: user.accountId, _id: first._id }, { $set: { status: "sent", startedAt, sentAt: new Date(Date.now() - HOUR_MS) } });
+
+		const id = (await as(user, () => catchRedirect(m.campaigns.createCampaign(created.id)))).split("/").at(-1);
+		await as(user, () => m.campaigns.saveCampaign(id, { subject: "Second issue", previewText: "Again", body: "<p>Hello again</p>" }));
+		assert.deepEqual(await as(user, () => m.campaigns.sendCampaign(id, {})), { ok: true });
+		await m.Campaign.updateOne({ accountId: user.accountId, _id: id }, { $set: { status: "sending", startedAt: new Date() }, $unset: { sentAt: 1 } });
+
+		const newsletter = await m.Newsletter.findOne({ accountId: user.accountId, _id: created.id }).lean();
+		const subjects = (issues) => issues.map(({ subject }) => subject);
+		assert.deepEqual(subjects(await m.archiveData.listArchiveIssues(newsletter)), ["Second issue", "First issue"], "the website's latest issue");
+		assert.deepEqual(subjects(await m.archiveData.listPublishedIssues(newsletter)), ["Second issue", "First issue"], "the API's");
+	});
+});
+
 describe("newsletters saved before", () => {
 	test("keep their setting: saving them never turns their website on", async () => {
 		const user = await customer("website-saved@example.com");
@@ -265,7 +291,14 @@ describe("analytics", () => {
 		const refused = await patch({ googleTagManager: "G-PSW1MY7HB4" });
 		assert.deepEqual(
 			[refused.status, refused.body.error],
-			[400, { code: "validation_failed", message: "That's a Google Analytics measurement ID: paste it under Google Analytics" }]
+			[
+				400,
+				{
+					code: "validation_failed",
+					message: "That's a Google Analytics measurement ID: paste it under Google Analytics",
+					reason: "invalid_request",
+				},
+			]
 		);
 		const viaMcp = await callTool(user.key, "update_newsletter", { id: created.id, analytics: { googleTagManager: "gtm-abcdefgh" } });
 		assert.deepEqual(viaMcp.structuredContent.analytics, IDS);
@@ -356,7 +389,14 @@ describe("custom code", () => {
 		const unclosed = await patch({ customCode: `${CODE}\n<script>\nwindow.ready = true;` });
 		assert.deepEqual(
 			[unclosed.status, unclosed.body.error],
-			[400, { code: "validation_failed", message: "Custom code, line 2: the <script> tag isn't closed. Add </script> at its end." }]
+			[
+				400,
+				{
+					code: "validation_failed",
+					message: "Custom code, line 2: the <script> tag isn't closed. Add </script> at its end.",
+					reason: "invalid_request",
+				},
+			]
 		);
 		const broken = await patch({ customCode: "<script>\nstart(;\n</script>" });
 		assert.equal(broken.body.error.message, "Custom code, line 2: this script has a JavaScript error: Unexpected token ';'.");

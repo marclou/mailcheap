@@ -100,7 +100,7 @@ test("an admin alert about an account finds it from its key, and never names the
 	const { details } = await as(admin, () => m.actions.loadAttention("alert", String(alert._id)));
 	assert.equal(details.account.id, accountId);
 	assert.equal(details.title, "Email provider tenant not created");
-	assert.ok(details.told.some(({ label }) => label === "Emailed to the admins"));
+	assert.deepEqual(details.told, [], "the first send tries again on its own, so it's only on the admin page");
 	assert.doesNotMatch(JSON.stringify(details), /PostShiba|\bSES\b/);
 });
 
@@ -108,7 +108,7 @@ test("an alert from before details were kept gets the general explanation", asyn
 	const now = new Date();
 	const { insertedId } = await mongoose.connection.db
 		.collection("alerts")
-		.insertOne({ accountId: customer.accountId, key: "rates-warning", title: "Bounces or complaints are high", lastSentAt: now, createdAt: now, updatedAt: now });
+		.insertOne({ accountId: customer.accountId, key: "rates-warning", title: "Bounces, complaints or refusals are high", lastSentAt: now, createdAt: now, updatedAt: now });
 	const { details } = await as(admin, () => m.actions.loadAttention("alert", String(insertedId)));
 	assert.equal(details.hasDetails, false);
 	assert.equal(details.what, ALERT_TYPES["rates-warning"].what);

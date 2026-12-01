@@ -16,9 +16,9 @@ import { cn } from "@/lib/utils";
 // section of its own after the account's pages (notifications) and the account menu (footer). The
 // button next to the logo collapses it, and the page takes the room (app/globals.css). Collapsed, it's folded down to
 // its icons, and unfolds over the page while a mouse is on it, where the same button keeps it open; folded, the logo
-// opens it too, for touch screens and the keyboard. The campaign editor collapses it too while it's open, unless it's
-// opened there (lib/use-collapsed-sidebar.js); the next page shows it as it was left. isCollapsed: the cookie the
-// layout was rendered from.
+// opens it too, for touch screens and the keyboard. The campaign editor and the automation canvas collapse it too while
+// they're open, unless it's opened there (lib/use-collapsed-sidebar.js); the next page shows it as it was left.
+// isCollapsed: the cookie the layout was rendered from.
 export default function NavSidebar({ isCollapsed: isSavedCollapsed, isAdmin, role, switcher, notifications, footer }) {
 	const isLeftCollapsed = useSyncExternalStore(subscribe, readIsCollapsed, () => isSavedCollapsed);
 	const visit = useSyncExternalStore(subscribeToSidebarVisits, readSidebarVisit, () => 0);

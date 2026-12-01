@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import mongoose from "mongoose";
-import { anonymous, as, catchNotFound, catchRedirect, form, platformEmails, signIn, startTestApp } from "./helpers/app.mjs";
+import { anonymous, as, catchNotFound, catchRedirect, form, platformEmails, signIn, startTestApp, withEnv } from "./helpers/app.mjs";
 
 let app;
 let auth;
@@ -97,6 +97,15 @@ test("an inbox gets 10 codes a day and a network 30, however slowly they're aske
 	}
 });
 
+test("the sign-in page marks how this browser last signed in, only after a sign-in that worked", async () => {
+	const user = await signIn("last-used@example.com");
+	assert.equal(await as(user, async () => auth.getLastSigninMethod(await (await import("next/headers")).cookies())), "email");
+	const read = (value) => auth.getLastSigninMethod({ get: () => (value === undefined ? undefined : { value }) });
+	assert.equal(read("google"), "google");
+	for (const value of [undefined, "", "passkey", "__proto__", "constructor"]) assert.equal(read(value), null, String(value));
+	assert.equal(auth.getLastSigninMethod(undefined), null);
+});
+
 test("a wrong code doesn't sign in and doesn't set a session", async () => {
 	const user = { email: "wrong@example.com", jar: new Map(), ip: "198.51.100.201" };
 	await as(user, () => actions.sendSigninCode(null, form({ email: user.email })));
@@ -104,6 +113,34 @@ test("a wrong code doesn't sign in and doesn't set a session", async () => {
 	assert.deepEqual(result, { email: user.email, error: "This code is wrong or expired" });
 	assert.equal(user.jar.size, 0);
 	assert.equal(await as(user, () => auth.getCurrentAccount()), null);
+});
+
+test("the app directories' review address signs in with its own code, mailed to nobody, which dies after 3 wrong tries too", async () => {
+	await withEnv({ REVIEW_SIGNIN_EMAIL: "Review@Example.com", REVIEW_SIGNIN_CODE: "246810" }, async () => {
+		const reviewer = { email: "review@example.com", jar: new Map(), ip: "198.51.100.203" };
+		const send = () => as(reviewer, () => actions.sendSigninCode(null, form({ email: reviewer.email })));
+		const verify = (code) => as(reviewer, () => actions.verifySigninCode(null, form({ email: reviewer.email, code })));
+		const emailsBefore = platformEmails.length;
+		assert.deepEqual(await send(), { email: reviewer.email });
+		assert.equal(platformEmails.length, emailsBefore, "no email for it");
+		for (const code of ["000000", "111111", "222222"]) assert.equal((await verify(code)).error, "This code is wrong or expired");
+		assert.equal((await verify("246810")).error, "This code is wrong or expired", "3 wrong tries end the code");
+		assert.equal(reviewer.jar.size, 0);
+
+		assert.deepEqual(await send(), { email: reviewer.email });
+		assert.equal(await catchRedirect(verify("246810")), "/");
+		assert.equal((await as(reviewer, () => auth.getCurrentAccount())).user.email, reviewer.email);
+
+		const other = { jar: new Map(), ip: "198.51.100.204" };
+		assert.deepEqual(await as(other, () => actions.sendSigninCode(null, form({ email: "not-review@example.com" }))), { email: "not-review@example.com" });
+		assert.deepEqual(platformEmails.at(-1).to, ["not-review@example.com"], "every other address gets its code by email");
+
+		reviewer.jar.clear();
+		for (let miss = 4; miss < 20; miss++) assert.equal((await verify("000000")).error, "This code is wrong or expired");
+		assert.deepEqual(await send(), { email: reviewer.email });
+		assert.equal((await verify("246810")).error, "This code is wrong or expired", "20 wrong tries in a month stop the right one too");
+		assert.equal(reviewer.jar.size, 0);
+	});
 });
 
 test("without a Resend key the code only shows in the console, and only in development", async () => {

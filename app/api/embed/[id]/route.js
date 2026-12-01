@@ -1,22 +1,22 @@
 import crypto from "node:crypto";
 import { after } from "next/server";
 import { sendAlert } from "@/lib/alerts";
-import { isBotRequest } from "@/lib/bot-check";
+import { readBotCheck } from "@/lib/bot-check";
 import { getAppSecret, getAppUrl } from "@/lib/config";
 import { cleanFirstName } from "@/lib/contact-fields";
 import { getSignupProblem } from "@/lib/contacts";
 import { readCountry } from "@/lib/countries";
 import { connectDb } from "@/lib/db";
 import { formatNumber } from "@/lib/format";
-import { findSignupNewsletterWithScale } from "@/lib/public-newsletters";
+import { bySignupForm, findSignupNewsletterWithScale } from "@/lib/public-newsletters";
 import { getClientIp, isRateLimited } from "@/lib/rate-limit";
 import {
 	EMBED_SOURCE,
 	SIGNUP_FORM_RATE_LIMITS,
 	getHost,
+	getSignupForm,
 	getSignupFormPaths,
 	isAllowedHost,
-	toSignupFormSettings,
 } from "@/lib/signup-form";
 import { MAX_FORM_AGE_MS, MIN_FILL_MS, createDoneToken, readFormToken } from "@/lib/signup-form-token";
 import { addSignup } from "@/lib/signups";
@@ -65,21 +65,25 @@ export async function POST(request, { params }) {
 	}
 
 	await connectDb();
-	const { newsletter, signupScale } = (await findSignupNewsletterWithScale({ _id: id })) ?? {};
-	const settings = toSignupFormSettings(newsletter?.signupForm);
-	if (!newsletter || !settings.enabled) return reply.error(404, FORM_OFF);
+	const { newsletter, signupScale } = (await findSignupNewsletterWithScale(bySignupForm(id))) ?? {};
+	const settings = newsletter ? getSignupForm(newsletter, id) : null;
+	if (!settings?.enabled) return reply.error(404, FORM_OFF);
 
 	// The framed form names the page it was on in its token, from when it loaded; for the plain form, the browser names it.
 	// Every browser sends an Origin with a form posted from another site: without one, a script is posting.
 	let host;
 	let formToken = null;
+	// Only a framed form BotID checked proves a person typed the address (lib/signup-holds.js).
+	let isVerified = false;
 	if (fields.token) {
 		formToken = readFormToken(fields.token, { newsletterId: id });
 		if (!formToken || formToken.age > MAX_FORM_AGE_MS) return reply.error(400, "This form expired. Reload the page and try again.");
 		if (formToken.age < MIN_FILL_MS) return reply.error(400, "One second, then try again.");
 		// With sites listed, BotID is what stops a script that names one of them, so a check that fails refuses the signup.
 		const failClosed = settings.allowedDomains.length > 0;
-		if (await isBotRequest("signup from a form on another site", { failClosed })) return reply.error(403, NOT_A_BROWSER);
+		const bot = await readBotCheck("signup from a form on another site", { failClosed });
+		if (bot.isBot) return reply.error(403, NOT_A_BROWSER);
+		isVerified = bot.isVerified;
 		host = getHost(formToken.origin);
 	} else {
 		if (settings.allowedDomains.length) {
@@ -104,7 +108,7 @@ export async function POST(request, { params }) {
 	const isPlain = !fields.token;
 	const perNewsletter = { ...PER_NEWSLETTER, limit: PER_NEWSLETTER.limit * signupScale };
 	for (const limit of isPlain ? [PER_NEWSLETTER_PLAIN, PER_NEWSLETTER_PLAIN_DAILY] : [perNewsletter]) {
-		if (!(await isRateLimited({ ...limit, key: id }))) continue;
+		if (!(await isRateLimited({ ...limit, key: String(newsletter._id) }))) continue;
 		await alertFlood(newsletter, { limit, isPlain });
 		return reply.error(429, "This form is busy. Try again in a few minutes.");
 	}
@@ -118,9 +122,12 @@ export async function POST(request, { params }) {
 		email,
 		source: EMBED_SOURCE,
 		sourceDomain: host,
+		sourceFormId: settings.id,
 		firstName: settings.askFirstName ? cleanFirstName(fields.firstName) : "",
+		tags: settings.tag ? [settings.tag] : [],
 		country: readCountry(request.headers),
 		confirmReturning: true,
+		isVerified,
 	});
 	return reply.done({ result: isPending ? "pending" : "subscribed", inbox });
 }

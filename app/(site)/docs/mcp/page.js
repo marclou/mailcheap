@@ -13,13 +13,15 @@ import { cn } from "@/lib/utils";
 export const metadata = getDocsPageMetadata("/docs/mcp");
 
 const LINK_CLASS = "font-medium text-foreground underline decoration-foreground/30 underline-offset-4 hover:decoration-foreground";
+// The groups whose destructive, open-world tools email people.
+const SENDING_GROUPS = new Set(["Campaigns", "Automations"]);
 
 export default function McpPage() {
 	const appUrl = getAppUrl();
 	const mcpUrl = getMcpUrl(appUrl);
 	const connectors = getMcpConnectors(appUrl);
 	const clients = getMcpClients(appUrl);
-	const sendTools = ACTIONS.filter((action) => action.destructive && action.openWorld && action.group === "Campaigns");
+	const sendTools = ACTIONS.filter((action) => action.destructive && action.openWorld && SENDING_GROUPS.has(action.group));
 	const setups = connectors.length + clients.length;
 
 	return (
@@ -62,8 +64,8 @@ export default function McpPage() {
 					<h2 className="font-semibold tracking-tight">Sends can&apos;t be undone</h2>
 					<p className="mt-2 text-[15px] leading-7 text-pretty text-foreground/80">
 						{sendTools.map(({ name }) => name).join(", ")} are marked destructive, and their descriptions ask the assistant to check with
-						you first. Most clients ask before running them. send_test_email goes to the account owner unless it names other
-						addresses, which its description asks the assistant to confirm with you.
+						you first. Most clients ask before running them. send_test_email and send_automation_test_email go to the account owner
+						unless they name other addresses, which their descriptions ask the assistant to confirm with you.
 					</p>
 				</section>
 
@@ -82,7 +84,10 @@ export default function McpPage() {
 				<section style={{ "--stagger": setups + 3 }} className="animate-enter">
 					<h2 className="text-xl font-semibold tracking-tight">Tools</h2>
 					<p className="mt-2 text-[15px] leading-7 text-pretty text-foreground/80">
-						A signups only key sees add_contact alone. Each tool&apos;s inputs and outputs are in the{" "}
+						A signups only key sees add_contact alone, and ChatGPT and Codex, connected with your sign-in, see every tool but the
+						billing and API key ones and export_contacts, which stay in the dashboard. Tools that overwrite, remove or stop something,
+						or can email someone, carry MCP&apos;s destructiveHint, so most clients ask before running them. Each tool&apos;s inputs
+						and outputs are in the{" "}
 						<Link href="/docs/api" className={LINK_CLASS}>
 							API reference
 						</Link>

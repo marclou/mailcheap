@@ -73,7 +73,7 @@ test("the email asks for a reply, says it isn't marketing, and carries nothing a
 	assert.equal(email.subject, "Reply so MailCheap's emails reach your inbox");
 	assert.match(email.text, /^Reply to this email with anything/);
 	assert.match(email.text, /never marketing/);
-	assert.match(email.text, /Found this in spam\? Mark it as not spam too\./);
+	assert.match(email.text, /Found this in another folder\? Move it to your inbox too\./);
 	assert.match(email.html, /Reply to this email with anything/);
 	assert.doesNotMatch(email.html, /<a\b|<img\b|https?:/, "no link or picture to look like a campaign");
 });

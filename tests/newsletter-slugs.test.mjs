@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
 import mongoose from "mongoose";
-import { activate, addSentIssue, as, callApi, catchRedirect, form, signIn, startTestApp } from "./helpers/app.mjs";
+import { activate, addSentIssue, as, callApi, catchRedirect, form, signIn, startTestApp, withEnv } from "./helpers/app.mjs";
 
 // A newsletter's slug, as the settings form shows it: checked while it's typed (check_newsletter_slug), unique down to
 // the database, and what saving a new one does to the old subdomain.
@@ -81,6 +81,35 @@ describe("checking a slug", () => {
 		assert.deepEqual(await saveSlug(jane, "www"), { error: "www is reserved for MailCheap, pick another slug" });
 	});
 
+	test("on MailCheap Cloud, an insult or a slug that passes for a brand's support isn't available; a self-hosted server takes them", async () => {
+		const user = await customer("slug-rules@example.com", "rules-notes");
+		assert.deepEqual(await check(user, "paypal-support"), {
+			slug: "paypal-support",
+			available: false,
+			reason: "reserved",
+			message: "paypal-support isn't available, pick another slug",
+		});
+		assert.equal((await check(user, "google-ads-tips")).available, true);
+		assert.deepEqual(await saveSlug(user, "mocha-govno"), { error: "mocha-govno isn't available, pick another slug" });
+
+		const saveName = (name) =>
+			as(user, () =>
+				m.newsletters.saveNewsletter(null, form({ id: user.newsletterId, name, slug: "rules-notes", postalAddress: "1 Main St, Paris", archiveEnabled: "on" }))
+			);
+		assert.deepEqual(await saveName("Хуйло news"), { error: "This name isn't available, pick another one" });
+		assert.equal((await saveName("Noticias del Huila")).ok, true, "a region of Colombia");
+
+		const selfHosted = { MAILCHEAP_CLOUD: "", ALLOWED_EMAILS: "slug-rules@example.com" };
+		assert.equal((await withEnv(selfHosted, () => check(user, "paypal-support"))).available, true);
+	});
+
+	test("a name or slug saved before the rules stays, and the newsletter's other settings still save", async () => {
+		const user = await customer("slug-before@example.com", "before-notes");
+		await m.Newsletter.updateOne({ accountId: user.accountId, _id: user.newsletterId }, { $set: { name: "Fuck cancer", slug: "fuck-cancer" } });
+		const fields = { id: user.newsletterId, name: "Fuck cancer", slug: "fuck-cancer", description: "Walks for research", postalAddress: "1 Main St, Paris" };
+		assert.equal((await as(user, () => m.newsletters.saveNewsletter(null, form({ ...fields, archiveEnabled: "on" })))).ok, true);
+	});
+
 	test("from the API too; checking counts toward its own limit, never toward the slug changes", async () => {
 		const user = await customer("slug-api@example.com", "api-notes");
 		const response = await callApi("GET", `/api/v1/newsletters/slugs/jane-notes?id=${user.newsletterId}`, { key: user.key });
@@ -112,7 +141,7 @@ describe("a new slug", () => {
 		assert.equal((await m.archive.getArchiveNewsletter("old-notes"))?.slug, "old-notes");
 		assert.equal((await saveSlug(user, "new-notes")).ok, true);
 
-		for (const path of ["/c/token", "/o/token", "/unsubscribe?token=token", "/confirm?token=token", "/keep?token=token"]) {
+		for (const path of ["/c/token", "/o/token", "/unsubscribe?token=token", "/confirm?token=token", "/keep?token=token", "/api/confirm", "/api/keep"]) {
 			assert.deepEqual(outcome(await visit(`https://old-notes.mailcheap.ai${path}`)), { next: true }, path);
 		}
 		assert.deepEqual(outcome(await visit("https://old-notes.mailcheap.ai/p/first-issue")), { rewrite: "/archive/old-notes/p/first-issue" });

@@ -1,7 +1,7 @@
 import { after } from "next/server";
 import { isBlocked } from "@/lib/account-state";
 import { readCountry } from "@/lib/countries";
-import { findTrackedMessage, recordEngagement } from "@/lib/email-events";
+import { fillTrackedLink, findTrackedMessage, recordEngagement } from "@/lib/email-events";
 import { escapeHtml } from "@/lib/render-email";
 import { readClickToken } from "@/lib/tracking";
 
@@ -63,7 +63,7 @@ export async function GET(request, { params }) {
 			console.error("[tracking] Click not recorded:", error)
 		)
 	);
-	return redirectTo(link.url);
+	return redirectTo(await fillTrackedLink(link.url, message));
 }
 
 // Link checkers often send HEAD first: same answer, never counted as a click.
@@ -72,5 +72,5 @@ export async function HEAD(_request, { params }) {
 	if (!link) return new Response(null, { status: 404 });
 	if (!link.isSigned) return new Response(null, { status: 200 });
 	const message = await findLinkMessage(link.messageId);
-	return isBlocked(message?.account) ? new Response(null, DISABLED) : redirectTo(link.url);
+	return isBlocked(message?.account) ? new Response(null, DISABLED) : redirectTo(await fillTrackedLink(link.url, message));
 }

@@ -10,18 +10,12 @@ import { hasActiveSubscription, isDeletionPending } from "@/lib/account-state";
 import { getCurrentAccount } from "@/lib/auth";
 import { isCloud } from "@/lib/config";
 import { readOAuthRequest } from "@/lib/oauth";
-import { isLoopbackRedirect } from "@/lib/oauth-rules";
+import { getConsentAccess, isLoopbackRedirect, isOpenAiClient } from "@/lib/oauth-rules";
 
 export const metadata = { title: "Connect an app" };
 
-const ACCESS = [
-	"Read and change your newsletter, campaigns, contacts and domains",
-	"Send campaigns to your subscribers",
-	"Create and revoke API keys, and open billing",
-];
-
 // Better Auth sends people here with the app's signed authorization request when it needs their consent (and
-// for prompt=select_account). The app gets the same access as a full access API key.
+// for prompt=select_account). The app gets the same access as a full access API key, but for what OpenAI's leave out.
 export default async function ConsentPage({ searchParams }) {
 	const oauthRequest = await readOAuthRequest(await searchParams);
 	if (!oauthRequest || oauthRequest.isExpired) return <Expired />;
@@ -29,9 +23,10 @@ export default async function ConsentPage({ searchParams }) {
 	if (!current) redirect(`/signin?${oauthRequest.query}`);
 	if (isDeletionPending(current.account)) redirect("/restore");
 
-	const { client, query, redirectUri, scopes } = oauthRequest;
+	const { client, clientId, query, redirectUri, scopes } = oauthRequest;
 	const redirectHost = getHost(redirectUri);
-	const access = scopes.some((scope) => scope === "email" || scope === "profile") ? [...ACCESS, "See your name and email address"] : ACCESS;
+	const access = getConsentAccess({ clientId, scopes });
+	const isOpenAi = isOpenAiClient(clientId);
 	const hasPlan = hasActiveSubscription(current.account);
 
 	return (
@@ -62,7 +57,7 @@ export default async function ConsentPage({ searchParams }) {
 								</li>
 							))}
 						</ul>
-						<p className="text-xs text-muted-foreground">The same access as a full access API key.</p>
+						{!isOpenAi && <p className="text-xs text-muted-foreground">The same access as a full access API key.</p>}
 					</div>
 					<form action={switchAccount} className="flex items-center justify-between gap-3 border-t border-border/60 bg-muted/40 px-4 py-2.5">
 						<input type="hidden" name="oauth_query" value={query} />
@@ -81,14 +76,14 @@ export default async function ConsentPage({ searchParams }) {
 				)}
 				{isCloud() && !hasPlan && (
 					<p className="mt-4 text-center text-sm text-pretty text-muted-foreground">
-						Your account has no plan yet. {client.name} can open checkout for you, or{" "}
+						Your account has no plan yet. {!isOpenAi && `${client.name} can open checkout for you, or `}
 						<Link
 							href="/billing"
 							target="_blank"
 							rel="noopener noreferrer"
 							className="text-foreground underline decoration-foreground/30 underline-offset-4 hover:decoration-foreground"
 						>
-							pick one here
+							{isOpenAi ? "Pick one here" : "pick one here"}
 						</Link>
 						.
 					</p>

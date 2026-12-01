@@ -3,6 +3,7 @@ import { readFile, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { MAX_TAG_LENGTH } from "../lib/contact-fields.js";
 import { activate, anonymous, as, form, signIn, startTestApp } from "./helpers/app.mjs";
 
 // Every action of the registry has to reach every surface: a REST route, an MCP tool, the docs. And the
@@ -47,6 +48,24 @@ function readExportedFunctions(source) {
 		isAsync: Boolean(match[1]),
 		body: source.slice(match.index, starts[index + 1]?.index ?? source.length),
 	}));
+}
+
+// Every field named tag or tags in a JSON schema, at any depth, with the string schemas it takes: [path, schema].
+function findTagInputs(schema, path = "") {
+	if (!schema || typeof schema !== "object") return [];
+	const found = [];
+	for (const [name, field] of Object.entries(schema.properties ?? {})) {
+		if (name === "tag" || name === "tags") found.push(...findStrings(field).map((string) => [`${path}${name}`, string]));
+		found.push(...findTagInputs(field, `${path}${name}.`));
+	}
+	for (const nested of [schema.items, ...(schema.anyOf ?? []), ...Object.values(schema.$defs ?? {})]) found.push(...findTagInputs(nested, path));
+	return found;
+}
+
+function findStrings(schema) {
+	if (!schema) return [];
+	if (schema.type === "string") return [schema];
+	return [schema.items, ...(schema.anyOf ?? [])].flatMap(findStrings);
 }
 
 async function listTools(key) {
@@ -107,7 +126,7 @@ describe("every action", () => {
 				{
 					title: action.title,
 					readOnlyHint: action.readOnly,
-					destructiveHint: action.destructive,
+					destructiveHint: action.destructive || (!action.readOnly && !action.additive),
 					idempotentHint: action.idempotent,
 					openWorldHint: action.openWorld,
 				},
@@ -148,6 +167,19 @@ describe("every action", () => {
 			for (const [field, schema] of Object.entries(properties)) {
 				assert.ok(schema.description, `${action.name}.${field} needs a description`);
 			}
+		}
+	});
+
+	test("takes tags as long as a contact's tags can be, as the docs and OpenAPI say", () => {
+		const found = new Set();
+		for (const action of m.registry.ACTIONS) {
+			for (const [path, schema] of findTagInputs(m.reference.toJsonSchema(action.input, "input"))) {
+				assert.equal(schema.maxLength, MAX_TAG_LENGTH, `${action.name} ${path}`);
+				found.add(`${action.name} ${path}`);
+			}
+		}
+		for (const input of ["add_contact tags", "update_contact tags", "tag_contacts tags", "import_contacts contacts.tags", "list_contacts tag", "create_automation trigger.tag", "create_signup_form tag"]) {
+			assert.ok(found.has(input), input);
 		}
 	});
 

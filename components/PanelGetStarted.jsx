@@ -11,7 +11,7 @@ import { DESIGN_SECTION, getSectionPath } from "@/lib/newsletter-sections";
 import { ADD_DOMAIN_PATH } from "@/lib/newsletters";
 import { getSelectedNewsletter } from "@/lib/selected-newsletter";
 import { getFontFaceCss, getFontStack } from "@/lib/theme-fonts";
-import { THEME_PRESETS, getSwatchColors, resolveTheme } from "@/lib/themes";
+import { THEME_PRESETS, resolveTheme } from "@/lib/themes";
 import { cn } from "@/lib/utils";
 
 // The open newsletter's steps to a first send (lib/get-started.js), on every dashboard page. Each one says what it
@@ -22,7 +22,7 @@ export default async function PanelGetStarted({ account }) {
 	const { selected } = await getSelectedNewsletter();
 	if (!isGetStartedOpen(account, selected)) return null;
 	const newsletterId = String(selected._id);
-	const { steps, draftId, isFinished } = await getGetStartedSteps(account, selected._id);
+	const { steps, draftId, isFinished, appearance } = await getGetStartedSteps(account, selected._id);
 	const doneCount = steps.filter(({ isDone }) => isDone).length;
 	const nextId = steps.find(({ isDone, isOptional }) => !isDone && !isOptional)?.id;
 
@@ -43,7 +43,7 @@ export default async function PanelGetStarted({ account }) {
 					isDone: step.isDone,
 					isOptional: Boolean(step.isOptional),
 					decoration: step.id === "agent" ? <IconsAgents /> : null,
-					content: <ContentStep id={step.id} link={getLink(step.id, draftId)} newsletterId={newsletterId} />,
+					content: <ContentStep id={step.id} link={getLink(step.id, draftId)} newsletterId={newsletterId} appearance={appearance} />,
 				}))}
 			/>
 		</ShellGetStarted>
@@ -51,7 +51,7 @@ export default async function PanelGetStarted({ account }) {
 }
 
 // The docs open in a new tab, so the dashboard and this list stay where they were.
-function ContentStep({ id, link, newsletterId }) {
+function ContentStep({ id, link, newsletterId, appearance }) {
 	const isDocs = link.href.startsWith("/docs");
 	const Arrow = isDocs ? ArrowUpRight : ArrowRight;
 	return (
@@ -60,7 +60,7 @@ function ContentStep({ id, link, newsletterId }) {
 			{id === "design" ? (
 				<>
 					<style dangerouslySetInnerHTML={{ __html: THEME_FONT_FACES }} />
-					<PickerTheme newsletterId={newsletterId} themes={THEME_TILES} designPath={DESIGN_PATH} />
+					<PickerTheme newsletterId={newsletterId} themes={getThemeTiles(appearance)} designPath={DESIGN_PATH} />
 				</>
 			) : id === "write" ? (
 				<ButtonNewCampaign newsletterId={newsletterId} label="New draft" size="sm" />
@@ -161,17 +161,24 @@ const STEPS = {
 	},
 };
 
-// The design step's tiles: each theme's light and dark colors, the dashboard's mode picking one, and its heading font,
-// whose files only load while the tiles show. The dashboard has Geist already.
+// The design step's tiles: each theme in the mode readers get where they can't pick theirs, as the Design page's cards
+// show it, which the newsletter's appearance keeps, and its heading font, whose files only load while the tiles show.
+// The dashboard has Geist already.
 const THEMES = THEME_PRESETS.map(({ id }) => resolveTheme({ preset: id }));
-const THEME_TILES = THEMES.map((theme) => ({
-	id: theme.id,
-	name: theme.name,
-	colors: getSwatchColors(theme),
-	font: {
-		...(theme.fonts.heading.id !== "geist" && { fontFamily: getFontStack(theme.fonts.heading) }),
-		fontWeight: theme.headingWeight,
-		letterSpacing: `${theme.tracking}em`,
-	},
-}));
 const THEME_FONT_FACES = getFontFaceCss(THEMES.map(({ fonts }) => fonts.heading).filter(({ id }) => id !== "geist"));
+
+function getThemeTiles(appearance) {
+	return THEMES.map(({ id }) => {
+		const theme = resolveTheme({ preset: id, appearance });
+		return {
+			id: theme.id,
+			name: theme.name,
+			colors: theme.colors,
+			font: {
+				...(theme.fonts.heading.id !== "geist" && { fontFamily: getFontStack(theme.fonts.heading) }),
+				fontWeight: theme.headingWeight,
+				letterSpacing: `${theme.tracking}em`,
+			},
+		};
+	});
+}

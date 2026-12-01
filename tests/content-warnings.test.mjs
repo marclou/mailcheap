@@ -47,7 +47,7 @@ describe("links that may not work", () => {
 			[link("Notes", "file:///C:/notes.pdf"), "The link on “Notes” opens a file on your computer, which readers can't open"],
 			[link("Join", "https://www.example.com/join"), "The link on “Join” goes to www.example.com, a placeholder address"],
 			[link("Join", "https://your-website.com"), "The link on “Join” goes to your-website.com, a placeholder address"],
-			[link("bank.com", "https://offers.test.dev/login"), "The link on “bank.com” opens offers.test.dev: spam filters distrust a link that shows one site and opens another"],
+			[link("bank.com", "https://offers.test.dev/login"), "The link on “bank.com” opens offers.test.dev: inboxes are wary of a link that shows one site and opens another"],
 			[link(" &nbsp; ", `${SITE}/post`), "A link to “letters.test.dev” has no text, so readers can't see it"],
 		];
 		for (const [html, message] of cases) assert.deepEqual(messages(`<p>Hi ${html}</p>`), [`links: ${message}`], html);
@@ -310,7 +310,7 @@ describe("warnings through the API", () => {
 		const created = await callApi("POST", "/api/v1/campaigns", { key: user.key, body: { newsletter: "warnings", subject: "Hi", format: "rich", content } });
 		assert.equal(created.status, 201, JSON.stringify(created.body));
 		assert.deepEqual(created.body.warnings, [
-			{ code: "merge-tags", message: "{{FNAME}} goes out as written: only {{first_name}} and your contact fields are filled in" },
+			{ code: "merge-tags", message: "{{FNAME}} goes out as written: only {{first_name}}, {{email}} and your contact fields are filled in" },
 			{ code: "links", message: "The link on “read more” has no address" },
 			{ code: "html-blocks", message: "An HTML block never closes <table>, so what follows can end up inside it" },
 			{ code: "placeholder-text", message: "Your issue still says “Lorem ipsum”" },

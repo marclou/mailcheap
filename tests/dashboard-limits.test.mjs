@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
-import { activate, addAuthor, as, callApi, catchRedirect, form, mockStripe, signIn, startTestApp } from "./helpers/app.mjs";
+import { activate, addAuthor, as, callApi, catchRedirect, form, mockStripe, platformEmails, signIn, startTestApp } from "./helpers/app.mjs";
 import { flushAfter } from "./stubs/next-server.mjs";
 
 // The dashboard counts the API's hourly limits per account on what costs something each call: test emails and
-// sends, imports, uploads, domains, Stripe and the review step's tips. Each account counts on its own, and its API keys
-// count against it too.
+// sends, imports, uploads, domains, Stripe, the review step's tips and the answers to a newsletter's review. Each account
+// counts on its own, and its API keys count against it too.
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13]);
 let app;
 let m;
@@ -24,6 +24,7 @@ before(async () => {
 		Contact: (await import("../models/Contact.js")).default,
 		Domain: (await import("../models/Domain.js")).default,
 		Message: (await import("../models/Message.js")).default,
+		Newsletter: (await import("../models/Newsletter.js")).default,
 	};
 });
 
@@ -61,6 +62,9 @@ test("the dashboard counts the hourly limits of what costs something each call",
 			.sort(),
 		[
 			"add_domain",
+			"add_to_automation",
+			"answer_review_questions",
+			"cancel_plan",
 			"change_plan",
 			"check_domain",
 			"check_newsletter_slug",
@@ -68,16 +72,20 @@ test("the dashboard counts the hourly limits of what costs something each call",
 			"get_campaign_tips",
 			"import_contacts",
 			"invite_team_member",
+			"keep_plan",
 			"open_billing_portal",
 			"preview_summary_email",
+			"remind_before_renewal",
 			"resume_campaign",
 			"schedule_campaign",
+			"send_automation_test_email",
 			"send_campaign",
 			"send_campaign_to_more",
 			"send_inbox_check_email",
 			"send_test_email",
 			"send_welcome_test_email",
 			"set_website_domain",
+			"turn_on_automation",
 			"upload_image",
 		]
 	);
@@ -92,6 +100,7 @@ test("the dashboard counts the hourly limits of what costs something each call",
 			"count_segment",
 			"create_api_key",
 			"create_author",
+			"create_automation",
 			"create_campaign",
 			"create_contact_field",
 			"create_segment",
@@ -101,12 +110,14 @@ test("the dashboard counts the hourly limits of what costs something each call",
 			"export_contacts",
 			"get_summary",
 			"preview_campaign_cleanup",
+			"preview_plan_cancellation",
 			"tag_contacts",
 			"untag_contacts",
+			"update_automation",
 			"update_campaign_archive",
 			"update_contacts_status",
 		],
-		"drafts, authors, web pages, segments, fields, tags, statuses, keys, deletes, contacts brought back, exports, counts and summaries stay inside MailCheap"
+		"drafts, automations as they're built, authors, web pages, segments, fields, tags, statuses, keys, deletes, contacts brought back, exports, counts and summaries stay inside MailCheap"
 	);
 	const imports = m.registry.getAction("import_contacts");
 	assert.equal(imports.limitDashboard({}), true, "a file's first chunk counts");
@@ -159,6 +170,35 @@ describe("contacts", () => {
 		assert.deepEqual(await add("one-more@example.org"), { error: "You can add 600 contacts an hour. Try again later." });
 		await flushAfter();
 		assert.equal(await m.Contact.countDocuments({ accountId: user.accountId }), 600);
+	});
+});
+
+describe("a newsletter's review", () => {
+	test("its questions are answered 5 times an hour per account, the dashboard's included, and the 6th is refused before anything is read", async () => {
+		const user = await customer("answers-limit@example.com");
+		const { key } = await as(user, () => m.apiKeys.createApiKey(null, form({ name: "Agent", level: "full" })));
+		const ask = () =>
+			m.Newsletter.updateOne(
+				{ accountId: user.accountId, _id: user.newsletterId },
+				{ $set: { senderReview: { status: "questions", questions: [{ text: "How did your readers sign up?" }], askedAt: new Date() } } }
+			);
+		const answer = (text) => as(user, () => m.newsletters.answerReviewQuestions(user.newsletterId, [text]));
+		await ask();
+		assert.deepEqual(await answer("On our website's form"), { ok: true });
+		await repeat(4, async (index) => assert.deepEqual(await answer(`Again ${index}`), { error: "There's nothing to answer for this newsletter" }, String(index)));
+
+		await ask();
+		const emailsBefore = platformEmails.length;
+		assert.deepEqual(await answer("Once more"), { error: "You can answer a newsletter's review questions 5 times an hour. Try again later." });
+		const viaKey = await callApi("POST", `/api/v1/newsletters/${user.newsletterId}/review-answers`, { key, body: { answers: ["Once more"] } });
+		assert.deepEqual(
+			[viaKey.status, viaKey.body.error],
+			[429, { code: "rate_limited", message: "Too many answer_review_questions calls on this account, try again later" }],
+			"an API key gets what the account has left"
+		);
+		const { senderReview } = await m.Newsletter.findOne({ accountId: user.accountId, _id: user.newsletterId }).select("+senderReview").lean();
+		assert.deepEqual(senderReview.questions, [{ text: "How did your readers sign up?" }], "nothing answered");
+		assert.equal(platformEmails.length, emailsBefore, "and nobody alerted");
 	});
 });
 

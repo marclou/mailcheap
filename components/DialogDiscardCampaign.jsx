@@ -14,11 +14,13 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "@/components/ui/dialog";
-import { formatSendTime } from "@/lib/format";
+import { formatScheduledTime } from "@/lib/format";
+import { readTimeZone } from "@/lib/time-zone";
 import { toast } from "@/lib/toast";
 
-// Opened from a menu, so the caller owns the open state.
-export default function DialogDiscardCampaign({ id, subject, scheduledAt, isOpen, onOpenChange, redirectTo }) {
+// Opened from a menu, so the caller owns the open state. timeZone: the one whose clock its time shows on
+// (getScheduleTimeZone), else the browser's.
+export default function DialogDiscardCampaign({ id, subject, scheduledAt, timeZone = null, isOpen, onOpenChange, redirectTo }) {
 	const router = useRouter();
 	const [isDiscarding, startDiscarding] = useTransition();
 	const isScheduled = Boolean(scheduledAt);
@@ -41,7 +43,7 @@ export default function DialogDiscardCampaign({ id, subject, scheduledAt, isOpen
 					<DialogDescription>
 						<span className="font-medium text-foreground">{subject || "Untitled"}</span>{" "}
 						{isScheduled
-							? `won't go out on ${formatSendTime(scheduledAt)} and leaves your campaigns.`
+							? `won't go out on ${formatScheduledTime(scheduledAt, readTimeZone(timeZone) ?? undefined)} and leaves your campaigns.`
 							: "leaves your campaigns. Nothing is sent."}
 					</DialogDescription>
 				</DialogHeader>

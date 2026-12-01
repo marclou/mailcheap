@@ -28,7 +28,8 @@ async function handleBatch(request) {
 
 	const result = await sendMessageBatch({ accountId: body.accountId, messageIds });
 	// A provider that says when it has room again (a cluster's hourly cap) gets the batch back then, past
-	// QStash's own few retries. Otherwise QStash retries non-2xx responses, which is what a throttled batch needs.
+	// QStash's own few retries. Otherwise QStash retries non-2xx responses, which is what a throttled batch needs, and the
+	// 503 carries the provider's error for the alert its last try raises (lib/qstash-route.js).
 	if (result.retry && result.retryAfter) {
 		const isRepublished = await publishBatchRetry({ accountId: body.accountId, messageIds }, result.retryAfter).then(
 			() => true,

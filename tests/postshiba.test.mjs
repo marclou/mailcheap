@@ -9,6 +9,7 @@ import {
 	encodeHeader,
 	getInjectError,
 	getInjectFailure,
+	getPoolName,
 	getRestSendError,
 	getRetryAfter,
 	getUniqueArgs,
@@ -107,6 +108,28 @@ test("a send's issues and last-chance emails go on the bulk cluster, signup and 
 	assert.deepEqual(kinds.map(isBulkKind), [true, true, false, false, false]);
 });
 
+test("an account's IP pool takes a share of its readers, always the same, for issues and automations only", () => {
+	const pool = { name: "vip", share: 10 };
+	const issue = { kind: "campaign" };
+	const readers = Array.from({ length: 2000 }, (_, index) => `reader${index}@example.org`);
+	const inPool = (share, message = issue) => readers.filter((to) => getPoolName({ pool: { ...pool, share }, message, to }) === "vip");
+
+	const tenth = inPool(10);
+	assert.ok(tenth.length > 140 && tenth.length < 260, `about a tenth, not ${tenth.length}`);
+	assert.deepEqual(inPool(10), tenth, "the same readers every time");
+	assert.ok(tenth.every((to) => inPool(25).includes(to)), "a larger share keeps the smaller one's readers");
+	assert.equal(inPool(100).length, readers.length);
+	assert.equal(getPoolName({ pool: { ...pool, share: 100 }, message: issue, to: `"Jane" <${tenth[0].toUpperCase()}>` }), "vip", "the address, whatever its case or name");
+
+	assert.equal(inPool(100, { kind: "automation" }).length, readers.length);
+	for (const message of [{ kind: "last-chance" }, { kind: "welcome" }, { kind: "confirmation" }, { kind: "test" }, { kind: "campaign", firstSend: true }]) {
+		assert.equal(inPool(100, message).length, 0, JSON.stringify(message));
+	}
+	for (const off of [null, {}, { name: "vip" }, { name: "vip", share: 0 }, { name: "Vip\r\nBcc: x@example.org", share: 100 }, { name: "", share: 100 }]) {
+		assert.equal(getPoolName({ pool: off, message: issue, to: readers[0] }), null, JSON.stringify(off));
+	}
+});
+
 test("transactional emails go to POST /sends for the tenant", () => {
 	const send = buildSend({ tenantId: "WbLcFd", email, uniqueArgs: getUniqueArgs({ ...message, kind: "test" }) });
 	assert.deepEqual(send, {
@@ -200,4 +223,12 @@ test("inject errors only retry what certainly wasn't sent", () => {
 	assert.equal(failure(["550 sending disabled"]).outcome, SEND_OUTCOMES.tenantPaused);
 	assert.equal(failure(["550 firewall: disposable"]).outcome, SEND_OUTCOMES.failed);
 	assert.equal(failure([]).outcome, SEND_OUTCOMES.failed);
+
+	const pool = failure(["reader@example.org: 550 5.7.1 X-Capsule-Pool is not a sending pool on this cluster"]);
+	assert.deepEqual([pool.outcome, pool.poolRefused, pool.hold], [SEND_OUTCOMES.failed, true, undefined], "nothing went out, and the tenant isn't held");
+	assert.equal(getInjectError(postshibaError(422, { error: "invalid" }, { detail: "X-Capsule-Pool vip has no IPs" })).poolRefused, true);
+	assert.equal(failure(["550 suppressed"]).poolRefused, undefined);
+	const held = failure(["550 operator_hold (X-Capsule-Pool vip)"]);
+	assert.deepEqual([held.outcome, held.hold, held.poolRefused], [SEND_OUTCOMES.tenantPaused, "operator_hold", undefined], "a hold stays a hold");
+	assert.equal(getInjectError(postshibaError(500)).poolRefused, undefined);
 });

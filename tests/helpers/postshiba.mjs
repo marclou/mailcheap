@@ -52,6 +52,8 @@ export function createFakePostshiba() {
 		failures: [],
 		// tenantId:email pairs on a tenant's suppression list.
 		suppressed: new Set(),
+		// IP pools attached to the bulk cluster with IPs in them: an email asking for another one is refused.
+		pools: new Set(["vip"]),
 		isDnsVisible: true,
 		// The team's side of GET /teams/:id/status; held tenants come from the tenants themselves.
 		team: { suspended: false, kyc_status: "approved", clusters_at_cap: [] },
@@ -111,6 +113,11 @@ export function createFakePostshiba() {
 		}
 		if (state.suppressed.has(`${credential.tenant_id}:${body.recipients[0].email}`)) {
 			return reply(200, { success_count: 0, fail_count: 1, failed_recipients: [body.recipients[0].email], errors: ["550 suppressed"] });
+		}
+		const pool = body.content.headers?.["X-Capsule-Pool"];
+		if (pool && !state.pools.has(pool)) {
+			const email = body.recipients[0].email;
+			return reply(200, { success_count: 0, fail_count: 1, failed_recipients: [email], errors: [`${email}: 550 5.7.1 X-Capsule-Pool is not a sending pool on this cluster`] });
 		}
 		state.injects.push({ username, tenantId: credential.tenant_id, body });
 		return reply(200, { success_count: 1, fail_count: 0, failed_recipients: [], errors: [] });

@@ -2,15 +2,14 @@
 
 import { startTransition, useActionState, useEffect } from "react";
 import { Link2Off, Loader2, MailCheck } from "lucide-react";
-import { confirmSubscription } from "@/app/confirm/actions";
 import CardNotice from "@/components/CardNotice";
 import { Button } from "@/components/ui/button";
+import { postLinkToken } from "@/lib/link-pages";
 
-// Confirms once the page's script runs, so a link scanner that only loads the page doesn't. No <form>: posted without
-// the script from this page, which sends no referrer, it would come with Origin: null, which Next.js refuses with an
-// error, and some scanners post forms that way.
+// Confirms once the page's script runs, so a link scanner that only loads the page doesn't (lib/link-pages.js). No
+// <form>, so nothing posts before the script does.
 export default function FormConfirm({ token, newsletterName, fromName, fromEmail, archiveUrl }) {
-	const [state, confirm, isPending] = useActionState(confirmSubscription.bind(null, token), null);
+	const [state, confirm, isPending] = useActionState(postLinkToken.bind(null, "/api/confirm", token), null);
 
 	useEffect(() => {
 		startTransition(confirm);
@@ -31,7 +30,7 @@ export default function FormConfirm({ token, newsletterName, fromName, fromEmail
 		);
 	}
 
-	if (state?.error) {
+	if (state?.error === "invalid") {
 		return (
 			<CardNotice icon={Link2Off} title="This link doesn't work">
 				It may be older than 30 days. Sign up again and use the newest confirmation email.
@@ -45,7 +44,11 @@ export default function FormConfirm({ token, newsletterName, fromName, fromEmail
 			spin={isPending}
 			title={`Confirm your subscription to ${newsletterName}`}
 		>
-			One click and the next issue lands in your inbox.
+			{state?.error === "busy"
+				? "Too many clicks from your network. Try again in a few minutes."
+				: state?.error
+					? "That didn't go through. Try again in a minute."
+					: "One click and the next issue lands in your inbox."}
 			<Button size="lg" disabled={isPending} onClick={() => startTransition(confirm)} className="mt-6 w-full">
 				{isPending ? "Confirming…" : "Confirm my subscription"}
 			</Button>

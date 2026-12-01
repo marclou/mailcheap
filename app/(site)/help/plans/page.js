@@ -6,6 +6,7 @@ import { SIGNUPS_PER_KEY, TRIAL_CONTACTS } from "@/lib/actions/contacts";
 import { LIMITS } from "@/lib/config";
 import { formatNumber, formatUsd } from "@/lib/format";
 import { getHelpHref, getHelpPageMetadata } from "@/lib/help";
+import { PLAN_REMINDER_DAYS } from "@/lib/plan-cancellation-rules";
 import { PLANS, YEARLY_MONTHS } from "@/lib/plans";
 import { SIGNUP_FORM_RATE_LIMITS } from "@/lib/signup-form";
 
@@ -42,12 +43,29 @@ export default function PlansPage() {
 				</tbody>
 			</table>
 			<p>
-				Sending more than {formatNumber(largest.emailsPerMonth)} emails a month? Chat with us for a price. There&apos;s no free trial.
+				Sending more than {formatNumber(largest.emailsPerMonth)} emails a month? Chat with us for a price.
+			</p>
+
+			<h2 id="first-payment">Your first payment</h2>
+			<p>
+				When you pick a plan, Stripe charges its first month or year, and your plan starts right away: sending, test emails, your
+				website and signup forms with their welcome and confirmation emails, imports, your own domain, API keys and AI assistants.
+				Its month or year counts from that day, and the <LinkApp href="/billing">billing page</LinkApp> shows your plan and what
+				you&apos;ve used.
+			</p>
+			<p>
+				Before your first issues, MailCheap looks at who sends your newsletter, and may ask you a few questions on your{" "}
+				<LinkApp href="/">overview</LinkApp>.{" "}
+				<Link href={getHelpHref("sending", "newsletter-review")}>Your newsletter&apos;s review</Link> If we can&apos;t take your
+				newsletter on board, or your account is blocked, while it&apos;s new, before your second issue goes out and before your plan
+				renews, we cancel your plan and refund your payment in full, without you having to ask: it&apos;s back on your card within 5
+				to 10 business days. Later, a block pauses your plan&apos;s billing instead, as below.
 			</p>
 
 			<h2 id="emails">What counts as an email</h2>
 			<p>
-				Every email MailCheap sends for you: issues, last-chance emails, test emails, and welcome and confirmation emails. An issue
+				Every email MailCheap sends for you: issues, <Link href={getHelpHref("automations")}>automation</Link> emails, last-chance
+				emails, test emails, and welcome and confirmation emails. An issue
 				sent to 1,000 subscribers is 1,000 emails. The count starts over every month, on the day your plan started. The{" "}
 				<LinkApp href="/billing">billing page</LinkApp> and the <LinkApp href="/">overview</LinkApp> show how many you&apos;ve used.
 			</p>
@@ -68,22 +86,25 @@ export default function PlansPage() {
 				<li>
 					Once the month&apos;s emails are used up, welcome emails pause too, and people who join meanwhile don&apos;t get one later.
 				</li>
+				<li>Automation emails wait, and go out as soon as you upgrade or your next month starts: nobody misses one.</li>
 				<li>With more active contacts than your plan allows, sending waits until you upgrade.</li>
 			</ul>
 
 			<h2 id="signup-limits">Signup limits</h2>
 			<p>
 				So that a script or a leaked API key can&apos;t flood strangers&apos; inboxes, signups have limits that grow with your plan.
-				Past a newsletter&apos;s signup emails, people who sign up get no welcome or confirmation email until it slows down. Past the
-				others, new signups are refused for a while: API signups count each <LinkApp href="/api-keys">API key</LinkApp>, and the whole
+				Past a newsletter&apos;s signup emails, people who sign up get no welcome or confirmation email until it slows down, and past
+				its confirmation emails of the last 24 hours, new signups join without one until there&apos;s room again. Past the others,
+				new signups are refused for a while: API signups count each <LinkApp href="/api-keys">API key</LinkApp>, and the whole
 				account with AI assistants and contacts added by hand, and form signups come from a newsletter&apos;s{" "}
-				<LinkApp href="/newsletters/form">form for your site</LinkApp>. You get an email when one is reached.
+				<LinkApp href="/newsletters/form">signup forms</LinkApp>. You get an email when one is reached.
 			</p>
 			<table>
 				<thead>
 					<tr>
 						<th>Plan</th>
 						<th>Signup emails every 10 minutes</th>
+						<th>Confirmation emails a day</th>
 						<th>API signups an hour</th>
 						<th>Form signups every 10 minutes</th>
 					</tr>
@@ -93,35 +114,54 @@ export default function PlansPage() {
 						<tr key={id}>
 							<td>{name}</td>
 							<td>{formatNumber(LIMITS.welcomeEmailsPer10Minutes * signupScale)}</td>
+							<td>{formatNumber(LIMITS.confirmationEmailsPerDay * signupScale)}</td>
 							<td>{formatNumber(SIGNUPS_PER_KEY.limit * signupScale)}</td>
 							<td>{formatNumber(SIGNUP_FORM_RATE_LIMITS.perNewsletter.limit * signupScale)}</td>
 						</tr>
 					))}
 				</tbody>
 			</table>
+			<p>
+				Each limit counts the last 10 minutes, hour or 24 hours, so room comes back as the oldest ones age, with no reset at
+				midnight. Through the API or an AI assistant, get_newsletter shows a newsletter&apos;s signup and confirmation email limits
+				and what&apos;s left of them.
+			</p>
 
 			<h2 id="without-a-plan">Without a plan</h2>
 			<p>
 				You can set up your newsletter, write and preview drafts, upload pictures, and add {TRIAL_CONTACTS.limit} contacts a day by
-				hand. Sending, test emails, imports, exports, your own domain, API keys and AI assistants need a plan, and so do your website
-				and its signup form, which go online with your plan.
+				hand, and build automations. Sending, test emails, turning on automations, imports, exports, your own domain, API keys and AI
+				assistants need a plan, and so do your website and its signup form, which go online with your plan.
 			</p>
 
 			<h2 id="change">Changing or canceling</h2>
 			<p>
-				Change your plan from the <LinkApp href="/billing">billing page</LinkApp>, anytime: Stripe shows what you&apos;ll pay before
-				you confirm, in US dollars. The same
-				page opens Stripe&apos;s portal for your card, invoices and cancellation.
+				Change your plan anytime with Change plan, on your plan on the <LinkApp href="/billing">billing page</LinkApp>: Stripe shows
+				what you&apos;ll pay before you confirm, in US dollars. Manage billing, on the same page, opens Stripe&apos;s portal for your
+				card and invoices.
 			</p>
 			<p>
-				When you cancel, your plan runs until the end of the month or year you paid for. Then sending stops, and your newsletter,
-				subscribers and issues are kept for when you come back. Partial months and years aren&apos;t refunded. If a payment fails,
-				your account keeps working while Stripe tries your card again. If your card&apos;s bank reports a payment as unauthorized,
-				we refund it and end the plan it paid for.
+				To cancel your plan, use <LinkApp href="/billing/cancel">Cancel plan</LinkApp> on the billing page. It shows what
+				stops when your plan ends, with your own numbers, and asks what&apos;s making you leave, which you can skip. One click
+				cancels it, and we email you to confirm, then again the day it ends.
 			</p>
 			<p>
-				While your account is blocked, your plan isn&apos;t billed and can&apos;t change, and it ends if the block lasts{" "}
-				{BLOCKED_PLAN_DAYS} days.{" "}
+				Your plan then runs until the end of the month or year you paid for, and everything works until then. Until that day, Keep
+				my plan, on the billing page and at the top of every other page of the dashboard, undoes it in one click. Not sure yet?
+				Remind me instead, on the cancel page, emails you {PLAN_REMINDER_DAYS} days before your plan renews, so you don&apos;t have
+				to cancel to avoid a surprise charge.
+			</p>
+			<p>
+				When your plan ends, sending stops, your website and signup forms go offline, and API keys and AI assistants stop working.
+				Your newsletter, subscribers and issues are kept for when you come back: pick a plan, and everything is back as it was.
+				Export your contacts before then if you need them elsewhere. Partial months and years aren&apos;t refunded. If a payment
+				fails, your account keeps working while Stripe tries your card again. If your card&apos;s bank reports a payment as
+				unauthorized, we refund it and end the plan it paid for.
+			</p>
+			<p>
+				While your account is blocked, your plan isn&apos;t billed and can&apos;t change: you can still cancel it, and keep it once
+				it&apos;s unblocked. It ends if the block lasts {BLOCKED_PLAN_DAYS} days. A new account&apos;s plan is canceled and refunded in
+				full instead, as <Link href="#first-payment">your first payment</Link> says.{" "}
 				<Link href={getHelpHref("deliverability", "blocks")}>When an account is blocked</Link>
 			</p>
 			<p>

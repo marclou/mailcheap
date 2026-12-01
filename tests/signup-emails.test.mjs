@@ -124,17 +124,22 @@ test("the list cleanup page saves the newsletter's own last-chance email; the bu
 	assert.equal((await find()).lastChance.subject, "", "Use the built-in email keeps no copy of it");
 });
 
-test("the list cleanup page shows the last-chance email while the cleanup is on, and the domains it stopped without a credit line", async () => {
+test("the list cleanup page shows the last-chance email while the cleanup is on, always on MailCheap Cloud, and the domains it stopped without a credit line", async () => {
 	const user = await customer("cleanup-render@example.com");
 	await m.Newsletter.updateOne({ accountId: user.accountId, _id: user.newsletterId }, { $set: { "cleanup.enabled": true } });
 	const CleanupPage = (await import("../app/(app)/newsletters/cleanup/page.js")).default;
-	const render = () => withEnv({ STOPFORUMSPAM_COMMERCIAL_OK: "1" }, async () => renderToStaticMarkup(await as(user, () => CleanupPage())));
+	const render = (env = {}) => withEnv({ STOPFORUMSPAM_COMMERCIAL_OK: "1", ...env }, async () => renderToStaticMarkup(await as(user, () => CleanupPage())));
 	const page = await render();
 	assert.ok(page.includes("Last-chance email") && page.includes('name="lastChanceSubject"'));
 	assert.ok(page.includes('value="Do you still want cleanup-render?"'), "the built-in one until it's written");
 	assert.ok(page.includes("Contacts on a known spam domain stop getting issues at once"));
 	assert.ok(!/stopforumspam/i.test(page), "no credit line");
 
+	assert.ok(!page.includes('name="cleanupEnabled"'), "no switch on MailCheap Cloud");
+
 	await m.Newsletter.updateOne({ accountId: user.accountId, _id: user.newsletterId }, { $set: { "cleanup.enabled": false } });
-	assert.ok(!(await render()).includes('name="lastChanceSubject"'), "off, it's hidden and nothing of it is sent");
+	assert.ok((await render()).includes('name="lastChanceSubject"'), "stored off from before, still on");
+	const server = await render({ MAILCHEAP_CLOUD: "", ALLOWED_EMAILS: "cleanup-render@example.com" });
+	assert.ok(server.includes('name="cleanupEnabled"'), "a server can turn it off");
+	assert.ok(!server.includes('name="lastChanceSubject"'), "off, it's hidden and nothing of it is sent");
 });

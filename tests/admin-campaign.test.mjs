@@ -144,6 +144,41 @@ test("a draft's check at its review step shows as one that holds nothing yet, wi
 	assert.ok(clean.includes("Passed") && clean.includes("Capitals read as shouting to spam filters."), "the tips its owner saw");
 });
 
+test("a send the check holds says how long its domain's Gmail readers wait if it goes on, and nothing once they don't", async () => {
+	const db = mongoose.connection.db;
+	const domain = "held-notes.example.com";
+	const { insertedId: newsletterId } = await db.collection("newsletters").insertOne({
+		accountId: customer.accountId,
+		name: "Held notes",
+		slug: "held-notes-admin",
+		fromEmail: `jane@${domain}`,
+		sendingDomain: domain,
+	});
+	const { insertedId } = await db.collection("campaigns").insertOne({
+		accountId: customer.accountId,
+		newsletterId,
+		subject: "Held issue",
+		format: "html",
+		html: "<p>Hello</p>",
+		status: "paused",
+		pauseCode: "send_review",
+		sendCheck: { holdReason: "Gmail opened 3.3% of its first 300 emails (under 10.0%)" },
+		source: "api",
+		startedAt: new Date(),
+		stats: { recipients: 600, sent: 300, delivered: 300, opened: 10, clicked: 0, bounced: 0, complained: 0, unsubscribed: 0 },
+	});
+	const tomorrow = new Date((Math.floor(Date.now() / (24 * HOUR_MS)) + 1) * 24 * HOUR_MS);
+	await db.collection("senderdomains").insertOne({ accountId: customer.accountId, domain, startedAt: new Date(), restartAt: tomorrow, restartCap: 200, restartWhy: "check" });
+
+	const held = renderToStaticMarkup(await as(admin, () => open(insertedId)));
+	assert.ok(held.includes("Gmail opened 3.3% of its first 300 emails") && held.includes("Let it go on"));
+	assert.match(held, /If it goes on, Gmail readers on held-notes\.example\.com wait \d+ (minutes?|hours?), and other inboxes get it at once\./);
+
+	await db.collection("senderdomains").updateOne({ accountId: customer.accountId, domain }, { $set: { restartAt: new Date(Date.now() - HOUR_MS) } });
+	const later = renderToStaticMarkup(await as(admin, () => open(insertedId)));
+	assert.ok(later.includes("Let it go on") && !later.includes("Gmail readers on"), "once its day came");
+});
+
 test("looking at the email counts as no open or click: tracking is stripped and no message changes", async () => {
 	const before = await mongoose.connection.db.collection("messages").find({ _id: { $in: messageIds } }).toArray();
 	const markup = renderToStaticMarkup(await as(admin, () => open(campaignId)));

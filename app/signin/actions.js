@@ -6,14 +6,14 @@ import { findUserByEmail } from "@/lib/accounts";
 import { notifyActivity } from "@/lib/alerts";
 import { SIGNIN_NOT_ALLOWED_MESSAGE, SIGNUP_ERRORS, getAuth, getAuthCallContext, getSignupError, isGoogleEnabled, sendSigninCodeEmail } from "@/lib/auth";
 import { isBotRequest } from "@/lib/bot-check";
-import { isCloud, isEmailAllowed } from "@/lib/config";
+import { getReviewSignin, isCloud, isEmailAllowed } from "@/lib/config";
 import { getDomainLists } from "@/lib/domain-lists";
 import { classifyDomain } from "@/lib/domain-reputation";
 import { getCanonicalEmail } from "@/lib/email-aliases";
 import { getEmailSuggestion } from "@/lib/email-typos";
 import { findDomainsWithoutMail } from "@/lib/mail-domains";
 import { isExpiredOAuthQuery, readOAuthQueryField } from "@/lib/oauth-rules";
-import { getClientIp, isRateLimited } from "@/lib/rate-limit";
+import { countLeft, getClientIp, isRateLimited } from "@/lib/rate-limit";
 import { rememberNewsletter } from "@/lib/selected-newsletter";
 import { acceptInvitation, findInvitation, isSameInbox } from "@/lib/team";
 import { normalizeEmail, toSafeNextPath } from "@/lib/validation";
@@ -25,9 +25,12 @@ const DAILY_CODES_PER_IP = { name: "signin-code-ip-day", limit: 30, window: "1 d
 const DAILY_CODES_PER_EMAIL = { name: "signin-code-email-day", limit: 10, window: "1 d" };
 // Each code also dies after 3 wrong tries (Better Auth's emailOTP).
 const CHECKS_PER_IP = { name: "signin-check-ip", limit: 30, window: "15 m" };
+// The review address's code never changes (lib/config.js getReviewSignin), so its wrong tries also count over a month.
+const REVIEW_MISSES = { name: "signin-review-misses", limit: 20, window: "30 d" };
 const CODE_PATTERN = /^\d{6}$/;
 const CODE_FAILED_MESSAGE = "Couldn't send the code. Try again in a minute.";
 const OAUTH_EXPIRED_MESSAGE = "This sign-in link expired. Go back to the app and connect MailCheap again.";
+const WRONG_CODE_MESSAGE = "This code is wrong or expired";
 
 // The allowlist and the address's checks come after the rate limits, so the form can't be used to test addresses
 // quickly.
@@ -88,6 +91,8 @@ export async function verifySigninCode(_state, formData) {
 		return { email, error: "Too many tries. Try again in 15 minutes." };
 	}
 	if (!isEmailAllowed(email)) return { email, error: SIGNIN_NOT_ALLOWED_MESSAGE };
+	const isReview = getReviewSignin()?.email === email;
+	if (isReview && (await countLeft({ ...REVIEW_MISSES, key: email })) === 0) return { email, error: WRONG_CODE_MESSAGE };
 	const oauthQuery = readOAuthQueryField(formData.get("oauth_query"));
 	const token = String(formData.get("invitation") ?? "");
 	const found = oauthQuery ? null : await findInvitation(token);
@@ -106,7 +111,9 @@ export async function verifySigninCode(_state, formData) {
 	} catch (error) {
 		const refusal = getSignupError(error?.body?.code);
 		if (refusal) return { email, error: refusal };
-		return { email, error: isExpiredOAuthQuery(error) ? OAUTH_EXPIRED_MESSAGE : "This code is wrong or expired" };
+		if (isExpiredOAuthQuery(error)) return { email, error: OAUTH_EXPIRED_MESSAGE };
+		if (isReview) await isRateLimited({ ...REVIEW_MISSES, key: email });
+		return { email, error: WRONG_CODE_MESSAGE };
 	}
 	await notifyActivity(["New sign-in", email], { withUserAgent: true });
 	if (invitation && signedIn?.user) {

@@ -39,11 +39,16 @@ export default function DesignPage() {
 			<p>Customize, on the theme you use, changes it with your website and an email shown as you go:</p>
 			<ul>
 				<li>
-					<strong>Colors</strong>: the page, the text and the accent, for buttons and links, in light and in dark. Light and Dark,
-					above them, pick which ones you change, and the website and the email show those. Every other shade comes from these
-					three. An accent changed in one mode only, like your brand&apos;s color, follows into the other, a little lighter or
-					darker where its page needs it. When the accent is too light to read as text, links keep the text color and the accent
-					underlines them.
+					<strong>Appearance</strong>: who sees which colors. Auto shows each reader the light or the dark ones, as their device
+					is set. Light or Dark shows everyone those, on your website and in your emails.{" "}
+					<Link href={getHelpHref("design", "dark-mode")}>Dark mode</Link>
+				</li>
+				<li>
+					<strong>Colors</strong>: the page, the text and the accent, for buttons and links, in light and in dark. On Auto, the
+					light and the dark ones show together, and the website and the email show the mode of the ones you change. The sun and
+					the moon above them switch it too, without changing anything. Every other shade comes from these three. An accent
+					changed in one mode only, like your brand&apos;s color, follows into the other, a little lighter or darker where its page
+					needs it. When the accent is too light to read as text, links keep the text color and the accent underlines them.
 				</li>
 				<li>
 					<strong>Fonts</strong>: one for headings and one for text, out of {THEME_FONTS.length}:{" "}
@@ -69,7 +74,7 @@ export default function DesignPage() {
 			</ul>
 			<p>
 				Save with the bar at the bottom, or discard. Reset takes the theme back to how it comes. Applying another theme starts from
-				that one: your changes to the one before go.
+				that one: your changes to the one before go. Both keep your appearance.
 			</p>
 
 			<h2 id="where">Where it shows</h2>
@@ -95,20 +100,32 @@ export default function DesignPage() {
 			</p>
 
 			<h2 id="dark-mode">Dark mode</h2>
+			<p>Every theme comes in light and dark, and its appearance, in Customize, says who sees which:</p>
+			<ul>
+				<li>
+					<strong>Auto</strong>, where themes start: your website shows each reader the colors of the mode their device uses, and
+					the buttons at the bottom of every page switch it between System, Light and Dark. Their browser remembers the choice.
+				</li>
+				<li>
+					<strong>Light</strong> or <strong>Dark</strong>: everyone sees those colors, on your website and in your emails, and your
+					website has no buttons to switch.
+				</li>
+			</ul>
 			<p>
-				Every theme comes in light and dark. Your website shows each reader the one their device uses, and the buttons at the
-				bottom of every page switch it between System, Light and Dark: their browser remembers the choice. The Design page shows
-				the themes in the dashboard&apos;s own mode.
+				The Design page shows each theme as readers who can&apos;t pick get it: in your appearance&apos;s mode, or on Auto in the mode
+				it&apos;s made for, light, and dark for {presets.find(({ mode }) => mode === "dark")?.name}. In Customize, the sun and the
+				moon show the other.
 			</p>
 			<p>
-				Your emails follow your readers&apos; devices too. Apple Mail and Outlook show your theme&apos;s light colors in light mode and
-				its dark colors in dark mode. Gmail&apos;s apps show the light colors and darken them on their own when the phone is in dark
-				mode, and Gmail on a computer shows the light colors. An HTML block keeps the colors written in it. The previews show your
-				emails in light, and the customizer in the mode you pick.
+				On Auto, your emails follow your readers&apos; devices too. Apple Mail and Outlook show your theme&apos;s light colors in light
+				mode and its dark colors in dark mode. Gmail&apos;s apps show the light colors and darken them on their own when the phone is
+				in dark mode, and Gmail on a computer shows the light colors. With Light or Dark, your emails are written in those colors
+				for everyone, which Gmail&apos;s apps can still adjust in dark mode. An HTML block keeps the colors written in it. The
+				previews show your emails as a mail app in light mode does, and the customizer in the mode it shows.
 			</p>
 			<p>
-				The form for your site and the pictures link previews show keep the colors of the mode a theme is made for: light, and
-				dark for {presets.find(({ mode }) => mode === "dark")?.name}.
+				Your signup forms and the pictures link previews show take the colors of your appearance&apos;s mode, or on Auto of
+				the mode a theme is made for.
 			</p>
 
 			<h2 id="api">From the API and AI assistants</h2>

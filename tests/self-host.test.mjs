@@ -195,7 +195,7 @@ describe("billing is off", () => {
 		await addAuthor(user, newsletterId);
 		const lastSentAt = new Date(Date.now() - 90 * 86_400_000);
 		await m.Contact.insertMany(
-			Array.from({ length: 300 }, (_, index) => ({ accountId: user.accountId, newsletterId, email: `mailcheap-test-blast-${index}@gmail.com`, status: "active", lastSentAt }))
+			Array.from({ length: 300 }, (_, index) => ({ accountId: user.accountId, newsletterId, email: `mailcheap-test-blast-${index}@gmail.com`, status: "active", lastSentAt, lastIssueAt: lastSentAt }))
 		);
 		const id = (await as(user, () => catchRedirect(m.campaigns.createCampaign(newsletterId)))).split("/").at(-1);
 		await as(user, () => m.campaigns.saveCampaign(id, { subject: "Issue", previewText: "This week", body: "<p>Hello</p>" }));

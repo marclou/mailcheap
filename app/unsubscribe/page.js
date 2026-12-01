@@ -1,6 +1,7 @@
 import { CircleAlert, Link2Off, MailCheck, MailX } from "lucide-react";
 import StyleTheme from "@/components/StyleTheme";
 import { Button } from "@/components/ui/button";
+import { UNSUBSCRIBABLE_STATUSES } from "@/lib/contact-status";
 import { connectDb } from "@/lib/db";
 import { findNewsletterAnywhere } from "@/lib/public-newsletters";
 import { verifyUnsubscribeToken } from "@/lib/unsubscribe";
@@ -12,8 +13,6 @@ export const metadata = {
 	robots: { index: false, follow: false },
 	referrer: "no-referrer",
 };
-
-const SUBSCRIBED_STATUSES = ["active", "dormant"];
 
 export default async function UnsubscribePage({ searchParams }) {
 	const { token, status } = await searchParams;
@@ -61,7 +60,7 @@ async function getSubscription({ contactId, newsletterId }) {
 		return {
 			newsletterName: newsletter?.name,
 			theme: newsletter?.theme,
-			isSubscribed: !contact || SUBSCRIBED_STATUSES.includes(contact.status),
+			isSubscribed: !contact || UNSUBSCRIBABLE_STATUSES.includes(contact.status),
 		};
 	} catch (error) {
 		console.error("[unsubscribe] Could not load the subscription:", error.message);

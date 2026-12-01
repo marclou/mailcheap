@@ -101,6 +101,8 @@ describe("clicks per link", () => {
 			ButtonClickMap: (await import("../components/ButtonClickMap.jsx")).default,
 			Campaign: (await import("../models/Campaign.js")).default,
 			CampaignLink: (await import("../models/CampaignLink.js")).default,
+			Contact: (await import("../models/Contact.js")).default,
+			events: await import("../lib/email-events.js"),
 			Message: (await import("../models/Message.js")).default,
 			Newsletter: (await import("../models/Newsletter.js")).default,
 		};
@@ -121,6 +123,7 @@ describe("clicks per link", () => {
 			)
 		);
 		user.newsletterId = url.split("/").at(-1);
+		user.slug = slug;
 		await addAuthor(user);
 		const rows = Array.from({ length: contacts }, (_, index) => ({ email: `reader${index}@${slug}.example.org`, status: "active" }));
 		await as(user, () => m.contacts.importContacts({ newsletterId: user.newsletterId, consent: true, rows }));
@@ -144,6 +147,11 @@ describe("clicks per link", () => {
 	function trackedLinks(email) {
 		const tokens = [...String(email.html).matchAll(/href="[^"]*\/c\/([^"]+)"/g)].map(([, token]) => token);
 		return new Map(tokens.map((token) => [readClickToken(token).url, token]));
+	}
+
+	// Where a link written without a query leads: its page, with the newsletter's and the issue's UTM parameters.
+	function tagged(user, campaign, url) {
+		return `${url}?utm_source=${user.slug}&utm_medium=email&utm_campaign=${campaign.archiveSlug}`;
 	}
 
 	async function click(token, userAgent = BROWSER) {
@@ -180,11 +188,12 @@ describe("clicks per link", () => {
 		assert.ok(![...first.keys()].some((url) => url.includes("unsubscribe")), "the unsubscribe link isn't tracked");
 		await m.Message.updateMany({ accountId: user.accountId, campaignId: id }, { $set: { sentAt: new Date(Date.now() - 3_600_000) } });
 
+		const [again, shop] = ["https://example.com/story", "https://example.com/shop"].map((url) => tagged(user, campaign, url));
 		assert.equal((await click(first.get(story))).headers.get("location"), story, "still redirects with its parameters");
 		await click(first.get(story));
-		await click(first.get("https://example.com/story"));
-		await click(first.get("https://example.com/shop"));
-		await click(second.get("https://example.com/story"));
+		await click(first.get(again));
+		assert.equal((await click(first.get(shop))).headers.get("location"), shop, "with the issue's UTM parameters");
+		await click(second.get(again));
 		await click(third.get(story), "Mozilla/5.0 (compatible; Barracuda Sentinel)");
 
 		const links = await m.CampaignLink.find({ accountId: user.accountId, campaignId: id }).sort({ clickers: -1 }).lean();
@@ -212,6 +221,41 @@ describe("clicks per link", () => {
 		assert.equal(result.comparison, null, "a first issue has nothing to compare with");
 	});
 
+	test("a link with a field in its address takes each reader to their own page, on the site it's written for, and counts as one link", async () => {
+		const user = await customer("clickfield@example.com", 3);
+		const names = { "reader0@clickfield.example.org": "Ana", "reader2@clickfield.example.org": "https://elsewhere.example.net/x" };
+		for (const [email, firstName] of Object.entries(names)) await m.Contact.updateOne({ accountId: user.accountId, email }, { $set: { firstName } });
+		const written = "https://example.com/invite/{{first_name|new}}?from=issue";
+		const { id, emails } = await sendIssue(user, `<p><a href="${written}">Your invite</a></p>`);
+		await m.Message.updateMany({ accountId: user.accountId, campaignId: id }, { $set: { sentAt: new Date(Date.now() - 3_600_000) } });
+		const go = async (reader) => (await click(trackedLinks(emails.find(({ to }) => to === `${reader}@clickfield.example.org`)).get(written))).headers.get("location");
+
+		assert.equal(await go("reader0"), "https://example.com/invite/Ana?from=issue");
+		assert.equal(await go("reader1"), "https://example.com/invite/new?from=issue", "without a name, its fallback");
+		assert.equal(await go("reader2"), "https://example.com/invite/new?from=issue", "a value never takes a link elsewhere");
+		const token = trackedLinks(emails[0]).get(written);
+		const head = await m.clickRoute.HEAD(new Request(`http://localhost:3000/c/${token}`, { method: "HEAD" }), { params: Promise.resolve({ token }) });
+		assert.match(head.headers.get("location"), /^https:\/\/example\.com\/invite\/(Ana|new)\?from=issue$/, "a link checker gets the same page");
+
+		const links = await m.CampaignLink.find({ accountId: user.accountId, campaignId: id }).lean();
+		assert.deepEqual(links.map(({ clicks, clickers }) => [clicks, clickers]), [[3, 3]], "one link, whoever clicks it");
+
+		const message = await m.Message.findOne({ accountId: user.accountId, campaignId: id }).lean();
+		const fill = (url, values) => m.events.fillTrackedLink(url, values ? { ...message, contactId: null, ...values } : message);
+		await m.Contact.updateOne({ accountId: user.accountId, _id: message.contactId }, { $set: { firstName: "8443" } });
+		assert.equal(await fill("https://example.com:{{first_name|443}}/a"), "https://example.com/a", "nor to another port of the site the check read");
+		assert.equal(await fill("https://example.com/{{first_name|new}}"), "https://example.com/8443");
+		assert.equal(await fill(written, {}), "https://example.com/invite/new?from=issue", "a reader who is gone gets the fallback");
+		assert.equal(await m.events.fillTrackedLink(written, null), written, "without its message, as written");
+		await m.Contact.updateOne({ accountId: user.accountId, _id: message.contactId }, { $set: { email: "ana+news@clickfield.example.org" } });
+		assert.equal(
+			await fill("https://forms.example.net/r/abc?email={{email}}"),
+			"https://forms.example.net/r/abc?email=ana%2Bnews%40clickfield.example.org",
+			"a form gets each reader's address, encoded for the link"
+		);
+		assert.equal(await fill("https://{{first_name|a b}}/x"), "https://{{first_name|a b}}/x", "an address that can't be read goes on as written");
+	});
+
 	test("the report's click map gets each clicked link's count, and the key of its clicks on every link its email has", async () => {
 		const user = await customer("clickmap@example.com", 2);
 		const { id, emails } = await sendIssue(
@@ -222,7 +266,8 @@ describe("clicks per link", () => {
 		const [first, second] = emails.map(trackedLinks);
 		const page = [...first.keys()].find((url) => !url.startsWith("https://example.com/"));
 		assert.match(page, /\/p\//, "its emails link its page");
-		await click(first.get("https://example.com/story"));
+		const sent = await m.Campaign.findOne({ accountId: user.accountId, _id: id }).lean();
+		await click(first.get(tagged(user, sent, "https://example.com/story")));
 		await click(first.get(page));
 		await click(second.get("https://example.com/story?utm_source=mailcheap"));
 

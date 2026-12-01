@@ -9,7 +9,7 @@ import { SHARE_IMAGE_SIZE } from "@/lib/archive-seo";
 import { formatDate, formatNumber } from "@/lib/format";
 import { readLogo } from "@/lib/og-image";
 import { getIssueBackground, getShareCardColors } from "@/lib/share-card";
-import { THEME_MODES, resolveTheme } from "@/lib/themes";
+import { THEME_MODES, getPreset, getPresetMode, resolveTheme } from "@/lib/themes";
 
 const [geistRegular, geistSemiBold] = await Promise.all([
 	readFile(join(process.cwd(), "assets/fonts/Geist-Regular.ttf")),
@@ -20,8 +20,9 @@ const FONTS = [
 	{ name: "Geist", data: geistSemiBold, weight: 600, style: "normal" },
 ];
 
-// Share card for the archive home, and for issues that have no thumbnail of their own: in the mode the theme is made
-// for, or ?m= another of its modes, which the website shows its readers in that mode.
+// Share card for the archive home, and for issues that have no thumbnail of their own: in the mode the preset is made
+// for, or ?m= another of its modes, which the website shows its readers in that mode, or everyone when the appearance
+// gives them all that one (lib/archive-seo.js).
 export async function GET(request, { params }) {
 	const { slug } = await params;
 	const newsletter = await getArchiveNewsletter(slug);
@@ -37,7 +38,7 @@ export async function GET(request, { params }) {
 	const domain = new URL(getArchiveUrls(newsletter).siteIndex).host;
 	const footer = issue ? formatDate(getIssueDate(issue)) : readers >= 100 ? `Join ${formatNumber(readers)} readers` : "";
 	const theme = resolveTheme(newsletter.theme);
-	const mode = THEME_MODES.includes(askedMode) ? askedMode : theme.mode;
+	const mode = THEME_MODES.includes(askedMode) ? askedMode : getPresetMode(getPreset(theme.id));
 
 	return new ImageResponse(
 		<ImageShareCard

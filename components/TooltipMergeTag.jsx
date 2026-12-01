@@ -2,14 +2,15 @@
 
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import { UserRound } from "lucide-react";
+import { AtSign, UserRound } from "lucide-react";
 import IconField from "@/components/IconField";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { FIRST_NAME_KEY, SAMPLE_FIRST_NAME, formatMergeValue, inSentence } from "@/lib/merge-tags";
+import { EMAIL_KEY, FIRST_NAME_KEY, SAMPLE_EMAIL, SAMPLE_FIRST_NAME, formatMergeValue, inSentence } from "@/lib/merge-tags";
 
 // Long enough that a pointer passing over a tag on its way elsewhere shows nothing.
 const DELAY_MS = 400;
 const FIRST_NAME = { key: FIRST_NAME_KEY, label: "First name", type: "text" };
+const EMAIL = { key: EMAIL_KEY, label: "Email address", type: "email" };
 // How much of the tag's sentence the examples quote, in words on each side: about what fits on their line.
 const WORDS_BEFORE = 2;
 const WORDS_AFTER = 1;
@@ -60,7 +61,7 @@ export default function TooltipMergeTag({ editor, contactFields }) {
 		};
 	}, [editor]);
 
-	const field = tag && (tag.key === FIRST_NAME_KEY ? FIRST_NAME : contactFields.find(({ key }) => key === tag.key));
+	const field = tag && (tag.key === FIRST_NAME_KEY ? FIRST_NAME : tag.key === EMAIL_KEY ? EMAIL : contactFields.find(({ key }) => key === tag.key));
 	return createPortal(
 		<Tooltip open={isOpen && Boolean(field)} onOpenChange={(open) => !open && setIsOpen(false)}>
 			<TooltipTrigger asChild>
@@ -83,6 +84,8 @@ export function ContentMergeTag({ field, fallback, before = "", after = "" }) {
 			<span className="flex items-center gap-1.5 font-medium">
 				{field.key === FIRST_NAME_KEY ? (
 					<UserRound aria-hidden="true" className="size-3.5 shrink-0" />
+				) : field.key === EMAIL_KEY ? (
+					<AtSign aria-hidden="true" className="size-3.5 shrink-0" />
 				) : (
 					<IconField type={field.type} className="size-3.5 shrink-0" />
 				)}
@@ -161,10 +164,11 @@ function readPill(editor, pill) {
 	return { key: pill.dataset.key, fallback: pill.dataset.fallback ?? "", ...context, rect: { left, top, width, height } };
 }
 
-// What Jane, the sample reader, could have: a first name, or a number or a date as emails print them. Text could be
-// anything.
+// What Jane, the sample reader, could have: a first name, an address, or a number or a date as emails print them. Text
+// could be anything.
 function getExample({ key, type }) {
 	if (key === FIRST_NAME_KEY) return SAMPLE_FIRST_NAME;
+	if (key === EMAIL_KEY) return SAMPLE_EMAIL;
 	if (type === "number") return formatMergeValue("number", 1250);
 	if (type === "date") return formatMergeValue("date", "1991-04-12");
 	return null;

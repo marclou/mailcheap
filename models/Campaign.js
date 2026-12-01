@@ -27,6 +27,11 @@ const campaignSchema = new mongoose.Schema(
 		// Why a send paused itself; a code from lib/account-state.js when the account or plan stopped it.
 		pauseReason: { type: String },
 		pauseCode: { type: String },
+		// When the review of who sends its newsletter held it (lib/sender-review.js): an approval sends the latest one held.
+		heldAt: { type: Date },
+		// The email provider's hold on it lifted and it went on by itself (lib/postshiba-status.js): it doesn't again for a
+		// day, so a hold that comes back can't pause and resume it every hour.
+		providerResumedAt: { type: Date },
 		// Its owner resumed it from a pause for its bounce or complaint rates: from then on, only the block level
 		// stops it (lib/rate-levels.js).
 		ratesAcceptedAt: { type: Date },
@@ -45,9 +50,31 @@ const campaignSchema = new mongoose.Schema(
 			imageUrl: { type: String },
 			showInEmails: { type: Boolean },
 		},
+		// Who it's from as its send started: renaming the newsletter or changing its address mid-send doesn't change who
+		// its emails come from.
+		sentFrom: {
+			name: { type: String },
+			fromName: { type: String },
+			fromEmail: { type: String },
+			replyTo: { type: String },
+		},
+		// MailCheap Cloud's check during its send (lib/sending.js checkSend): when it reads the send again, why it last held it
+		// for an admin (for the admins only), when an admin let it go on, whose numbers until then it doesn't judge again, and
+		// when an admin ended it where it stopped instead.
+		sendCheck: {
+			checkAt: { type: Date },
+			holdReason: { type: String, trim: true },
+			releasedAt: { type: Date },
+			endedAt: { type: Date },
+			// When the check sent its Gmail readers to the next day (lib/sending.js deferCampaignGmail).
+			gmailPausedAt: { type: Date },
+			// When the check had the rest of it go to its readers only (lib/sending.js narrowSend), once a send.
+			readersOnlyAt: { type: Date },
+		},
 		// Contacts never mailed before go out in steps (lib/first-send.js): how many each step sends, the last the rest,
 		// the step out so far, the first's size, how many still wait, when the next check is, and when the last one passed.
-		// Sends from before had a single slice, and restHours in a spread send.
+		// since: when its owner last resumed it after a step over the pause level, the steps after judged on what went out
+		// from then. Sends from before had a single slice, and restHours in a spread send.
 		firstSend: {
 			steps: { type: [Number], default: undefined },
 			step: { type: Number },
@@ -55,10 +82,18 @@ const campaignSchema = new mongoose.Schema(
 			held: { type: Number },
 			checkAt: { type: Date },
 			checkedAt: { type: Date },
+			since: { type: Date },
+			// Its steps count the new contacts the account's other sends emailed since then (lib/sending.js).
+			accountSince: { type: Date },
 			restHours: { type: Number },
 		},
 		source: { type: String, default: "dashboard" },
 		scheduledAt: { type: Date },
+		// When a delivery of its scheduled send's job started it (lib/scheduling.js): another one meanwhile waits.
+		scheduleClaimedAt: { type: Date },
+		// The IANA time zone it was last scheduled in, whose clock the dashboard shows its time on. scheduledAt alone says
+		// when it goes out.
+		timeZone: { type: String },
 		startedAt: { type: Date },
 		// A send that doesn't go out at once: about when its last email goes, its first-send steps' checks or a new
 		// domain's later day for Gmail included (lib/sending.js). spreadHours: the hours sends from before were spread over.
@@ -101,8 +136,10 @@ const campaignSchema = new mongoose.Schema(
 			delivered: counter,
 			bounced: counter,
 			complained: counter,
-			// Refused by Gmail as likely unsolicited (models/Message.js refusedAt), still counted as sent.
+			// Refused as spam by their inbox (models/Message.js refusedAt), still counted as sent.
 			refused: counter,
+			// Of the complaints, those from contacts who signed up through a form in the last days, which only pause.
+			signupComplained: counter,
 			opened: counter,
 			clicked: counter,
 			unsubscribed: counter,
@@ -121,6 +158,7 @@ const campaignSchema = new mongoose.Schema(
 			delivered: counter,
 			bounced: counter,
 			complained: counter,
+			signupComplained: counter,
 			refused: counter,
 			failed: counter,
 			dormant: counter,
@@ -133,6 +171,8 @@ campaignSchema.plugin(accountScoped);
 campaignSchema.index({ newsletterId: 1, createdAt: -1 });
 campaignSchema.index({ accountId: 1, status: 1 });
 campaignSchema.index({ newsletterId: 1, startedAt: -1 });
+// Every account's sends paused for one reason, like the ones the email provider holds, without reading every campaign.
+campaignSchema.index({ pauseCode: 1 }, { partialFilterExpression: { status: "paused" } });
 // Unique across accounts: /p/<slug> on the app's domain finds an issue by its slug alone.
 campaignSchema.index(
 	{ archiveSlug: 1 },

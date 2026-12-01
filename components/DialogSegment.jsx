@@ -28,6 +28,7 @@ import {
 	SelectValue,
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
+import { MAX_TAG_LENGTH } from "@/lib/contact-fields";
 import { formatNumber } from "@/lib/format";
 import {
 	CONTACT_SOURCES,
@@ -399,7 +400,7 @@ function InputValue({ type, op, value, unit, tags = [], isInvalid, onChange }) {
 					placeholder="vip"
 					aria-label="Tag"
 					aria-invalid={isInvalid || undefined}
-					maxLength={40}
+					maxLength={MAX_TAG_LENGTH}
 					className={cn(inputClass, "w-36 [&::-webkit-calendar-picker-indicator]:hidden")}
 				/>
 				{tags.length > 0 && (

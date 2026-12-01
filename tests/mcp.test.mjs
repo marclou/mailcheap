@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
-import { activate, addAuthor, anonymous, as, catchRedirect, form, signIn, startTestApp } from "./helpers/app.mjs";
+import { activate, addAuthor, anonymous, as, catchRedirect, form, signIn, startTestApp, withEnv } from "./helpers/app.mjs";
 
 // The MCP server through its route handler, the way Claude Code, Codex and Cursor reach it today: 2025-era
 // Streamable HTTP (initialize, then tools/list and tools/call), each request carrying the API key.
@@ -203,6 +203,30 @@ describe("tools", () => {
 		assert.equal(send.outputSchema.type, "object");
 		assert.equal(tools.get("list_contacts").annotations.readOnlyHint, true);
 		assert.equal(tools.get("delete_campaign").annotations.destructiveHint, true);
+		assert.equal(tools.get("update_campaign").annotations.destructiveHint, true, "an update overwrites");
+		assert.equal(tools.get("create_campaign").annotations.destructiveHint, false, "a new draft only adds");
+		assert.equal(tools.get("create_segment").annotations.destructiveHint, false, "a new segment only adds");
+		for (const name of ["pause_campaign", "unschedule_campaign", "turn_off_automation"]) {
+			assert.equal(tools.get(name).annotations.destructiveHint, true, `${name} stops something`);
+		}
+		for (const name of ["send_test_email", "add_contact", "tag_contacts", "answer_review_questions", "invite_team_member", "create_api_key"]) {
+			assert.equal(tools.get(name).annotations.destructiveHint, true, `${name} can email someone or gives access`);
+		}
+		for (const name of ["update_newsletter", "update_signup_form", "update_campaign_archive", "update_author"]) {
+			assert.equal(tools.get(name).annotations.openWorldHint, true, `${name} changes what the public sees`);
+		}
+		assert.equal(tools.get("update_campaign").annotations.openWorldHint, false, "a draft stays in MailCheap");
+		assert.equal(m.registry.ACTIONS.find(({ name }) => name === "update_campaign_archive").limitDashboard, false, "the dashboard's page editor isn't limited");
+	});
+
+	test("ChatGPT and Codex are OpenAI's clients, whatever their document's path, and no other host is", async () => {
+		const { isOpenAiClient } = await import("../lib/oauth-rules.js");
+		for (const clientId of ["https://chatgpt.com/oauth/client.json", "https://chatgpt.com/oauth/codex/client.json", "https://chatgpt.com/oauth/abc123/client.json"]) {
+			assert.equal(isOpenAiClient(clientId), true, clientId);
+		}
+		for (const clientId of [undefined, "https://claude.ai/oauth/mcp-oauth-client-metadata", "https://chatgpt.com.example.com/oauth/client.json", "https://example.com/https://chatgpt.com/oauth/"]) {
+			assert.equal(isOpenAiClient(clientId), false, String(clientId));
+		}
 	});
 
 	test("a call runs in the key's account and answers structured content", async () => {
@@ -244,12 +268,14 @@ describe("tools", () => {
 		assert.deepEqual([stored.status, stored.source, stored.consent], ["pending", "api", undefined]);
 	});
 
-	test("create_newsletter starts with list cleanup on, unless cleanup.enabled is false", async () => {
+	test("create_newsletter starts with list cleanup on, always on MailCheap Cloud, off on a server when cleanup.enabled is false", async () => {
 		const user = await customer("mcp-cleanup@example.com", "mcp-cleanup");
-		const created = await callTool(user.fullKey, "create_newsletter", { name: "From an agent" });
+		const created = await callTool(user.fullKey, "create_newsletter", { name: "From an agent", cleanup: { enabled: false } });
 		const { enabled, issues, days } = created.structuredContent.cleanup;
 		assert.deepEqual({ enabled, issues, days }, { enabled: true, issues: 6, days: 180 });
-		const declined = await callTool(user.fullKey, "create_newsletter", { name: "Agent, no cleanup", cleanup: { enabled: false } });
+		const declined = await withEnv({ MAILCHEAP_CLOUD: "", ALLOWED_EMAILS: "mcp-cleanup@example.com" }, () =>
+			callTool(user.fullKey, "create_newsletter", { name: "Agent, no cleanup", cleanup: { enabled: false } })
+		);
 		assert.equal(declined.structuredContent.cleanup.enabled, false);
 	});
 });

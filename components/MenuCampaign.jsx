@@ -19,8 +19,8 @@ import { useHasRole } from "@/lib/use-team-role";
 
 const EDITABLE_STATUSES = ["draft", "scheduled"];
 
-// pageUrl: only for an issue on the website, whose page can change or leave it.
-export default function MenuCampaign({ id, status, subject, scheduledAt, pageUrl, isWebOnly }) {
+// pageUrl: only for an issue on the website, whose page can change or leave it. timeZone: the one it's scheduled in.
+export default function MenuCampaign({ id, status, subject, scheduledAt, timeZone = null, pageUrl, isWebOnly }) {
 	const [isDiscardOpen, setIsDiscardOpen] = useState(false);
 	const [isUnpublishOpen, setIsUnpublishOpen] = useState(false);
 	const [isDuplicating, startDuplicating] = useTransition();
@@ -117,6 +117,7 @@ export default function MenuCampaign({ id, status, subject, scheduledAt, pageUrl
 					id={id}
 					subject={subject}
 					scheduledAt={status === "scheduled" ? scheduledAt : null}
+					timeZone={timeZone}
 					isOpen={isDiscardOpen}
 					onOpenChange={setIsDiscardOpen}
 				/>

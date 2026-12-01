@@ -10,6 +10,7 @@ import ChartSubscribers from "@/components/ChartSubscribers";
 import CookieTimezone from "@/components/CookieTimezone";
 import HeaderPage from "@/components/HeaderPage";
 import ListLegend from "@/components/ListLegend";
+import ListSendingHolds from "@/components/ListSendingHolds";
 import ListStats from "@/components/ListStats";
 import NoticeOwnDomain from "@/components/NoticeOwnDomain";
 import SkeletonCampaigns from "@/components/SkeletonCampaigns";
@@ -28,6 +29,7 @@ import { getAccountPlan } from "@/lib/plans";
 import { getSelectedNewsletter, openNewsletter } from "@/lib/selected-newsletter";
 import { findAccountDomains } from "@/lib/sender";
 import { getOwnDomainNudge, isOwnDomainNudgeShown } from "@/lib/sender-rules";
+import { findSendingHolds } from "@/lib/sending-holds";
 import { OWNER_ROLE } from "@/lib/team-rules";
 import { TIME_ZONE_COOKIE, resolveTimeZone, timeZoneLabel, toDateKey } from "@/lib/time-zone";
 import { getUsage, hasWelcomeEmailsOn } from "@/lib/usage";
@@ -59,6 +61,8 @@ export default async function OverviewPage({ searchParams }) {
 		selected && hasPlan
 			? getOwnDomainNudge({ fromEmail: selected.fromEmail, domains: await findAccountDomains(accountId), sharedDomain: getSharedDomain() })
 			: null;
+	// What keeps its issues waiting, first: its owner always sees where it's at.
+	const holds = await findSendingHolds(account, selected).catch(() => null);
 
 	return (
 		<div className="group/overview">
@@ -69,6 +73,7 @@ export default async function OverviewPage({ searchParams }) {
 			<HeaderPage title="Overview">{selected && <ButtonPeriod period={period} todayKey={todayKey} />}</HeaderPage>
 
 			<div className="flex flex-col gap-8">
+				<ListSendingHolds holds={holds} canAnswer={isOwner} stagger={1} />
 				{isOwnDomainNudgeShown(domainNudge, selected) && (
 					<NoticeOwnDomain
 						variant="card"

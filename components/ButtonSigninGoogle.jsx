@@ -1,11 +1,13 @@
 import { signinWithGoogle } from "@/app/signin/actions";
+import BadgeLastUsed from "@/components/BadgeLastUsed";
 import { Button } from "@/components/ui/button";
 
-export default function ButtonSigninGoogle({ next, oauthQuery }) {
+export default function ButtonSigninGoogle({ next, oauthQuery, isLastUsed = false }) {
 	return (
-		<form action={signinWithGoogle} data-goal="signup_started">
+		<form action={signinWithGoogle} data-goal="signup_started" className="relative">
 			<input type="hidden" name="next" value={next} />
 			{oauthQuery && <input type="hidden" name="oauth_query" value={oauthQuery} />}
+			{isLastUsed && <BadgeLastUsed />}
 			<Button type="submit" variant="outline" size="lg" className="h-11 w-full">
 				<IconGoogle />
 				Continue with Google

@@ -2,15 +2,16 @@ import Link from "next/link";
 import ArticleHelp from "@/components/ArticleHelp";
 import LinkApp from "@/components/LinkApp";
 import { BLOCKED_PLAN_DAYS } from "@/lib/account-state";
-import { LIMITS, isCloud } from "@/lib/config";
-import { formatPercent } from "@/lib/format";
+import { LIMITS, getEmailProviderId, isCloud } from "@/lib/config";
+import { formatCount, formatPercent } from "@/lib/format";
 import { getHelpHref, getHelpPageMetadata } from "@/lib/help";
+import { REVIEW_REPLY_HOURS } from "@/lib/review-reply";
 import { ACCOUNT_CHECK_DAYS } from "@/lib/sending-rules";
 
 export const metadata = getHelpPageMetadata("deliverability");
 
 export default function DeliverabilityPage() {
-	const { pause, block } = LIMITS;
+	const { pause, hold, block } = LIMITS;
 
 	return (
 		<ArticleHelp slug="deliverability">
@@ -28,26 +29,54 @@ export default function DeliverabilityPage() {
 				senders to stay under 0.1% and never reach 0.3%.
 			</p>
 
-			<h2 id="refusals">Gmail refusals</h2>
+			<h2 id="refusals">Inbox refusals</h2>
 			<p>
-				Gmail can refuse an email as likely unsolicited: the address works, but Gmail reads the email as one its reader never asked
-				for. The contact stays as it is, and the refusal counts against the send. A list whose readers signed up for your newsletter
-				almost never gets one.
+				Some inboxes, like Gmail and Mail.ru, refuse an email they read as unwanted, which mostly happens when many readers on a
+				list never signed up for it: a list whose readers signed up for your newsletter almost never gets one. The contact stays
+				as it is, and a refusal from a mailbox provider like these counts toward the levels below, and never blocks your account.
+				Refusals about MailCheap&apos;s own sending servers, or that an inbox gives many senders at once, never count against you:
+				MailCheap takes care of those.
 			</p>
 
 			<h2 id="pauses">When a send pauses</h2>
 			<p>
 				A campaign pauses by itself when more than {formatPercent(pause.bounceRate)} of its emails hard bounce (at least{" "}
-				{pause.minBounces}), more than {formatPercent(pause.complaintRate)} are marked as spam (at least {pause.minComplaints}) or Gmail
-				refuses more than {formatPercent(pause.refusalRate)} of them (at least {pause.minRefusals}), and you get an email about it,
-				which the bell in the dashboard shows too, with a link to the campaign. Emails already sent stay sent. Look at the
-				campaign&apos;s report: if you know why, resume it from its page to send the rest. Once resumed, only the block level below
-				stops it again.{" "}
+				{pause.minBounces}), more than {formatPercent(pause.complaintRate)} are marked as spam (at least {pause.minComplaints}) or
+				more than {formatPercent(pause.refusalRate)} are refused (at least {pause.minRefusals}), counted as each one comes in, and
+				you get an email about it, which the bell in the dashboard shows too, with a link to the campaign. Emails already sent stay
+				sent. Look at the campaign&apos;s report: if you know why, resume it from its page to send the rest. Once resumed, only the
+				block level below stops it again.{" "}
 				<Link href={getHelpHref("notifications")}>Notifications</Link>
 			</p>
 			<p>
-				The first slice of a send to contacts you never emailed follows the same rule before the rest goes out.{" "}
+				When more than {formatPercent(hold.refusalRate)} of its emails are refused (at least {hold.minRefusals}),{" "}
+				{isCloud()
+					? `a person at MailCheap takes a look before the rest goes out instead, even when it paused already, and we typically reply within ${REVIEW_REPLY_HOURS} hours.`
+					: "an admin of this server takes a look before the rest goes out instead, even when it paused already, and lets it go on from the admin page."}{" "}
+				The campaign&apos;s page says it&apos;s in review, and you get an email.
+				{isCloud() && (
+					<>
+						{" "}
+						<Link href={getHelpHref("sending", "in-review")}>A look during a send</Link>
+					</>
+				)}
+			</p>
+			<p>
+				An automation turns off the same way, counting all of its emails, and you get an email saying why: turn it back on from its
+				page once you know. People in it wait where they are meanwhile.{" "}
+				<Link href={getHelpHref("automations", "safety")}>Automations</Link>
+			</p>
+			<p>
+				Each step of a first send to contacts you never emailed follows the same rule before the next one goes out, and resuming
+				after one sends the rest in steps the size of the second one, each judged the same way on its own emails.{" "}
 				<Link href={getHelpHref("sending", "first-send")}>First sends in steps</Link>
+			</p>
+			<p id="provider-review">
+				While the email provider reviews sending from one of your domains, its campaigns wait, their page says so, and you get an
+				email.{" "}
+				{getEmailProviderId() === "postshiba"
+					? "Once the review is done, each one goes on by itself from where it stopped, and you get an email, which the bell shows too. One that can't go on yet, like when the month's emails are used up, says why on its page, and the email says what to do."
+					: "Once the review is done, resume each one from its page: it goes on from where it stopped."}
 			</p>
 
 			<h2 id="blocks">When an account is blocked</h2>
@@ -57,6 +86,12 @@ export default function DeliverabilityPage() {
 				an address that exists only on bought, scraped or old lists. MailCheap also adds up each account&apos;s sends of the last{" "}
 				{ACCOUNT_CHECK_DAYS} days, so sends that each stay just under the levels add up too
 				{isCloud() && ", as does a high spam rate reported by Gmail"}.
+			</p>
+			<p>
+				A form on a website takes whatever address someone types in, and a script can fill it in with strangers&apos; addresses. So
+				complaints and spam traps from people who signed up through your form in the last {formatCount(LIMITS.signupDays, "day")} only
+				pause your send, never block your account: check your form&apos;s latest signups, then resume. If many more come after
+				that, a person at MailCheap takes a look before the rest of it goes out.
 			</p>
 			<p>
 				A blocked account stops everything: every newsletter&apos;s sends, welcome and confirmation emails, imports, new contacts and
@@ -70,7 +105,9 @@ export default function DeliverabilityPage() {
 					While your account is blocked, your plan isn&apos;t billed: it stays active, and its renewals are skipped. Plans can&apos;t
 					change until it&apos;s unblocked, and the <LinkApp href="/billing">billing page</LinkApp> still opens Stripe for your card,
 					invoices and canceling. If it&apos;s still blocked {BLOCKED_PLAN_DAYS} days later, your plan ends: your newsletters,
-					contacts and campaigns are kept, and you can pick a plan again once it&apos;s unblocked.
+					contacts and campaigns are kept, and you can pick a plan again once it&apos;s unblocked. A new account, blocked before its
+					second issue and before its plan renews, has its plan canceled and its payment refunded in full right away instead.{" "}
+					<Link href={getHelpHref("plans", "first-payment")}>Your first payment</Link>
 				</p>
 			)}
 			<p>
@@ -81,24 +118,25 @@ export default function DeliverabilityPage() {
 					" Your plan is billed again from its next renewal, or, when a renewal was skipped, starts a new month or year that day, billed then."}
 			</p>
 
-			<h2 id="test-in-spam">When a test lands in spam</h2>
+			<h2 id="inbox">Reaching the inbox</h2>
 			<p>
-				Inboxes are careful with a sender they don&apos;t know yet, and your first test email is often the first email they see from
-				your domain, so it can land in spam even when everything is set up. Your readers&apos; inboxes then learn from how they treat
-				your issues: the ones they open and reply to, and the ones they mark as spam.
+				Every email MailCheap sends goes out from a verified domain, signed so inboxes can check it comes from you, and MailCheap
+				keeps your list healthy for you: an address that bounces or a reader who marks an email as spam never gets another one, and
+				new contacts get your first issue in steps. Your readers&apos; inboxes then learn from how they treat your issues, like the
+				ones they open and reply to. A few things help them along:
 			</p>
 			<ul>
 				<li>
-					Send from your own domain, with every record found on the <LinkApp href="/domains">Domains page</LinkApp>. On Cloudflare,
-					each record is set to DNS only.{" "}
-					<Link href={getHelpHref("sender-addresses", "own-domain")}>Your own domain</Link>
+					Send from your own domain if you like: it&apos;s optional, and once its records are found on the{" "}
+					<LinkApp href="/domains">Domains page</LinkApp>, your issues come from your own address. On Cloudflare, set each record to
+					DNS only. <Link href={getHelpHref("sender-addresses", "own-domain")}>Your own domain</Link>
 				</li>
 				<li>
-					In Gmail, open the test, click the three dots, then Show original: SPF, DKIM and DMARC should each say PASS. One that
-					doesn&apos;t points to the record to fix.
+					To see the checks at work, open a test email in Gmail, click the three dots, then Show original: SPF, DKIM and DMARC each say
+					PASS, and one that doesn&apos;t points to the record to fix.
 				</li>
 				<li>Use a from name your readers know, and link to your own website rather than a link shortener.</li>
-				<li>Marking the test as not spam only teaches your own inbox, not your readers&apos;.</li>
+				<li>Invite new readers to reply to your welcome email: a reply tells their inbox they want your issues.</li>
 			</ul>
 
 			<h2 id="tips">Keeping bounces and complaints low</h2>

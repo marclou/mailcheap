@@ -1,8 +1,16 @@
 "use client";
 
 import { useActionState, useEffect, useState, useTransition } from "react";
-import { Ban, CircleOff, Gauge, Gift, Loader2, MoreHorizontal, ShieldCheck } from "lucide-react";
-import { blockAccountAction, endFreePlan, giveFreePlan, saveLimits, unblockAccountAction } from "@/app/admin/actions";
+import { BadgeCheck, Ban, CircleOff, Gauge, Gift, Loader2, MoreHorizontal, ShieldCheck, ShieldOff } from "lucide-react";
+import {
+	blockAccountAction,
+	endFreePlan,
+	giveFreePlan,
+	saveLimits,
+	stopTrustingAccountAction,
+	trustAccountAction,
+	unblockAccountAction,
+} from "@/app/admin/actions";
 import InputDate from "@/components/InputDate";
 import { Button } from "@/components/ui/button";
 import {
@@ -22,6 +30,7 @@ import { PLANS } from "@/lib/plans";
 import { toast } from "@/lib/toast";
 
 // freePlan: { plan, until } while the account has a free plan running. blockedBy: who blocked it, while it's blocked.
+// canTrust: MailCheap Cloud's checks of who sends and of its sends run here. isTrusted: an admin trusts its sends.
 export default function MenuAccount({
 	accountId,
 	email,
@@ -32,6 +41,8 @@ export default function MenuAccount({
 	freePlan,
 	overrides,
 	planLimits,
+	canTrust = false,
+	isTrusted = false,
 }) {
 	const [dialog, setDialog] = useState(null);
 
@@ -62,6 +73,12 @@ export default function MenuAccount({
 							End free plan
 						</DropdownMenuItem>
 					)}
+					{canTrust && (
+						<DropdownMenuItem onSelect={() => setDialog(isTrusted ? "stop-trusting" : "trust")}>
+							{isTrusted ? <ShieldOff /> : <BadgeCheck />}
+							{isTrusted ? "Stop trusting its sends" : "Trust its sends"}
+						</DropdownMenuItem>
+					)}
 					{blockedBy ? (
 						<DropdownMenuItem onSelect={() => setDialog("unblock")}>
 							<ShieldCheck />
@@ -76,7 +93,7 @@ export default function MenuAccount({
 				</DropdownMenuContent>
 			</DropdownMenu>
 			<Dialog open={dialog !== null} onOpenChange={(isOpen) => !isOpen && setDialog(null)}>
-				<DialogContent className={dialog === "free-plan" ? "sm:max-w-md" : "sm:max-w-sm"}>
+				<DialogContent className={dialog === "free-plan" || dialog === "trust" ? "sm:max-w-md" : "sm:max-w-sm"}>
 					{dialog === "free-plan" && <FormFreePlan accountId={accountId} email={email} freePlan={freePlan} onDone={() => setDialog(null)} />}
 					{dialog === "end-free-plan" && <FormEndFreePlan accountId={accountId} email={email} onDone={() => setDialog(null)} />}
 					{dialog === "block" && <FormBlock accountId={accountId} email={email} onDone={() => setDialog(null)} />}
@@ -86,6 +103,8 @@ export default function MenuAccount({
 					{dialog === "limits" && (
 						<FormLimits accountId={accountId} overrides={overrides} planLimits={planLimits} onDone={() => setDialog(null)} />
 					)}
+					{dialog === "trust" && <FormTrust accountId={accountId} email={email} onDone={() => setDialog(null)} />}
+					{dialog === "stop-trusting" && <FormStopTrusting accountId={accountId} email={email} onDone={() => setDialog(null)} />}
 				</DialogContent>
 			</Dialog>
 		</>
@@ -159,6 +178,71 @@ function FormUnblock({ accountId, email, blockedBy, blockReason, onDone }) {
 				</DialogClose>
 				<Button type="submit" disabled={isPending} className="min-w-24">
 					{isPending ? <Loader2 className="animate-spin" /> : "Unblock"}
+				</Button>
+			</DialogFooter>
+		</form>
+	);
+}
+
+function FormTrust({ accountId, email, onDone }) {
+	const [isPending, startTransition] = useTransition();
+
+	function trust(event) {
+		event.preventDefault();
+		startTransition(async () => {
+			const result = await trustAccountAction(accountId);
+			if (result?.error) return toast.error(result.error);
+			toast.success("Its sends are trusted");
+			onDone();
+		});
+	}
+
+	return (
+		<form onSubmit={trust} className="flex flex-col gap-4">
+			<DialogHeader>
+				<DialogTitle>Trust its sends?</DialogTitle>
+				<DialogDescription>
+					{email ?? "This account"} sends without waiting for you: the review of who sends and the checks during a send never
+					hold it again, and what waits for you now goes on. The content check, bounces, complaints and refusals still stop it.
+				</DialogDescription>
+			</DialogHeader>
+			<DialogFooter>
+				<DialogClose asChild>
+					<Button variant="outline">Cancel</Button>
+				</DialogClose>
+				<Button type="submit" disabled={isPending} className="min-w-20">
+					{isPending ? <Loader2 className="animate-spin" /> : "Trust"}
+				</Button>
+			</DialogFooter>
+		</form>
+	);
+}
+
+function FormStopTrusting({ accountId, email, onDone }) {
+	const [isPending, startTransition] = useTransition();
+
+	function stop(event) {
+		event.preventDefault();
+		startTransition(async () => {
+			const result = await stopTrustingAccountAction(accountId);
+			if (result?.error) return toast.error(result.error);
+			toast.success("Its sends are checked again");
+			onDone();
+		});
+	}
+
+	return (
+		<form onSubmit={stop} className="flex flex-col gap-4">
+			<DialogHeader>
+				<DialogTitle>Stop trusting its sends?</DialogTitle>
+				<DialogDescription>{email ?? "This account"} is reviewed and checked like anyone again.</DialogDescription>
+			</DialogHeader>
+			<DialogFooter>
+				<DialogClose asChild>
+					<Button variant="outline">Cancel</Button>
+				</DialogClose>
+				<Button type="submit" variant="destructive" disabled={isPending} className="min-w-24">
+					{isPending ? <Loader2 className="animate-spin" /> : "Stop trusting"}
 				</Button>
 			</DialogFooter>
 		</form>

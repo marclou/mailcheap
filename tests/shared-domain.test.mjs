@@ -131,7 +131,11 @@ describe("hosts", () => {
 describe("reserved slugs", () => {
 	test("the dashboard, the REST API and MCP refuse a slug MailCheap keeps, on create and on update", async () => {
 		const user = await customer("reserved@example.com", "reserved-news");
-		const refused = (slug) => ({ code: "validation_failed", message: `${slug} is reserved for MailCheap, pick another slug` });
+		const refused = (slug) => ({
+			code: "validation_failed",
+			message: `${slug} is reserved for MailCheap, pick another slug`,
+			reason: "invalid_request",
+		});
 		const save = (fields) => as(user, () => m.newsletters.saveNewsletter(null, form({ name: "Notes", postalAddress: "1 Main St, Paris", ...fields })));
 
 		assert.deepEqual(await save({ slug: "www" }), { error: refused("www").message });
@@ -204,7 +208,7 @@ describe("shared addresses", () => {
 	test("when two plan starts set up the same address at once, the run that loses finds it set up and doesn't alert", async () => {
 		const user = await customer("race@example.com", "race-news");
 		const stored = await m.Newsletter.findOne({ accountId: user.accountId }).lean();
-		const alerts = () => platformEmails.filter(({ subject }) => subject === "[MailCheap] Shared address not set up").length;
+		const alerts = () => platformEmails.filter(({ subject }) => subject === "[MailCheap] Action needed: Shared address not set up").length;
 		const before = alerts();
 		state.failNext = { name: "createDomainIdentity", error: new Error("500 Internal Server Error") };
 
@@ -231,7 +235,7 @@ describe("shared addresses", () => {
 		assert.equal(state.identities.has(old.domain), false);
 		assert.equal(hasRecordsFor(old.domain), false);
 		assert.ok(
-			platformEmails.some(({ subject, text }) => subject === "[MailCheap] Shared address not set up" && text.includes("refused-new.mailcheap.ai")),
+			platformEmails.some(({ subject, text }) => subject === "[MailCheap] Action needed: Shared address not set up" && text.includes("refused-new.mailcheap.ai")),
 			"the admins hear of it"
 		);
 

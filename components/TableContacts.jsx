@@ -4,6 +4,7 @@ import AvatarContact from "@/components/AvatarContact";
 import BadgeStatus from "@/components/BadgeStatus";
 import CheckboxContact, { CheckboxAllContacts } from "@/components/CheckboxContact";
 import MenuContact from "@/components/MenuContact";
+import TableRowLink from "@/components/TableRowLink";
 import TextEmpty from "@/components/TextEmpty";
 import { Button } from "@/components/ui/button";
 import {
@@ -42,14 +43,18 @@ export default function TableContacts({ contacts, fields }) {
 				</TableHeader>
 				<TableBody>
 					{contacts.map((contact) => (
-						<TableRow key={contact._id.toString()} className="relative tabular-nums has-data-[state=checked]:bg-muted/70">
+						<TableRowLink
+							key={contact._id.toString()}
+							href={`/contacts/${contact._id}`}
+							className="tabular-nums has-data-[state=checked]:bg-muted/70"
+						>
 							<TableCell className="w-10 py-2.5 pl-4">
 								<CheckboxContact id={contact._id.toString()} email={contact.email} />
 							</TableCell>
 							<TableCell className="w-full max-w-0 py-2.5 pl-3 font-medium sm:w-2/5">
 								<span className="flex min-w-0 items-center gap-2.5">
 									<AvatarContact email={contact.email} gravatarHash={gravatarHash(contact.email)} size={26} />
-									<Link href={`/contacts/${contact._id}`} className="truncate after:absolute after:inset-0">
+									<Link href={`/contacts/${contact._id}`} className="truncate">
 										{contact.email}
 									</Link>
 									{contact.firstName && (
@@ -66,8 +71,8 @@ export default function TableContacts({ contacts, fields }) {
 									label={contact.undeliverableAt && (UNDELIVERABLE_LABELS[contact.undeliverableReason] ?? "Undeliverable")}
 								/>
 							</TableCell>
-							<TableCell className="hidden text-right lg:table-cell">{engagement(contact, "opens", "openRate")}</TableCell>
-							<TableCell className="hidden text-right lg:table-cell">{engagement(contact, "clicks", "clickRate")}</TableCell>
+							<TableCell className="hidden text-right lg:table-cell">{engagement(contact, "opens")}</TableCell>
+							<TableCell className="hidden text-right lg:table-cell">{engagement(contact, "clicks")}</TableCell>
 							<TableCell className="hidden text-right text-muted-foreground sm:table-cell">
 								{formatDate(contact.subscribedAt) ?? <TextEmpty />}
 							</TableCell>
@@ -82,7 +87,7 @@ export default function TableContacts({ contacts, fields }) {
 									fields={contactFieldValues(contact, fields)}
 								/>
 							</TableCell>
-						</TableRow>
+						</TableRowLink>
 					))}
 				</TableBody>
 			</Table>
@@ -143,8 +148,8 @@ function PageLink({ href, isDisabled, label, children }) {
 	);
 }
 
-function engagement(contact, statKey, importedKey) {
-	if (contact.stats?.[statKey]) return formatNumber(contact.stats[statKey]);
-	const rate = contact.imported?.[importedKey];
-	return rate === undefined || rate === null ? <TextEmpty /> : `${Math.round(rate * 100)}%`;
+// A count, never a rate, so the column reads the same on every row: a rate an import brought shows on the contact's page.
+function engagement(contact, key) {
+	const count = contact.stats?.[key];
+	return count || contact.stats?.sent ? formatNumber(count) : <TextEmpty />;
 }

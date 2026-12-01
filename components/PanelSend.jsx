@@ -12,6 +12,7 @@ import ListCleanupPreview from "@/components/ListCleanupPreview";
 import NoticeOwnDomain from "@/components/NoticeOwnDomain";
 import NoticePace from "@/components/NoticePace";
 import PickerSendTime from "@/components/PickerSendTime";
+import PickerTimeZone from "@/components/PickerTimeZone";
 import RowCampaign from "@/components/RowCampaign";
 import { Button } from "@/components/ui/button";
 import {
@@ -34,8 +35,9 @@ import {
 	DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { getTipFix } from "@/lib/campaign-steps";
-import { formatCount, formatNumber, formatSendTime } from "@/lib/format";
+import { formatCount, formatNumber, formatScheduledTime, formatSendTime } from "@/lib/format";
 import { PUBLISH_OPTIONS } from "@/lib/publish-to";
+import { getBrowserTimeZone, getScheduleTimeZone, isSameTimeZone, toDateKey } from "@/lib/time-zone";
 import { toast } from "@/lib/toast";
 import { useIsClient } from "@/lib/use-is-client";
 import { cn } from "@/lib/utils";
@@ -63,8 +65,10 @@ export default function PanelSend({
 	isSegmentDeleted,
 	pace,
 	newContacts,
+	earlierNewContacts = 0,
 	gmailShare = 0,
 	isSharedSender = false,
+	chatPath = null,
 	archiveUrlBase,
 	publishTo,
 	onPublishToChange,
@@ -81,8 +85,8 @@ export default function PanelSend({
 	const isEditingTipRef = useRef(false);
 	const segment = segments.find(({ id }) => id === segmentId) ?? null;
 	const scheduledAt = campaign.status === "scheduled" ? campaign.scheduledAt : null;
-	// The browser's time zone, which the server doesn't know.
-	const scheduledTime = scheduledAt && isClient ? formatSendTime(scheduledAt) : null;
+	// On its time zone's clock, which can be the browser's, which the server doesn't know.
+	const scheduledTime = scheduledAt && isClient ? formatScheduledTime(scheduledAt, getScheduleTimeZone(campaign, newsletter)) : null;
 	const isNow = sending.choice === "now";
 	const isEmail = publishTo !== "web";
 	const isWebsiteOn = Boolean(newsletter.archiveEnabled);
@@ -261,13 +265,19 @@ export default function PanelSend({
 							onSelect={() => sending.setChoice("later")}
 						/>
 					</div>
-					{!isNow && sending.sendAt && (
+					{!isNow && sending.sendAt && sending.timeZone && (
 						<div className="flex flex-col gap-4 px-1 pt-1 animate-enter">
-							<PickerSendTime value={sending.sendAt} onChange={sending.setSendAt} />
-							<div className="flex min-h-10 items-center justify-between gap-3 rounded-lg bg-muted/60 py-1 pr-1 pl-3">
-								<TextSendTime value={sending.sendAt} isLastIssueTime={sending.isLastIssueTime} verb={isEmail ? "Goes out" : "Goes live"} />
+							<PickerSendTime value={sending.sendAt} timeZone={sending.timeZone} onChange={sending.setSendAt} />
+							<div className="flex min-h-10 items-center justify-between gap-3 rounded-lg bg-muted/60 py-1.5 pr-1 pl-3">
+								<TextSendTime
+									value={sending.sendAt}
+									timeZone={sending.timeZone}
+									onTimeZoneChange={sending.setTimeZone}
+									isLastIssueTime={sending.isLastIssueTime}
+									verb={isEmail ? "Goes out" : "Goes live"}
+								/>
 								{scheduledAt && (
-									<Button variant="ghost" size="sm" onClick={sending.unschedule} disabled={sending.isPending}>
+									<Button variant="ghost" size="sm" onClick={sending.unschedule} disabled={sending.isPending} className="shrink-0">
 										Unschedule
 									</Button>
 								)}
@@ -275,7 +285,15 @@ export default function PanelSend({
 						</div>
 					)}
 					{isEmail && (
-						<NoticePace pace={pace} emails={paceEmails} newContacts={newContacts} gmailShare={gmailShare} isSharedSender={isSharedSender} />
+						<NoticePace
+							pace={pace}
+							emails={paceEmails}
+							newContacts={newContacts}
+							earlierNewContacts={earlierNewContacts}
+							gmailShare={gmailShare}
+							isSharedSender={isSharedSender}
+							chatPath={chatPath}
+						/>
 					)}
 				</div>
 			</CardSettings>
@@ -396,7 +414,7 @@ function ContentTips({ tips, isPending, onGoAhead, onEdit }) {
 			<DialogHeader>
 				<DialogTitle>{formatCount(tips.list.length, "tip")} for more opens</DialogTitle>
 				<DialogDescription>
-					Spam filters tend to catch these. Change them first, or {isSend ? "send" : "schedule"} it as it is.
+					Inboxes deliver email best without these. Change them first, or {isSend ? "send" : "schedule"} it as it is.
 				</DialogDescription>
 			</DialogHeader>
 			<ListTips
@@ -457,17 +475,26 @@ function CardChoice({ icon: Icon, title, description, isSelected, isDisabled = f
 	);
 }
 
-function TextSendTime({ value, isLastIssueTime, verb }) {
-	const zone = new Intl.DateTimeFormat("en-US", { timeZoneName: "short" })
-		.formatToParts(value)
-		.find(({ type }) => type === "timeZoneName")?.value;
+// The time picked on its time zone's clock, the time zone to change, and the browser's time when it's another one.
+function TextSendTime({ value, timeZone, onTimeZoneChange, isLastIssueTime, verb }) {
+	const browserZone = getBrowserTimeZone();
+	const isElsewhere = !isSameTimeZone(timeZone, browserZone);
+	const isSameDay = toDateKey(value, timeZone) === toDateKey(value, browserZone);
 
 	return (
-		<p className="text-sm text-pretty tabular-nums">
-			<span className="text-muted-foreground">{verb} </span>
-			<span className="font-medium">{formatSendTime(value)}</span> <span className="text-muted-foreground">{zone}</span>
-			{isLastIssueTime && <span className="text-muted-foreground"> · Same time as your last issue</span>}
-		</p>
+		<div className="flex min-w-0 flex-col gap-0.5 text-sm text-pretty tabular-nums">
+			<p>
+				<span className="text-muted-foreground">{verb} </span>
+				<span className="font-medium">{formatSendTime(value, timeZone)}</span>{" "}
+				<PickerTimeZone value={timeZone} at={value} browserZone={browserZone} onChange={onTimeZoneChange} />
+				{isLastIssueTime && <span className="text-muted-foreground"> · Same time as your last issue</span>}
+			</p>
+			{isElsewhere && (
+				<p className="text-muted-foreground">
+					{isSameDay ? value.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }) : formatSendTime(value)} your time
+				</p>
+			)}
+		</div>
 	);
 }
 

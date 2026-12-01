@@ -1,18 +1,24 @@
 "use client";
 
 import { useActionState, useState } from "react";
-import { ArrowLeft, ArrowRight, Loader2 } from "lucide-react";
+import { ArrowLeft, ArrowRight, Globe, Loader2 } from "lucide-react";
 import { signOut } from "@/app/signin/actions";
 import { completeOnboarding } from "@/app/welcome/actions";
 import ButtonSignout from "@/components/ButtonSignout";
 import IconBrand from "@/components/IconBrand";
+import ImageFavicon from "@/components/ImageFavicon";
 import LayoutSplit from "@/components/LayoutSplit";
 import LogoWordmark from "@/components/LogoWordmark";
 import PreviewNewsletter from "@/components/PreviewNewsletter";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { MAX_DESCRIPTION_LENGTH } from "@/lib/newsletters";
+import { hostnameOf, toWebsiteLink } from "@/lib/social";
 import { cn } from "@/lib/utils";
+
+// What a website field takes: an address like acme.com, with or without https://. Compiled with the v flag, where a
+// slash in a class needs its backslash.
+const WEBSITE_PATTERN = String.raw`(https?:\/\/)?[^\s@\/]+\.[^\s@\/]{2,}(\/\S*)?`;
 
 // A new account's first stop: a few questions that need no DNS or verification, one at a time, with the
 // newsletter taking shape on the right. The last one sends everything; the earlier ones only move on.
@@ -21,9 +27,11 @@ import { cn } from "@/lib/utils";
 export default function FormOnboarding({ defaultFromName, image, listSizes, listSources, otherListSource }) {
 	const [state, action, isPending] = useActionState(completeOnboarding, null);
 	const [step, setStep] = useState(0);
-	const [values, setValues] = useState({ name: "", description: "", fromName: defaultFromName, listSize: "" });
+	const [values, setValues] = useState({ name: "", description: "", website: "", fromName: defaultFromName, listSize: "" });
 	const current = STEPS[step];
 	const isLast = step === STEPS.length - 1;
+	const websiteLink = toWebsiteLink(values.website);
+	const websiteDomain = websiteLink ? hostnameOf(websiteLink) : null;
 
 	function update(key) {
 		return (event) => setValues((previous) => ({ ...previous, [key]: event.target.value }));
@@ -48,6 +56,7 @@ export default function FormOnboarding({ defaultFromName, image, listSizes, list
 				<form action={action} onSubmit={onSubmit} className="w-full max-w-md">
 					<input type="hidden" name="name" value={values.name} />
 					<input type="hidden" name="description" value={values.description} />
+					<input type="hidden" name="website" value={values.website} />
 					<input type="hidden" name="fromName" value={values.fromName} />
 
 					<div className="flex items-center gap-3">
@@ -106,6 +115,28 @@ export default function FormOnboarding({ defaultFromName, image, listSizes, list
 										{values.description.length}/{MAX_DESCRIPTION_LENGTH}
 									</p>
 								</>
+							)}
+							{current.key === "website" && (
+								<div className="relative">
+									<span aria-hidden="true" className="pointer-events-none absolute inset-y-0 left-4 flex items-center text-muted-foreground">
+										{websiteDomain ? <ImageFavicon domain={websiteDomain} size={20} /> : <Globe className="size-5" />}
+									</span>
+									<Input
+										value={values.website}
+										onChange={update("website")}
+										placeholder="yoursite.com"
+										aria-label="Website"
+										inputMode="url"
+										autoComplete="url"
+										autoCapitalize="none"
+										spellCheck={false}
+										pattern={WEBSITE_PATTERN}
+										title="An address like yoursite.com"
+										maxLength={300}
+										autoFocus
+										className="h-12 pl-12 text-lg md:text-lg"
+									/>
+								</div>
 							)}
 							{current.key === "fromName" && (
 								<Input
@@ -200,6 +231,7 @@ function OptionChoice({ name, value, label, icon, checked, onChange, required })
 const STEPS = [
 	{ key: "name", title: "What's your newsletter called?", hint: "You can change it later." },
 	{ key: "description", title: "What's it about?", hint: "One line, under its name on your signup form and website.", isOptional: true },
+	{ key: "website", title: "Do you have a website?", hint: "A link to it shows on your newsletter's website.", isOptional: true },
 	{ key: "fromName", title: "Who's it from?", hint: "The name your readers see in their inbox." },
 	{ key: "list", title: "Do you have subscribers already?", hint: "MailCheap suggests the plan that fits, for one issue a week. You import them later." },
 ];

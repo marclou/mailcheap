@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as z from "zod";
 import { getKeyLevel } from "../lib/api-key-tokens.js";
-import { canKeyUse, defineAction, getPathParams } from "../lib/actions/define-action.js";
-import { ERRORS, actionError, formatIssues, getErrorStatus, toActionError } from "../lib/actions/errors.js";
+import { canKeyUse, defineAction, getPathParams, getToolAnnotations } from "../lib/actions/define-action.js";
+import { ERRORS, PROVIDER_OUTAGE_MESSAGE, actionError, formatIssues, getErrorStatus, toActionError } from "../lib/actions/errors.js";
 import { getCleanupSettings } from "../lib/cleanup.js";
 import {
 	applySharedAddress,
@@ -59,11 +59,36 @@ test("path parameters and key levels", () => {
 	assert.equal(getKeyLevel({ level: "FULL" }), "signups");
 });
 
+test("MCP sees a change as destructive unless it only adds something", () => {
+	const change = { ...valid, readOnly: false, http: { method: "PATCH", path: "/things/{id}" } };
+	const hintOf = (fields) => getToolAnnotations(defineAction({ ...change, ...fields })).destructiveHint;
+	assert.equal(getToolAnnotations(defineAction(valid)).destructiveHint, false, "a read");
+	assert.equal(hintOf({}), true, "an update overwrites");
+	assert.equal(hintOf({ additive: true }), false);
+	assert.equal(hintOf({ destructive: true }), true);
+	assert.throws(() => defineAction({ ...valid, additive: true }), /only a change that isn't destructive is additive/);
+	assert.throws(() => defineAction({ ...change, additive: true, destructive: true }), /only a change that isn't destructive is additive/);
+});
+
 test("errors keep known codes and hide the rest", () => {
 	assert.deepEqual(toActionError(actionError("conflict", "Already sending")), { code: "conflict", message: "Already sending" });
 	assert.deepEqual(toActionError(Object.assign(new Error("Over"), { code: "plan_limit_emails" })), { code: "plan_limit_emails", message: "Over" });
 	assert.equal(toActionError(Object.assign(new Error("E11000 duplicate key"), { code: 11000 })).code, "internal_error");
 	assert.doesNotMatch(toActionError(new Error("connection string mongodb://secret")).message, /mongodb/);
+	const outage = { code: "unavailable", message: PROVIDER_OUTAGE_MESSAGE };
+	const postshiba = (fields) => Object.assign(new Error("PostShiba DELETE /api/v1/sending_domains/x: timed out"), { name: "PostshibaError", status: null, ...fields });
+	assert.deepEqual(toActionError(postshiba({ isTimeout: true })), outage, "PostShiba timing out");
+	assert.deepEqual(toActionError(postshiba({ status: 503 })), outage);
+	assert.deepEqual(toActionError(Object.assign(new Error("Service Unavailable"), { $metadata: { httpStatusCode: 503 } })), outage, "SES");
+	assert.equal(toActionError(postshiba({ status: 422 })).code, "internal_error", "a refusal isn't an outage");
+	assert.deepEqual(toActionError(actionError("validation_failed", "email is invalid", "address_rejected")), {
+		code: "validation_failed",
+		message: "email is invalid",
+		reason: "address_rejected",
+	});
+	const madeUp = Object.assign(new Error("subject: too long"), { code: "validation_failed", reason: "anything" });
+	assert.equal(toActionError(madeUp).reason, "invalid_request", "a reason is one of VALIDATION_REASONS");
+	assert.equal("reason" in toActionError(actionError("conflict", "This campaign is already sending", "address_rejected")), false);
 	assert.equal(getErrorStatus("plan_limit_subscribers"), 402);
 	assert.equal(getErrorStatus("nonsense"), 500);
 	for (const code of ["unauthorized", "forbidden", "not_found", "validation_failed", "conflict", "rate_limited", "plan_limit_emails", "plan_limit_subscribers", "account_blocked"]) {

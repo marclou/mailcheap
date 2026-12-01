@@ -1,7 +1,7 @@
 import Link from "next/link";
 import ArticleHelp from "@/components/ArticleHelp";
 import LinkApp from "@/components/LinkApp";
-import { CLEANUP_LIMITS, LAST_CHANCE_DAYS, getCleanupDefaults } from "@/lib/cleanup";
+import { CLEANUP_LIMITS, LAST_CHANCE_DAYS, NEVER_ENGAGED, getCleanupDefaults } from "@/lib/cleanup";
 import { isCloud } from "@/lib/config";
 import { isSpamListEnabled } from "@/lib/domain-reputation";
 import { getHelpHref, getHelpPageMetadata } from "@/lib/help";
@@ -16,8 +16,8 @@ export default function ListCleanupPage() {
 		<ArticleHelp slug="list-cleanup">
 			<h2 id="why">Why it exists</h2>
 			<p>
-				People who never open your emails still receive them, and inboxes notice: a list full of readers who ignore you pushes your
-				issues toward spam for everyone else.
+				People who never open your emails still receive them, and inboxes notice: they deliver best for senders whose readers open
+				what they send.
 				{isCloud() && " They also count toward your plan's subscribers."} List cleanup asks them once whether they still want your
 				newsletter, and stops sending to those who don&apos;t answer.
 			</p>
@@ -28,7 +28,10 @@ export default function ListCleanupPage() {
 				<li>
 					<strong>Cold contacts get a last-chance email instead of the issue.</strong> A contact is cold after {cleanup.issues} ignored
 					issues in a row and {cleanup.days} days without a sign of life. Opens, clicks, signing up again and the confirmation click
-					are signs of life, and any of them starts the count over.
+					are signs of life, and any of them starts the count over. Contacts who never opened, clicked or confirmed anything are cold
+					sooner: after {NEVER_ENGAGED.issues} issues, once they&apos;ve been on your list {NEVER_ENGAGED.days} days, or at their first
+					issue when you <Link href={getHelpHref("importing-contacts", "columns")}>imported them</Link> with an open rate of zero over{" "}
+					{NEVER_ENGAGED.issues} emails or more on your previous platform.
 				</li>
 				<li>
 					<strong>One click keeps them.</strong> The email has a button, &ldquo;Yes, keep sending it&rdquo; until you{" "}
@@ -44,6 +47,14 @@ export default function ListCleanupPage() {
 				Dormant contacts stay in your list: they&apos;re never unsubscribed or deleted, and you can mark any of them active from the{" "}
 				<LinkApp href="/contacts">Contacts page</LinkApp>.{isCloud() && " They don't count toward your plan's subscribers."}
 			</p>
+			{isCloud() && (
+				<p>
+					When an issue&apos;s first readers barely open it, the rest of it{" "}
+					<Link href={getHelpHref("sending", "readers-only")}>goes on to your readers</Link>, and the cleanup asks everyone else
+					you&apos;ve emailed on your list then with the last-chance email, at that issue or your next one. Those you&apos;ve never
+					emailed are left out of that issue and stay active.
+				</p>
+			)}
 
 			<h2 id="last-chance-email">The last-chance email</h2>
 			<p>
@@ -92,12 +103,14 @@ export default function ListCleanupPage() {
 
 			<h2 id="settings">Settings</h2>
 			<p>
-				List cleanup is on for new newsletters. In the <LinkApp href="/newsletters/cleanup">List cleanup section</LinkApp> of the{" "}
-				<Link href={getHelpHref("newsletters", "list-cleanup")}>newsletter&apos;s settings</Link>, turn it off, or change when a contact
-				counts as cold: {CLEANUP_LIMITS.minIssues} to {CLEANUP_LIMITS.maxIssues} ignored issues, counting from the first issue MailCheap
-				sent them, and {CLEANUP_LIMITS.minDays} to {CLEANUP_LIMITS.maxDays} quiet days. A weekly newsletter can go lower on days.
-				The <Link href={getHelpHref("list-cleanup", "last-chance-email")}>last-chance email</Link> is there too, while the cleanup is
-				on.
+				{isCloud() ? "List cleanup is always on." : "List cleanup is on for new newsletters."} In the{" "}
+				<LinkApp href="/newsletters/cleanup">List cleanup section</LinkApp> of the{" "}
+				<Link href={getHelpHref("newsletters", "list-cleanup")}>newsletter&apos;s settings</Link>,{" "}
+				{isCloud() ? "change" : "turn it off, or change"} when a contact counts as cold: {CLEANUP_LIMITS.minIssues} to{" "}
+				{CLEANUP_LIMITS.maxIssues} ignored issues, counting from the first issue MailCheap sent them, and {CLEANUP_LIMITS.minDays} to{" "}
+				{CLEANUP_LIMITS.maxDays} quiet days. A weekly newsletter can go lower on days. The{" "}
+				<Link href={getHelpHref("list-cleanup", "last-chance-email")}>last-chance email</Link> is there too
+				{isCloud() ? "." : ", while the cleanup is on."}
 			</p>
 		</ArticleHelp>
 	);

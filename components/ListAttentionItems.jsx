@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Ban, Bell, CircleCheck, CirclePause, MailX, X } from "lucide-react";
+import { Ban, Bell, CircleCheck, CirclePause, Hourglass, MailX, X } from "lucide-react";
 import { dismissAttentionAction } from "@/app/admin/actions";
 import DialogAttention from "@/components/DialogAttention";
 import { formatRelative } from "@/lib/format";
@@ -12,6 +12,7 @@ const ICONS = {
 	cantSend: { icon: MailX, tone: "text-red-500" },
 	blocked: { icon: Ban, tone: "text-red-500" },
 	paused: { icon: CirclePause, tone: "text-amber-500" },
+	review: { icon: Hourglass, tone: "text-amber-500" },
 	alert: { icon: Bell, tone: "text-muted-foreground" },
 };
 
@@ -53,7 +54,8 @@ export default function ListAttentionItems({ items, dismissed, now }) {
 					{shown.map((item) => (
 						<li key={keyOf(item)} className="group relative">
 							<ButtonItem item={item} now={now} onClick={() => open(item)} />
-							<button
+							{/* What waits for a decision, like a newsletter in review, opens its page and can't be set aside. */}
+							{!item.href && <button
 								type="button"
 								onClick={() => dismiss(item)}
 								aria-label={`Dismiss ${item.title}`}
@@ -61,7 +63,7 @@ export default function ListAttentionItems({ items, dismissed, now }) {
 								className="absolute top-2 right-2 grid size-7 place-items-center rounded-md text-muted-foreground opacity-0 outline-none transition-[opacity,background-color,color] duration-150 group-hover:opacity-100 hover:bg-muted hover:text-foreground focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring [@media(pointer:coarse)]:opacity-100"
 							>
 								<X className="size-3.5" aria-hidden="true" />
-							</button>
+							</button>}
 						</li>
 					))}
 				</ul>
@@ -110,14 +112,15 @@ export default function ListAttentionItems({ items, dismissed, now }) {
 	);
 }
 
-// isUrgent: a customer with a plan who can't send, in red.
+// isUrgent: a customer with a plan who can't send, or a decision that waits, in red. href: a page to open instead of
+// the details.
 function ButtonItem({ item, now, onClick, isMuted = false }) {
 	const { icon: Icon, tone } = ICONS[item.icon] ?? ICONS.alert;
 	const isUrgent = item.isUrgent && !isMuted;
+	const Tag = item.href ? "a" : "button";
 	return (
-		<button
-			type="button"
-			onClick={onClick}
+		<Tag
+			{...(item.href ? { href: item.href } : { type: "button", onClick })}
 			className={cn(
 				"flex w-full items-start gap-3 py-2.5 pr-11 pl-4 text-left outline-none transition-colors duration-150",
 				isUrgent ? "bg-red-500/5 hover:bg-red-500/10 focus-visible:bg-red-500/10" : "hover:bg-muted/50 focus-visible:bg-muted/60"
@@ -131,6 +134,6 @@ function ButtonItem({ item, now, onClick, isMuted = false }) {
 				{item.detail && <span className="line-clamp-2 text-xs text-pretty text-muted-foreground">{item.detail}</span>}
 			</span>
 			{item.at && <span className="shrink-0 pt-px text-xs text-muted-foreground tabular-nums">{formatRelative(item.at, now)}</span>}
-		</button>
+		</Tag>
 	);
 }

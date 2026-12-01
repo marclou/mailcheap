@@ -6,6 +6,7 @@ import {
 	REGISTRATION_REDIRECT_URIS,
 	canRegisterRedirectUris,
 	describeClient,
+	getConsentAccess,
 	getMcpResource,
 	getOAuthIssuer,
 	isExpiredOAuthQuery,
@@ -62,6 +63,18 @@ test("only Grok Bot's redirect URIs register, each exactly as listed", () => {
 	for (const uris of [[], [...REGISTRATION_REDIRECT_URIS, "https://evil.example/cb"], ["https://www.cursor.com/agents/mcp/oauth/callback/"], ["HTTPS://www.cursor.com/agents/mcp/oauth/callback"], "https://www.cursor.com/agents/mcp/oauth/callback", undefined, [42]]) {
 		assert.equal(canRegisterRedirectUris(uris), false, JSON.stringify(uris));
 	}
+});
+
+test("the consent page lists API keys and billing for every app but OpenAI's, and the name and email when asked", () => {
+	const keysAndBilling = "Create and revoke API keys, and open billing";
+	const profile = "See your name and email address";
+	assert.ok(getConsentAccess({ clientId: "https://claude.ai/oauth/mcp-oauth-client-metadata", scopes: [MCP_SCOPE] }).includes(keysAndBilling));
+	assert.ok(getConsentAccess({ clientId: null }).includes(keysAndBilling));
+	for (const clientId of ["https://chatgpt.com/oauth/client.json", "https://chatgpt.com/oauth/codex/client.json"]) {
+		assert.equal(getConsentAccess({ clientId, scopes: [MCP_SCOPE] }).includes(keysAndBilling), false, clientId);
+	}
+	assert.equal(getConsentAccess({ clientId: "https://chatgpt.com/oauth/client.json", scopes: ["openid", "email"] }).at(-1), profile);
+	assert.equal(getConsentAccess({ clientId: null, scopes: [MCP_SCOPE] }).includes(profile), false);
 });
 
 test("loopback redirects are told apart, for the warning on the consent page", () => {

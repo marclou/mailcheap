@@ -5,6 +5,7 @@ import { EditorContent, useEditor } from "@tiptap/react";
 import FileHandler from "@tiptap/extension-file-handler";
 import { Placeholder } from "@tiptap/extensions";
 import StarterKit from "@tiptap/starter-kit";
+import { CalloutBlock } from "@/components/BlockCallout";
 import { HtmlBlock, editHtmlBlock } from "@/components/BlockHtml";
 import { Section, SectionsContext } from "@/components/BlockSection";
 import DialogContactFields from "@/components/DialogContactFields";
@@ -19,7 +20,6 @@ import TooltipMergeTag from "@/components/TooltipMergeTag";
 import { isButtonLink } from "@/lib/buttons";
 import { BlockHandle } from "@/lib/editor-block-handle";
 import { ButtonBlock, findButton } from "@/lib/editor-button";
-import { Callout } from "@/lib/editor-callout";
 import { findWords } from "@/lib/editor-find";
 import { ImageAligned } from "@/lib/editor-image";
 import { MergeTags, setEditorFields } from "@/lib/editor-merge-tags";
@@ -85,7 +85,7 @@ export default function EditorRich({
 					alwaysPreserveAspectRatio: true,
 				},
 			}),
-			Callout,
+			CalloutBlock.configure({ newsletter }),
 			ButtonBlock.configure({ newsletter, onEditLink: () => setIsEditingButtonLink(true) }),
 			HtmlBlock.configure({ newsletter }),
 			Section,

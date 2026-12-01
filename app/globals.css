@@ -259,18 +259,18 @@ html:has([data-support-chat]) {
 /* The dashboard's sidebar (NavSidebar) takes 15rem of the page, or 4.25rem inside its border once collapsed. Collapsed,
    it's folded down to its icons, unfolding over the page while a mouse is on it ([data-sidebar-peek]). Folded, its logo
    and avatars stay where they were and its links' icons move 4px, so all of them line up in its middle. What's fixed
-   beside it starts past it. The campaign editor collapses it until it's opened there ([data-sidebar-expanded]): the
-   editor is on the page before any script runs, so the first paint has it folded too. */
+   beside it starts past it. The campaign editor and the automation canvas collapse it until it's opened there
+   ([data-sidebar-expanded]): they're on the page before any script runs, so the first paint has it folded too. */
 html {
   --sidebar-width: 15rem;
 }
 
 html:has([data-sidebar-collapsed]),
-html:has([data-campaign-steps]):not(:has([data-sidebar-expanded])) {
+html:has([data-campaign-steps], [data-automation-canvas]):not(:has([data-sidebar-expanded])) {
   --sidebar-width: calc(4.25rem + 1px);
 }
 
-@custom-variant sidebar-folded (&:where([data-sidebar-folded] *, :root:has([data-campaign-steps]):not(:has([data-sidebar-expanded], [data-sidebar-peek])) [data-sidebar] *));
+@custom-variant sidebar-folded (&:where([data-sidebar-folded] *, :root:has([data-campaign-steps], [data-automation-canvas]):not(:has([data-sidebar-expanded], [data-sidebar-peek])) [data-sidebar] *));
 
 /* What only the unfolded sidebar shows, its names and labels: gone before it's half folded, back once it's mostly
    open. Only opacity, so it also runs without motion. */
@@ -593,6 +593,30 @@ html:has([data-campaign-steps]):not(:has([data-sidebar-expanded])) {
   }
 }
 
+/* The automation canvas (components/CanvasAutomation.jsx): its steps glide to their places as the path makes room for one
+   dragged along it, never the one under the pointer. Without motion they move at once, and the live path stands still. */
+.automation-canvas .react-flow__node:not(.dragging) {
+  transition: transform 300ms var(--ease-drawer);
+}
+
+.automation-canvas .react-flow__attribution {
+  background: transparent;
+}
+
+.automation-canvas .react-flow__attribution a {
+  color: var(--muted-foreground);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .automation-canvas .react-flow__node:not(.dragging) {
+    transition: none;
+  }
+
+  .automation-canvas .react-flow__edge.animated path {
+    animation: none;
+  }
+}
+
 @utility bg-dots {
   background-image: radial-gradient(
     circle at 1px 1px,
@@ -672,6 +696,32 @@ html:has([data-campaign-steps]):not(:has([data-sidebar-expanded])) {
 }
 
 /* Archive issues: cleaned editor and Markdown HTML, so plain elements without classes. */
+/* Boxes' colors (lib/callouts.js), which the editor's swatches show too: the theme's accent, or a tint of the page with
+   as much of a hue as emails mix in. */
+[data-box-swatch="gray"] {
+  --box-background: var(--muted);
+}
+[data-callout][data-color="theme"],
+[data-box-swatch="theme"] {
+  --box-background: var(--primary);
+}
+[data-callout][data-color="yellow"],
+[data-box-swatch="yellow"] {
+  --box-background: color-mix(in srgb, var(--background), #eab308 18%);
+}
+[data-callout][data-color="green"],
+[data-box-swatch="green"] {
+  --box-background: color-mix(in srgb, var(--background), #22c55e 18%);
+}
+[data-callout][data-color="blue"],
+[data-box-swatch="blue"] {
+  --box-background: color-mix(in srgb, var(--background), #3b82f6 18%);
+}
+[data-callout][data-color="pink"],
+[data-box-swatch="pink"] {
+  --box-background: color-mix(in srgb, var(--background), #ec4899 18%);
+}
+
 .prose-issue {
   font-size: 1.0625rem;
   line-height: var(--theme-prose-leading, 1.75);
@@ -784,12 +834,29 @@ html:has([data-campaign-steps]):not(:has([data-sidebar-expanded])) {
     margin: 2em 0;
     padding: 1.5rem;
     border-radius: var(--theme-box-radius, 1rem);
-    background: var(--muted);
+    background: var(--box-background, var(--muted));
   }
-  & [data-callout] > :first-child {
+  /* A box in the theme's color is a button's: what's in it takes its text color, and its buttons the colors swapped. */
+  & [data-callout][data-color="theme"] {
+    --foreground: var(--primary-foreground);
+    --theme-link: currentColor;
+    --theme-link-decoration: color-mix(in oklab, currentColor 45%, transparent);
+    --muted-foreground: color-mix(in oklab, var(--primary-foreground) 80%, transparent);
+    --border: color-mix(in oklab, var(--primary-foreground) 35%, transparent);
+    color: var(--primary-foreground);
+  }
+  & [data-callout][data-color="theme"] [data-button] > a,
+  &.tiptap [data-callout][data-color="theme"] [data-button] > span {
+    background: var(--primary-foreground);
+    color: var(--primary);
+  }
+  /* In the editor, a box's blocks are in its node view's content (components/BlockCallout.jsx). */
+  & [data-callout] > :first-child,
+  &.tiptap [data-callout] [data-node-view-content-react] > :first-child {
     margin-top: 0;
   }
-  & [data-callout] > :last-child {
+  & [data-callout] > :last-child,
+  &.tiptap [data-callout] [data-node-view-content-react] > :last-child {
     margin-bottom: 0;
   }
   /* Buttons (lib/buttons.js): a link in the colors and corners of the website's own buttons, placed like pictures. The

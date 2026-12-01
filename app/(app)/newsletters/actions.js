@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { runAccountAction, runDashboardAction, toFormError } from "@/lib/actions/dashboard";
-import { SETTINGS_PATH, readSettingsForm } from "@/lib/newsletter-sections";
+import { FORM_SECTION, SETTINGS_PATH, getSectionPath, readSettingsForm } from "@/lib/newsletter-sections";
 import { getSelectedNewsletter, saveSelectedNewsletter, switchNewsletter } from "@/lib/selected-newsletter";
 
 function readText(formData, key) {
@@ -17,6 +17,17 @@ export async function checkSlug(slug, newsletterId) {
 		...(newsletterId && { id: String(newsletterId) }),
 	});
 	return failure ? toFormError(failure) : output;
+}
+
+// The overview's answers to the review's questions, in their order.
+export async function answerReviewQuestions(newsletterId, answers) {
+	const { failure } = await runDashboardAction("answer_review_questions", {
+		id: String(newsletterId ?? ""),
+		answers: (Array.isArray(answers) ? answers : []).map((answer) => String(answer ?? "")),
+	});
+	if (failure) return toFormError(failure);
+	revalidatePath("/", "layout");
+	return { ok: true };
 }
 
 // The test dialog (DialogSendTest), as for an issue's test (app/(app)/campaigns/actions.js).
@@ -70,12 +81,38 @@ export async function createNewsletter(_state, formData) {
 	redirect("/newsletters");
 }
 
-// Form for your site (FormEmbed): its switch, text, layout and sites, all sent each time.
+// Signup forms (FormSignupForms): the switch and the sites, which every form follows.
 export async function saveSignupForm(newsletterId, signupForm) {
 	const { output, failure } = await runDashboardAction("update_newsletter", { id: String(newsletterId ?? ""), signupForm });
 	if (failure) return toFormError(failure);
 	revalidatePath(SETTINGS_PATH, "layout");
 	return { ok: true, signupForm: output.signupForm };
+}
+
+// A signup form's page (FormEmbed): its name, where and when it shows, its text and its tag, all sent each time.
+export async function saveSignupFormDesign(newsletterId, formId, form) {
+	const { output, failure } = await runDashboardAction("update_signup_form", {
+		id: String(newsletterId ?? ""),
+		form: String(formId ?? ""),
+		...form,
+	});
+	if (failure) return toFormError(failure);
+	revalidatePath(SETTINGS_PATH, "layout");
+	return { ok: true, form: output };
+}
+
+export async function createSignupForm(newsletterId) {
+	const { output, failure } = await runDashboardAction("create_signup_form", { id: String(newsletterId ?? "") });
+	if (failure) return toFormError(failure);
+	revalidatePath(SETTINGS_PATH, "layout");
+	redirect(`${getSectionPath(FORM_SECTION.id)}/${output.id}`);
+}
+
+export async function deleteSignupForm(newsletterId, formId) {
+	const { failure } = await runDashboardAction("delete_signup_form", { id: String(newsletterId ?? ""), form: String(formId ?? "") });
+	if (failure) return toFormError(failure);
+	revalidatePath(SETTINGS_PATH, "layout");
+	redirect(getSectionPath(FORM_SECTION.id));
 }
 
 // Design (FormTheme) and the get-started panel's design step (PickerTheme): a preset alone applies it as it comes; the

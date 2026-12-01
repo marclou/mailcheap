@@ -118,7 +118,9 @@ describe("a campaign's recipients", () => {
 		assert.ok(ada.openedAt && ada.clickedAt && ada.deliveredAt);
 		assert.ok(body.recipients[6].unsubscribedAt, "Gus unsubscribed through it");
 		assert.deepEqual(body.recipients.at(-1), { ...body.recipients.at(-1), contactId: null, email: null }, "a deleted contact keeps no address");
-		assert.ok(!JSON.stringify(body).includes("storage space"), "the inbox's own words stay out");
+		assert.equal(body.recipients[4].deliveryReason, "The recipient's inbox is out of storage space");
+		assert.equal(body.recipients[3].deliveryReason, null, "a bounce without Soft/Hard bounce text has no reason");
+		assert.ok(!JSON.stringify(body).includes("Soft bounce"), "the Soft/Hard prefix stays out");
 		assert.equal(body.nextCursor, null);
 	});
 

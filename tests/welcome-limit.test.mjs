@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
 import { createConfirmToken } from "../lib/confirmation.js";
 import { formatDate } from "../lib/format.js";
-import { activate, anonymous, as, callApi, catchRedirect, form, platformEmails, signIn, startTestApp, withEnv } from "./helpers/app.mjs";
+import { activate, anonymous, as, callApi, catchRedirect, confirmFromPage, form, platformEmails, signIn, startTestApp, withEnv } from "./helpers/app.mjs";
 import { runWithRequest } from "./stubs/next-headers.mjs";
 import { flushAfter } from "./stubs/next-server.mjs";
 import { sent as sesEmails } from "./stubs/ses.mjs";
@@ -91,7 +91,7 @@ const SIGNUPS = {
 	"confirm link": async (user, email) => {
 		const contact = await m.Contact.create({ accountId: user.accountId, newsletterId: user.newsletterId, email, status: "pending" });
 		const token = createConfirmToken({ contactId: contact._id, newsletterId: user.newsletterId });
-		assert.deepEqual(await anonymous(() => m.confirm.confirmSubscription(token)), { ok: true });
+		assert.deepEqual((await confirmFromPage(token)).body, { ok: true });
 	},
 };
 
@@ -117,7 +117,6 @@ before(async () => {
 		contacts: await import("../app/(app)/contacts/actions.js"),
 		apiKeys: await import("../app/(app)/api-keys/actions.js"),
 		archive: await import("../app/archive/actions.js"),
-		confirm: await import("../app/confirm/actions.js"),
 		admin: await import("../app/admin/actions.js"),
 		mcpRoute: await import("../app/mcp/route.js"),
 		billing: await import("../lib/billing.js"),
@@ -254,7 +253,7 @@ describe("every way in", () => {
 
 		const pending = await m.Contact.findOne({ accountId: user.accountId, email: "pending-api@example.org" }).lean();
 		const token = createConfirmToken({ contactId: pending._id, newsletterId: user.newsletterId });
-		assert.deepEqual(await anonymous(() => m.confirm.confirmSubscription(token)), { ok: true });
+		assert.deepEqual((await confirmFromPage(token)).body, { ok: true });
 		await flushAfter();
 		assert.equal(await m.Message.exists({ accountId: user.accountId, kind: "welcome", email: "pending-api@example.org" }), null, "the confirmation was their one email");
 	});
@@ -279,7 +278,7 @@ describe("the owner", () => {
 			[
 				"Welcome emails paused: you've used this month's 2 emails",
 				`They resume when your emails reset on ${formatDate(current.periodEnd)}, or as soon as you upgrade. Subscribers who join before then won't get one later. Confirmation emails still go out.`,
-				"http://localhost:3000/billing",
+				"http://localhost:3000/billing?plans=open",
 				...(supportChatPath ? ["", `Questions? Chat with us: http://localhost:3000${supportChatPath}`] : []),
 			].join("\n")
 		);

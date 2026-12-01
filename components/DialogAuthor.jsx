@@ -84,7 +84,9 @@ function FormAuthor({ author, suggestion, onSave, onRemove }) {
 					/>
 				</label>
 				<label className="flex flex-col gap-1.5">
-					<span className="text-sm font-medium">Email</span>
+					<span className="text-sm font-medium">
+						Email <span className="font-normal text-muted-foreground">(reply-to)</span>
+					</span>
 					<Input
 						type="email"
 						value={values.email}

@@ -1,17 +1,21 @@
 import Link from "next/link";
 import NoticeWarmup from "@/components/NoticeWarmup";
 import { formatNumber } from "@/lib/format";
-import { getFirstSendSteps } from "@/lib/first-send";
+import { getAccountSteps } from "@/lib/first-send";
 import { GMAIL_WHY, STEPS_WHY, getGmailTrack, getStepItems } from "@/lib/warmup-status";
 
+const LINK_CLASS =
+	"font-medium whitespace-nowrap text-foreground underline decoration-foreground/30 underline-offset-4 transition-colors duration-150 hover:decoration-foreground";
+
 // In the send step and the send-more dialog, only when a send won't go out at once, a section for each reason: the steps
-// its contacts who never got an email go in (lib/first-send.js), and the Gmail readers a new domain sends the next day
-// (lib/send-spread.js), with a way to skip that from a domain of their own. gmailShare: the audience's share of Gmail
-// addresses. Self-hosted servers have no pace (null): only the steps.
-export default function NoticePace({ pace, emails, newContacts = 0, gmailShare = 0, isSharedSender = false }) {
+// its contacts who never got an issue go in (lib/first-send.js), counting the new contacts the account's other sends
+// reached this week (earlierNewContacts), and the Gmail readers its domain's pace sends later (lib/send-spread.js).
+// gmailShare: the audience's share of Gmail addresses. Self-hosted servers have no pace (null): only the steps. chatPath:
+// the support chat's (lib/site-extensions.js supportChatPath), passed in since the send step renders in the browser.
+export default function NoticePace({ pace, emails, newContacts = 0, earlierNewContacts = 0, gmailShare = 0, isSharedSender = false, chatPath = null }) {
 	const sender = pace?.sender ?? null;
 	const neverMailed = Math.min(newContacts, emails);
-	const steps = getFirstSendSteps(neverMailed);
+	const steps = getAccountSteps(neverMailed, earlierNewContacts);
 	const gmail = getGmailTrack(sender, Math.round(emails * gmailShare));
 	if (!steps && !gmail) return null;
 
@@ -25,25 +29,35 @@ export default function NoticePace({ pace, emails, newContacts = 0, gmailShare =
 					help: { article: "sending", section: "first-send" },
 				},
 				gmail && {
-					title: sender.isGradual ? "Gmail gets it more slowly for now" : "Some Gmail readers get it tomorrow",
+					title: getGmailTitle(sender, gmail),
 					tracks: [gmail],
-					why: isSharedSender ? (
+					why: GMAIL_WHY,
+					help: { article: "warm-up", section: "gmail-pace" },
+					action: isSharedSender ? (
 						<>
-							{GMAIL_WHY}{" "}
-							<Link
-								href="/domains"
-								className="font-medium whitespace-nowrap text-foreground underline decoration-foreground/30 underline-offset-4 transition-colors duration-150 hover:decoration-foreground"
-							>
+							A domain of your own builds its own reputation:{" "}
+							<Link href="/domains" className={LINK_CLASS}>
 								Add a domain
-							</Link>{" "}
-							you already send newsletters with, and it all goes today.
+							</Link>
 						</>
 					) : (
-						GMAIL_WHY
+						chatPath && (
+							<>
+								Moving a domain that already sends newsletters elsewhere?{" "}
+								<a href={chatPath} className={LINK_CLASS}>
+									Chat with us
+								</a>{" "}
+								and it starts at its usual pace.
+							</>
+						)
 					),
-					help: { article: "warm-up", section: sender.isGradual ? "gmail" : "new-domain" },
 				},
 			]}
 		/>
 	);
+}
+
+function getGmailTitle(sender, gmail) {
+	if (sender.waitMs > 0) return "Gmail gets it more slowly for now";
+	return gmail.days > 2 ? `Gmail readers get it over ${gmail.days} days` : "Some Gmail readers get it tomorrow";
 }

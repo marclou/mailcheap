@@ -18,12 +18,13 @@ const CAPTION_SELECT =
 
 // A month to pick a day in, with its month and year to jump to, and Today. The keyboard moves by a day or a week (arrows),
 // to the week's ends (Home, End) or by a month (Page Up, Page Down, a year with Shift). selected: the day picked, or
-// null; min and max: the first and last days that can be picked, or null. Days are local dates at midnight.
-export default function CalendarMonth({ selected = null, onSelect, min = null, max = null, autoFocus = false }) {
+// null; min and max: the first and last days that can be picked, or null. Days are local dates at midnight. today: the
+// browser's, unless the days are another time zone's, whose today can be a day before or after.
+export default function CalendarMonth({ selected = null, onSelect, min = null, max = null, today: zoneToday = null, autoFocus = false }) {
 	const captionId = useId();
 	const gridRef = useRef(null);
 	const shouldFocusRef = useRef(autoFocus);
-	const today = startOfDay(new Date());
+	const today = zoneToday ?? startOfDay(new Date());
 	const todayKey = toDayKey(today);
 	const [month, setMonth] = useState(() => clampMonth(startOfMonth(selected ?? today), min, max));
 	const [focusedDay, setFocusedDay] = useState(null);

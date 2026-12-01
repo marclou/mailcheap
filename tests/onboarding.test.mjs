@@ -61,13 +61,21 @@ describe("/welcome", () => {
 		const user = await signIn("new@example.com");
 		assert.equal(await m.onboarding.needsOnboarding(await loadAccount(user)), true);
 
-		const answers = { name: "Field notes", description: "One idea a week.", fromName: "Jane", listSize: "growth", listSource: "Substack" };
+		const answers = {
+			name: "Field notes",
+			description: "One idea a week.",
+			website: "http://www.field-notes.example/about",
+			fromName: "Jane",
+			listSize: "growth",
+			listSource: "Substack",
+		};
 		assert.equal(await welcome(user, answers), "/");
 		const newsletter = await m.Newsletter.findOne({ accountId: user.accountId }).lean();
 		assert.deepEqual(
 			[newsletter.name, newsletter.slug, newsletter.description, newsletter.fromName, newsletter.fromEmail],
 			["Field notes", "field-notes", "One idea a week.", "Jane", "hello@field-notes.mailcheapmail.com"]
 		);
+		assert.deepEqual(newsletter.socialLinks, ["https://www.field-notes.example/about"], "its website is its first link, on https");
 		assert.deepEqual(getCleanupSettings(newsletter), { enabled: true, issues: 6, days: 180 }, "list cleanup starts on");
 		const account = await loadAccount(user);
 		assert.deepEqual([account.onboarding.listSize, account.onboarding.listSource], ["growth", "Substack"]);
@@ -89,11 +97,28 @@ describe("/welcome", () => {
 		assert.equal(m.onboarding.getRecommendedPlanId({ onboarding: { listSize: "more" } }), "max");
 	});
 
+	test("a name with an insult isn't taken, and one whose slug would pass for a brand gets a plain slug", async () => {
+		const troll = await signIn("onboarding-insult@example.com");
+		assert.deepEqual(await as(troll, () => m.welcome.completeOnboarding(null, form({ name: "Mocha govno" }))), {
+			error: "This name isn't available, pick another one",
+		});
+		assert.equal(await m.Newsletter.countDocuments({ accountId: troll.accountId }), 0);
+
+		const user = await signIn("onboarding-brand@example.com");
+		assert.equal(await welcome(user, { name: "PayPal Security" }), "/");
+		assert.match((await m.Newsletter.findOne({ accountId: user.accountId }).lean()).slug, /^newsletter(-\d+)?$/);
+	});
+
 	test("a name is needed, and answers that aren't choices aren't kept", async () => {
 		const user = await signIn("blank@example.com");
 		assert.deepEqual(await as(user, () => m.welcome.completeOnboarding(null, form({ name: "  " }))), { error: "Name your newsletter" });
-		assert.equal(await welcome(user, { name: "Notes", listSize: "huge", listSource: "Myspace" }), "/");
+		assert.equal(await welcome(user, { name: "Notes", listSize: "huge", listSource: "Myspace", website: "not a site" }), "/");
 		assert.equal((await loadAccount(user)).onboarding.listSize, undefined);
+		assert.deepEqual((await m.Newsletter.findOne({ accountId: user.accountId }).lean()).socialLinks, [], "a website that isn't one holds nothing up");
+
+		const typo = await signIn("typo@example.com");
+		assert.equal(await welcome(typo, { name: "Typo notes", website: "jane@field-notes.example" }), "/");
+		assert.deepEqual((await m.Newsletter.findOne({ accountId: typo.accountId }).lean()).socialLinks, [], "an email address isn't a website");
 	});
 
 	test("the list sizes are steps of one issue a week, each suggesting the plan it names", () => {

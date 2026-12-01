@@ -110,7 +110,11 @@ describe("Ultra without its prices in Stripe", () => {
 		assert.deepEqual(billing.body.plans.map(({ id }) => id), ["starter", "growth", "pro", "scale", "max"]);
 		const change = await callApi("POST", "/api/v1/billing/change-plan", { key, body: { plan: "ultra", interval: "year" } });
 		assert.equal(change.status, 400);
-		assert.deepEqual(change.body.error, { code: "validation_failed", message: "plan: Ultra isn't on sale yet. get_billing lists the plans on sale" });
+		assert.deepEqual(change.body.error, {
+			code: "validation_failed",
+			message: "plan: Ultra isn't on sale yet. get_billing lists the plans on sale",
+			reason: "invalid_request",
+		});
 		assert.equal(priceLists().length, 2, "Stripe was read once for all of it");
 	});
 

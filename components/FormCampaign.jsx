@@ -103,6 +103,7 @@ export default function FormCampaign({
 	isSegmentDeleted,
 	senderProblem,
 	isSharedSender = false,
+	chatPath = null,
 	domainNudge = null,
 	isSendingEnabled,
 	testRecipients,
@@ -112,6 +113,7 @@ export default function FormCampaign({
 	emailsLeft,
 	pace,
 	newContacts,
+	earlierNewContacts = 0,
 	gmailShare = 0,
 	tips: storedTips = [],
 	otherPictures = [],
@@ -306,6 +308,8 @@ export default function FormCampaign({
 		audienceLimit: campaign.audienceLimit,
 		emailsLeft,
 		scheduledAt,
+		scheduledTimeZone: campaign.timeZone ?? null,
+		newsletterTimeZone: newsletter.timeZone ?? null,
 		isCleanupEnabled: Boolean(newsletter.cleanup?.enabled),
 		sendTimes,
 		blocking,
@@ -643,8 +647,10 @@ export default function FormCampaign({
 						isSegmentDeleted={isSegmentDeleted}
 						pace={pace}
 						newContacts={newContacts}
+						earlierNewContacts={earlierNewContacts}
 						gmailShare={gmailShare}
 						isSharedSender={isSharedSender}
+						chatPath={chatPath}
 						archiveUrlBase={archiveUrlBase}
 						publishTo={publishTo}
 						onPublishToChange={changePublishTo}
@@ -703,6 +709,7 @@ export default function FormCampaign({
 				id={campaign._id}
 				subject={values.subject}
 				scheduledAt={scheduledAt}
+				timeZone={campaign.timeZone ?? newsletter.timeZone ?? null}
 				isOpen={isDiscardOpen}
 				onOpenChange={setIsDiscardOpen}
 				redirectTo="/campaigns"

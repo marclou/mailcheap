@@ -33,7 +33,7 @@ export default function NewslettersPage() {
 			</p>
 			<FigureHelp
 				src="/help/newsletters/settings.webp"
-				alt="The settings overview: general, sender, confirm signups, welcome email, list cleanup, website, form for your site and design, each with where it stands."
+				alt="The settings overview: general, sender, confirm signups, welcome email, list cleanup, website, signup forms and design, each with where it stands."
 				caption="The settings overview"
 			/>
 
@@ -48,8 +48,10 @@ export default function NewslettersPage() {
 						? ` Your shared address (hello@slug.${sharedDomain}) and your website (slug.${sharedDomain}) follow it, so changing it moves them.`
 						: " Your website's address follows it."}
 					{hasOwnHost && " A website on your own domain stays there."}{" "}
-					A few names like www, api or mail are kept by MailCheap. An account changes slugs {SLUG_CHANGES.limit} times{" "}
-					{formatWindow(SLUG_CHANGES.window)} at most.
+					A few names like www, api or mail are kept by MailCheap.
+					{isCloud() &&
+						" Insults aren't available as a name or a slug, and neither is a slug that passes for a brand's account or support team, like paypal-support."}{" "}
+					An account changes slugs {SLUG_CHANGES.limit} times {formatWindow(SLUG_CHANGES.window)} at most.
 				</li>
 				<li>
 					<strong>Image</strong>: a square logo, 128×128 pixels or larger, for your website and the pictures it shows when shared.
@@ -116,13 +118,19 @@ export default function NewslettersPage() {
 				)}
 			</p>
 			<p>
+				Its footer says they get it to confirm they want your emails, not that they subscribed, since they haven&apos;t yet. Its
+				unsubscribe link works as in every email: someone who&apos;d rather not join is unsubscribed at once, and gets no more
+				confirmation emails unless they sign up again.
+			</p>
+			<p>
 				New subscribers get the confirmation email or your welcome email, not both. Turning on double opt-in while the welcome email
 				is on turns the welcome email off when you save, and the page says so first. From the API or an AI assistant, send both
 				changes in the same request.
 			</p>
 			{isCloud() && (
 				<p>
-					Confirmation emails count toward your plan&apos;s emails, and still go out once the month&apos;s emails are used up.{" "}
+					Confirmation emails count toward your plan&apos;s emails, and still go out once the month&apos;s emails are used up. Your
+					signup forms take signups once you pick a plan, and the page says so until then.{" "}
 					<Link href={getHelpHref("plans", "emails")}>What counts as an email</Link>
 				</p>
 			)}
@@ -136,7 +144,9 @@ export default function NewslettersPage() {
 				saved version to you or the addresses you type, read as one of your contacts if you pick one, like{" "}
 				<Link href={getHelpHref("writing", "preview")}>an issue&apos;s test</Link>. While double opt-in is on, new subscribers get the
 				confirmation email instead: turning the welcome
-				email on turns double opt-in off when you save, and the page says so first.
+				email on turns double opt-in off when you save, and the page says so first. For a series of emails after it, use an{" "}
+				<Link href={getHelpHref("automations")}>automation</Link>: one whose first email goes as they join replaces the welcome
+				email, and turning it on turns the welcome email off.
 				{isCloud() && (
 					<>
 						{" "}
@@ -160,24 +170,26 @@ export default function NewslettersPage() {
 			<h2 id="list-cleanup">List cleanup</h2>
 			<p>
 				When an issue goes out, contacts who ignored several issues in a row and showed no sign of life for months get one last-chance
-				email instead. It&apos;s on for new newsletters, after {cleanup.issues} ignored issues and {cleanup.days} quiet days: on the{" "}
+				email instead, and contacts who never opened one get it sooner.{" "}
+				{isCloud() ? "It's always on" : "It's on for new newsletters"}, after {cleanup.issues} ignored issues and {cleanup.days} quiet
+				days: on the{" "}
 				<LinkApp href="/newsletters/cleanup">List cleanup page</LinkApp>, you can pick {CLEANUP_LIMITS.minIssues} to{" "}
 				{CLEANUP_LIMITS.maxIssues} issues and {CLEANUP_LIMITS.minDays} to {CLEANUP_LIMITS.maxDays} days, and write your own
 				last-chance email, like the confirmation email.{" "}
 				<Link href={getHelpHref("list-cleanup", "last-chance-email")}>The last-chance email</Link>
 			</p>
 
-			<h2 id="form-for-your-site">Form for your site</h2>
+			<h2 id="form-for-your-site">Signup forms</h2>
 			<p>
-				A signup form to paste on your own site, off until you turn it on. On <LinkApp href="/newsletters/form">its page</LinkApp>,
-				you preview it, set its button and placeholder, copy its code or a prompt for your AI agent, and list the sites it works
-				on.{" "}
+				Forms to paste on your own sites, off until you turn them on. On <LinkApp href="/newsletters/form">their page</LinkApp>, you
+				add forms, each where it sits or as a popup or slide-in, with its own text and tag, preview them, copy their code or a
+				prompt for your AI agent, and list the sites they work on.{" "}
 				<Link href={getHelpHref("website", "form-on-your-site")}>A signup form on your own site</Link>
 			</p>
 			<FigureHelp
 				src="/help/newsletters/signup-form.webp"
-				alt="The Form for your site page with its switch on, and the signup form previewed as a card."
-				caption="The form for your site"
+				alt="A signup form&apos;s page with the form previewed as a card."
+				caption="A signup form"
 			/>
 
 			<h2 id="design">Design</h2>
@@ -222,10 +234,11 @@ export default function NewslettersPage() {
 
 					<h2 id="inbox-check" data-cloud>Getting MailCheap&apos;s emails in your inbox</h2>
 					<p>
-						MailCheap only emails you about your account, like a campaign that needs you or your summary, never for marketing. To
-						keep those out of spam, once you have a plan and your newsletter&apos;s get-started list is closed or done, a card at the
+						MailCheap only emails you about your account, like a campaign that needs you or your summary, never for marketing. So
+						those always reach you, once you have a plan and your newsletter&apos;s get-started list is closed or done, a card at the
 						bottom right of the <LinkApp href="/">dashboard</LinkApp> sends you an email from MailCheap: reply to it with anything,
-						and your mail app files MailCheap&apos;s next emails in your inbox. If it lands in spam, mark it as not spam too.
+						and your mail app files MailCheap&apos;s next emails in your inbox. If it&apos;s in another folder, move it to your inbox
+						too.
 					</p>
 					<p>
 						It goes to your account&apos;s address, {INBOX_CHECK_LIMIT.limit} times a day at most. Closing the card, or Done once

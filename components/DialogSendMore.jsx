@@ -35,8 +35,10 @@ export default function DialogSendMore({
 	isCleanupEnabled,
 	pace,
 	newContacts = 0,
+	earlierNewContacts = 0,
 	gmailShare = 0,
 	isSharedSender = false,
+	chatPath = null,
 }) {
 	const router = useRouter();
 	const toastError = useToastError();
@@ -83,7 +85,15 @@ export default function DialogSendMore({
 						{formatNumber(sentCount)} got it so far. The next most engaged contacts get it, and nobody receives it twice.
 					</DialogDescription>
 				</DialogHeader>
-				<NoticePace pace={pace} emails={emails} newContacts={newContacts} gmailShare={gmailShare} isSharedSender={isSharedSender} />
+				<NoticePace
+					pace={pace}
+					emails={emails}
+					newContacts={newContacts}
+					earlierNewContacts={earlierNewContacts}
+					gmailShare={gmailShare}
+					isSharedSender={isSharedSender}
+					chatPath={chatPath}
+				/>
 				<InputAudienceLimit label="How many more" value={more} onChange={setMore} audienceCount={remaining} />
 				{isCleanupEnabled && <ListCleanupPreview summary={summary} isCounting={isCounting} error={preview?.error} />}
 				{isOverPlan && (

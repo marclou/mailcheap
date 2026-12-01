@@ -2,7 +2,7 @@
 
 import { useId, useState } from "react";
 import { Plus, X } from "lucide-react";
-import { MAX_TAGS, cleanTag } from "@/lib/contact-fields";
+import { MAX_TAG_LENGTH, MAX_TAGS, cleanTag } from "@/lib/contact-fields";
 import { formatCount, formatNumber } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
@@ -96,7 +96,7 @@ export default function InputTags({
 					aria-label={label}
 					disabled={isFull}
 					autoFocus={autoFocus}
-					maxLength={60}
+					maxLength={MAX_TAG_LENGTH}
 					className="h-6 min-w-24 flex-1 bg-transparent px-1 text-sm outline-none placeholder:text-muted-foreground"
 				/>
 				{text.trim() && (

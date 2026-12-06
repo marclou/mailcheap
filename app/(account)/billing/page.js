@@ -17,9 +17,9 @@ import { isCloud } from "@/lib/config";
 import { formatDate } from "@/lib/format";
 import { getRecommendedPlanId } from "@/lib/onboarding";
 import { PLAN_REMINDER_DAYS, canCancelPlan, isPlanEnding } from "@/lib/plan-cancellation-rules";
-import { isOnFreePlan, readInterval } from "@/lib/plans";
+import { getAccountLimits, getPlanIdForList, isOnFreePlan, readInterval } from "@/lib/plans";
 import { findPlansOnSale } from "@/lib/stripe";
-import { getUsage, hasWelcomeEmailsOn } from "@/lib/usage";
+import { countActiveContacts, getUsage, hasWelcomeEmailsOn } from "@/lib/usage";
 import { cn } from "@/lib/utils";
 
 export const metadata = { title: "Billing" };
@@ -42,6 +42,8 @@ export default async function BillingPage({ searchParams }) {
 
 	if (!isActive && isAccountBlocked) return <PageBillingBlocked account={account} notice={notice} />;
 	if (!isActive) {
+		const [plans, subscribers] = await Promise.all([findPlansOnSale(), countActiveContacts(account._id)]);
+		const initialPlanId = getPlanIdForList(subscribers, getRecommendedPlanId(account, plans), { plans });
 		return (
 			<div className="relative isolate">
 				{params.checkout === "pending" && <meta httpEquiv="refresh" content="3" />}
@@ -53,7 +55,7 @@ export default async function BillingPage({ searchParams }) {
 					</p>
 				</div>
 				{notice && <TextNotice {...notice} className="mx-auto mb-8 max-w-xl text-center" />}
-				<ListPricing initialPlanId={getRecommendedPlanId(account, await findPlansOnSale())} initialPeriod={interval} />
+				<ListPricing initialPlanId={initialPlanId} initialPeriod={interval} subscribers={subscribers} />
 			</div>
 		);
 	}
@@ -62,6 +64,11 @@ export default async function BillingPage({ searchParams }) {
 	const isWelcomePaused = usage.welcomeEmailsPaused && (await hasWelcomeEmailsOn(account._id));
 	const isFree = isOnFreePlan(account);
 	const current = isFree ? { plan: account.comp.plan } : { plan: account.plan, interval: readInterval(account.interval) };
+	const plans = await findPlansOnSale();
+	const initialPlanId = getPlanIdForList(usage.subscribers, current.plan, {
+		plans,
+		limit: getAccountLimits(account)?.subscribers ?? null,
+	});
 	return (
 		<>
 			<HeaderPage title="Billing">
@@ -75,7 +82,13 @@ export default async function BillingPage({ searchParams }) {
 					action={
 						!isAccountBlocked && (
 							<DialogChangePlan note={isFree ? "A paid plan takes over from your free plan." : "Stripe shows what you'll pay before you confirm."}>
-								<ListPricing initialPlanId={current.plan} initialPeriod={interval} current={current} action={isFree ? undefined : choosePlan} />
+								<ListPricing
+									initialPlanId={initialPlanId}
+									initialPeriod={interval}
+									current={current}
+									action={isFree ? undefined : choosePlan}
+									subscribers={usage.subscribers}
+								/>
 							</DialogChangePlan>
 						)
 					}

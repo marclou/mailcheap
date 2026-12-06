@@ -71,7 +71,7 @@ import { getContentWarnings, getPresendChecks } from "@/lib/presend-checks";
 import { readPublishTo } from "@/lib/publish-to";
 import { renderEmail } from "@/lib/render-email";
 import { describeSectionGroup, forReader, hasSections, listSectionGroups, withEmailSections } from "@/lib/sections";
-import { SEGMENT_DELETED } from "@/lib/segments";
+import { EXCEPT_SEGMENT_DELETED, SEGMENT_DELETED } from "@/lib/segments";
 import { describeTestRecipients } from "@/lib/test-email-rules";
 import { toast } from "@/lib/toast";
 import { useCollapsedSidebar } from "@/lib/use-collapsed-sidebar";
@@ -101,6 +101,7 @@ export default function FormCampaign({
 	segments,
 	contactFields: savedFields = NO_FIELDS,
 	isSegmentDeleted,
+	isExceptSegmentDeleted = false,
 	senderProblem,
 	isSharedSender = false,
 	chatPath = null,
@@ -300,6 +301,7 @@ export default function FormCampaign({
 	const blocking = [
 		...(isUploading ? [{ id: "uploading", message: UPLOADING_MESSAGE }] : []),
 		...(isSegmentDeleted && !isWebOnly ? [{ id: "segment", message: SEGMENT_DELETED }] : []),
+		...(isExceptSegmentDeleted && !isWebOnly ? [{ id: "except", message: EXCEPT_SEGMENT_DELETED }] : []),
 		...reviewChecks.filter(({ isOk, isWarning }) => !isOk && !isWarning),
 	];
 	const sending = useSendCampaign({

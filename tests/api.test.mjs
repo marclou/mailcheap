@@ -314,6 +314,76 @@ describe("errors", () => {
 		assert.equal((await api(stranger.key, "POST", "/api-keys", { name: "Theirs", level: "signups" })).status, 201, "another account counts on its own");
 	});
 
+	test("each key's requests are burst-limited before the database is asked", async () => {
+		assert.deepEqual(
+			[m.rest.REQUESTS_PER_KEY, m.rest.REQUESTS_PER_KEY_BURST, m.rest.REQUESTS_PER_IP],
+			[
+				{ name: "api-requests", limit: 120, window: "1 m" },
+				{ name: "api-requests-burst", limit: 10, window: "1 s" },
+				{ name: "api-requests-ip", limit: 120, window: "1 m" },
+			]
+		);
+		const previous = {
+			rate: process.env.MAILCHEAP_API_RATE_LIMIT,
+			burst: process.env.MAILCHEAP_API_BURST_LIMIT,
+			ip: process.env.MAILCHEAP_API_IP_LIMIT,
+		};
+		process.env.MAILCHEAP_API_RATE_LIMIT = "120";
+		process.env.MAILCHEAP_API_BURST_LIMIT = "10";
+		process.env.MAILCHEAP_API_IP_LIMIT = "10000";
+		try {
+			// A made-up key still matches the bearer shape: after the burst, further calls are refused without auth.
+			const key = `mc_${"A".repeat(43)}`;
+			const responses = [];
+			for (let index = 0; index < 12; index += 1) responses.push(await api(key, "GET", "/campaigns"));
+			assert.deepEqual(
+				responses.map(({ status }) => status),
+				[...Array(10).fill(401), 429, 429]
+			);
+			const limited = responses[10];
+			assert.equal(assertError(limited, 429, "rate_limited"), "Too many requests, retry shortly");
+			assert.equal(limited.headers.get("retry-after"), "1");
+			assert.equal(limited.headers.get("x-ratelimit-limit"), "10");
+			assert.equal(limited.headers.get("x-ratelimit-remaining"), "0");
+			assert.match(limited.headers.get("x-ratelimit-reset") ?? "", /^\d+$/);
+		} finally {
+			process.env.MAILCHEAP_API_RATE_LIMIT = previous.rate;
+			process.env.MAILCHEAP_API_BURST_LIMIT = previous.burst;
+			process.env.MAILCHEAP_API_IP_LIMIT = previous.ip;
+		}
+	});
+
+	test("rotating forged keys from one address are limited before the database is asked", async () => {
+		const previous = {
+			rate: process.env.MAILCHEAP_API_RATE_LIMIT,
+			burst: process.env.MAILCHEAP_API_BURST_LIMIT,
+			ip: process.env.MAILCHEAP_API_IP_LIMIT,
+		};
+		process.env.MAILCHEAP_API_RATE_LIMIT = "10000";
+		process.env.MAILCHEAP_API_BURST_LIMIT = "10000";
+		process.env.MAILCHEAP_API_IP_LIMIT = "5";
+		try {
+			const ip = "203.0.113.77";
+			const responses = [];
+			for (let index = 0; index < 6; index += 1) {
+				const key = `mc_${String(index).padStart(43, "B")}`;
+				responses.push(await callApi("GET", "/api/v1/campaigns", { key, headers: { "x-forwarded-for": ip } }));
+			}
+			assert.deepEqual(
+				responses.map(({ status }) => status),
+				[401, 401, 401, 401, 401, 429]
+			);
+			const limited = responses[5];
+			assert.equal(assertError(limited, 429, "rate_limited"), "Too many requests, retry shortly");
+			assert.equal(limited.headers.get("x-ratelimit-limit"), "5");
+			assert.equal(limited.headers.get("x-ratelimit-remaining"), "0");
+		} finally {
+			process.env.MAILCHEAP_API_RATE_LIMIT = previous.rate;
+			process.env.MAILCHEAP_API_BURST_LIMIT = previous.burst;
+			process.env.MAILCHEAP_API_IP_LIMIT = previous.ip;
+		}
+	});
+
 	test("an account without an active plan only reaches billing", async () => {
 		const user = await customer("canceled-api@example.com");
 		await m.Account.updateOne({ _id: user.accountId }, { $set: { subscriptionStatus: "canceled" } });

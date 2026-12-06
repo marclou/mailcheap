@@ -73,10 +73,11 @@ export default async function CardPostmaster({ notice }) {
 			)}
 			{flagged.length > 0 && (
 				<ul className="flex flex-col gap-1.5 text-sm">
-					{flagged.slice(0, MAX_FLAGS_SHOWN).map(({ id, rate, action }) => (
-						<li key={id} className="flex items-center justify-between gap-3">
+					{flagged.slice(0, MAX_FLAGS_SHOWN).map(({ id, day, rate, action }) => (
+						<li key={`${day}:${id}`} className="flex items-center justify-between gap-3">
 							<span className="min-w-0 truncate font-mono text-xs text-muted-foreground">{id}</span>
 							<span className="flex shrink-0 items-center gap-2 tabular-nums">
+								{day && <span className="text-xs text-muted-foreground">{formatDay(day)}</span>}
 								{formatRate(rate)}
 								<BadgeStatus status={ACTION_STATUSES[action]} label={ACTION_LABELS[action] ?? action} />
 							</span>

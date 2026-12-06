@@ -7,9 +7,9 @@ import { addDefaultAuthor, setDefaultAuthor } from "@/app/(app)/campaigns/action
 import { checkSlug, saveNewsletter, sendWelcomeTest } from "@/app/(app)/newsletters/actions";
 import BarSave from "@/components/BarSave";
 import ButtonCopy from "@/components/ButtonCopy";
-import CardWebsiteDomain, { OWN_DOMAIN_ID } from "@/components/CardWebsiteDomain";
+import CardWebsiteDomain from "@/components/CardWebsiteDomain";
 import DialogSendTest from "@/components/DialogSendTest";
-import EditorEmail from "@/components/EditorEmail";
+import EditorEmail, { ButtonPreview } from "@/components/EditorEmail";
 import InputImage from "@/components/InputImage";
 import LinkHelp from "@/components/LinkHelp";
 import LogoAnalyticsTool from "@/components/LogoAnalyticsTool";
@@ -38,9 +38,9 @@ import {
 	getSlugChanges,
 	getWebsiteAddress,
 } from "@/lib/newsletter-form";
+import { OWN_DOMAIN_ID } from "@/lib/newsletter-sections";
 import { getSlugFormatProblem } from "@/lib/newsletter-settings";
-import { ADD_DOMAIN_PATH, DOMAINS_PATH, MAX_AUTHOR_BIO_LENGTH, MAX_DESCRIPTION_LENGTH } from "@/lib/newsletters";
-import { MIN_READERS_SHOWN, READER_TEXT_DEFAULTS, READER_TEXT_LIMITS, READERS_TAG } from "@/lib/reader-texts";
+import { ADD_DOMAIN_PATH, DOMAINS_PATH } from "@/lib/newsletters";
 import { REVIEW_REPLY } from "@/lib/review-reply";
 import { DEFAULT_SHARED_LOCAL_PART, getSharedAddress } from "@/lib/sender-rules";
 import { slugify } from "@/lib/slug";
@@ -165,8 +165,8 @@ export default function FormNewsletter({
 				/>
 			)}
 			{section === "cleanup" && <SectionCleanup {...form} totals={cleanupTotals} review={signupReviews?.lastChance} />}
-			{section === "website" && (
-				<SectionWebsite
+			{section === "website-settings" && (
+				<SectionWebsiteSettings
 					{...form}
 					sharedDomain={sharedDomain}
 					appUrl={appUrl}
@@ -519,6 +519,7 @@ function SectionCleanup({ draft, setDraft, set, newsletter, sender, previewNewsl
 	const { name, isCleanupEnabled, cleanup, lastChanceEdits } = draft;
 	const savedCleanup = getCleanupSettings(newsletter);
 	const [version, setVersion] = useState(0);
+	const [isPreviewOpen, setIsPreviewOpen] = useState(false);
 	const lastChance = useMemo(() => getDraftLastChance({ name, lastChanceEdits }, newsletter), [name, lastChanceEdits, newsletter]);
 	const builtIn = useMemo(() => getBuiltInLastChance({ name }), [name]);
 	const changeLastChance = useCallback(
@@ -592,7 +593,16 @@ function SectionCleanup({ draft, setDraft, set, newsletter, sender, previewNewsl
 				{totals && <CleanupTotals totals={totals} />}
 			</Section>
 			{isCleanupEnabled && (
-				<Section title="Last-chance email" stagger={2}>
+				<Section
+					title="Last-chance email"
+					stagger={2}
+					action={
+						<span className="flex items-center gap-1">
+							{!isSameEmail(lastChance, builtIn) && <ButtonBuiltIn onClick={restoreBuiltIn} isCompact />}
+							<ButtonPreview onClick={() => setIsPreviewOpen(true)} />
+						</span>
+					}
+				>
 					<p className="px-4 py-3 text-sm text-pretty text-muted-foreground">
 						Write it in your own words, or in your readers&apos; language. Keep its button: a click on it keeps them.
 					</p>
@@ -608,7 +618,8 @@ function SectionCleanup({ draft, setDraft, set, newsletter, sender, previewNewsl
 						contactFields={contactFields}
 						action={KEEP_ACTION}
 						isSubjectRequired
-						note={!isSameEmail(lastChance, builtIn) && <ButtonBuiltIn onClick={restoreBuiltIn} />}
+						isPreviewOpen={isPreviewOpen}
+						onPreviewOpenChange={setIsPreviewOpen}
 					/>
 				</Section>
 			)}
@@ -643,18 +654,18 @@ function SectionStoppedDomains({ totals, stagger }) {
 	);
 }
 
-function SectionWebsite({
+// Publish, own domain, analytics and custom code: the Website page (/newsletters/website). Description, socials and
+// signup texts are its editor's.
+function SectionWebsiteSettings({
 	draft,
 	setDraft,
 	set,
-	update,
 	newsletter,
 	sharedDomain,
 	appUrl,
 	hasArchiveHost,
 	websiteDomain,
 	hasSentIssue,
-	discardCount,
 }) {
 	const paywall = usePaywall();
 	const hasPlan = paywall?.hasPlan ?? true;
@@ -691,7 +702,7 @@ function SectionWebsite({
 								<button
 									type="button"
 									onClick={() => paywall.open("website")}
-									className="font-medium text-foreground underline decoration-foreground/30 underline-offset-2 transition-colors duration-150 hover:decoration-foreground"
+									className="cursor-pointer font-medium text-foreground underline decoration-foreground/30 underline-offset-2 transition-colors duration-150 hover:decoration-foreground"
 								>
 									Pick a plan
 								</button>
@@ -727,48 +738,6 @@ function SectionWebsite({
 					stagger={2}
 				/>
 			)}
-			<Section title="Profile" stagger={3}>
-				<Field label="Description" hint="One sentence under the name and in the subscribe popup">
-					<Textarea
-						name="description"
-						value={draft.description}
-						rows={2}
-						maxLength={MAX_DESCRIPTION_LENGTH}
-						placeholder="One idea about building things, every Sunday."
-						onChange={update("description")}
-					/>
-				</Field>
-				<Field label="Author bio" hint="Under your name on the author page">
-					<Input
-						name="authorBio"
-						value={draft.authorBio}
-						maxLength={MAX_AUTHOR_BIO_LENGTH}
-						placeholder="I write about building small software companies."
-						onChange={update("authorBio")}
-					/>
-				</Field>
-				<Field label="Author photo" hint="Square photo on the author page. The newsletter image otherwise.">
-					<InputImage
-						key={discardCount}
-						name="authorImageUrl"
-						defaultValue={draft.authorImageUrl}
-						label="author photo"
-						isCropped
-						onChange={(value) => set("authorImageUrl", value)}
-					/>
-				</Field>
-				<Field label="Social links" hint="One link per line">
-					<Textarea
-						name="socialLinks"
-						value={draft.socialLinks}
-						rows={3}
-						placeholder={"https://x.com/example\nhttps://youtube.com/@example"}
-						className="font-mono text-[13px] leading-6"
-						onChange={update("socialLinks")}
-					/>
-				</Field>
-			</Section>
-			<SectionTexts draft={draft} setDraft={setDraft} newsletter={newsletter} stagger={4} />
 			<SectionAnalytics
 				draft={draft}
 				setDraft={setDraft}
@@ -776,57 +745,9 @@ function SectionWebsite({
 				sharedDomain={sharedDomain}
 				hasArchiveHost={hasArchiveHost}
 				websiteDomain={websiteDomain}
-				stagger={5}
+				stagger={hasArchiveHost ? 3 : 2}
 			/>
 		</>
-	);
-}
-
-// What readers read as they sign up, on the website and every signup form (lib/reader-texts.js): each empty one keeps
-// MailCheap's, its placeholder.
-function SectionTexts({ draft, setDraft, newsletter, stagger }) {
-	function input(key, label, Control = Input) {
-		return (
-			<Control
-				name={`texts.${key}`}
-				value={draft.texts[key]}
-				maxLength={READER_TEXT_LIMITS[key]}
-				placeholder={READER_TEXT_DEFAULTS[key]}
-				aria-label={label}
-				className={Control === Textarea ? "min-h-0" : undefined}
-				rows={Control === Textarea ? 1 : undefined}
-				onChange={(event) => {
-					const { value } = event.target;
-					setDraft((current) => ({ ...current, texts: { ...current.texts, [key]: value } }));
-				}}
-			/>
-		);
-	}
-
-	return (
-		<Section title="Signup texts" stagger={stagger}>
-			<Field label="Subscribe button" as="div">
-				{input("subscribe", "Subscribe button")}
-			</Field>
-			<Field label="Reader count" as="div" hint={`${READERS_TAG} is how many readers you have, shown from ${MIN_READERS_SHOWN}`}>
-				{input("join", "Reader count")}
-			</Field>
-			<Field label="Under the form" as="div">
-				{input("free", "Under the form")}
-			</Field>
-			<Field label="After signing up" as="div">
-				{input("subscribed", "Title after signing up")}
-				{input("subscribedText", "Text after signing up", Textarea)}
-			</Field>
-			<Field
-				label="Before they confirm"
-				as="div"
-				hint={newsletter.requireConfirmation ? null : "Readers see it once signups need confirming"}
-			>
-				{input("pending", "Title before they confirm")}
-				{input("pendingText", "Text before they confirm", Textarea)}
-			</Field>
-		</Section>
 	);
 }
 
@@ -979,12 +900,13 @@ export function Section({ title, action, stagger, children }) {
 	);
 }
 
-// Back to the built-in confirmation or last-chance email, which follows the newsletter's name from then on.
-function ButtonBuiltIn({ onClick }) {
+// Back to the built-in confirmation or last-chance email, which follows the newsletter's name from then on. isCompact: in a
+// card's header, where a phone only has room for its icon.
+function ButtonBuiltIn({ onClick, isCompact = false }) {
 	return (
-		<Button type="button" variant="ghost" size="sm" onClick={onClick} className="-ml-2 text-muted-foreground">
+		<Button type="button" variant="ghost" size="sm" onClick={onClick} className={cn("text-muted-foreground", !isCompact && "-ml-2")}>
 			<RotateCcw />
-			Use the built-in email
+			<span className={cn(isCompact && "max-sm:sr-only")}>Use the built-in email</span>
 		</Button>
 	);
 }

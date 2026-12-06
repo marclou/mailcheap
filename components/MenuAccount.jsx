@@ -1,9 +1,11 @@
 "use client";
 
 import { useActionState, useEffect, useState, useTransition } from "react";
-import { BadgeCheck, Ban, CircleOff, Gauge, Gift, Loader2, MoreHorizontal, ShieldCheck, ShieldOff } from "lucide-react";
+import { BadgeCheck, Ban, CircleOff, CircleX, Gauge, Gift, HandCoins, Loader2, MoreHorizontal, ShieldCheck, ShieldOff } from "lucide-react";
 import {
+	approveRefundAction,
 	blockAccountAction,
+	declineRefundAction,
 	endFreePlan,
 	giveFreePlan,
 	saveLimits,
@@ -31,6 +33,7 @@ import { toast } from "@/lib/toast";
 
 // freePlan: { plan, until } while the account has a free plan running. blockedBy: who blocked it, while it's blocked.
 // canTrust: MailCheap Cloud's checks of who sends and of its sends run here. isTrusted: an admin trusts its sends.
+// refundPending: a new-account refund waits for Approve or Decline (lib/new-account-refund.js).
 export default function MenuAccount({
 	accountId,
 	email,
@@ -43,6 +46,7 @@ export default function MenuAccount({
 	planLimits,
 	canTrust = false,
 	isTrusted = false,
+	refundPending = false,
 }) {
 	const [dialog, setDialog] = useState(null);
 
@@ -50,42 +54,54 @@ export default function MenuAccount({
 		<>
 			<DropdownMenu>
 				<DropdownMenuTrigger asChild>
-					<Button variant="ghost" size="icon-sm" aria-label="Actions">
+					<Button variant="ghost" size="icon-sm" aria-label="Actions" className="cursor-pointer">
 						<MoreHorizontal />
 					</Button>
 				</DropdownMenuTrigger>
 				<DropdownMenuContent align="end" className="min-w-56">
 					{hasLimits && (
-						<DropdownMenuItem onSelect={() => setDialog("limits")}>
+						<DropdownMenuItem onSelect={() => setDialog("limits")} className="cursor-pointer">
 							<Gauge />
 							Change limits
 						</DropdownMenuItem>
 					)}
 					{canGiveFreePlan && (
-						<DropdownMenuItem onSelect={() => setDialog("free-plan")}>
+						<DropdownMenuItem onSelect={() => setDialog("free-plan")} className="cursor-pointer">
 							<Gift />
 							{freePlan ? "Change free plan" : "Give a free plan"}
 						</DropdownMenuItem>
 					)}
 					{canGiveFreePlan && freePlan && (
-						<DropdownMenuItem variant="destructive" onSelect={() => setDialog("end-free-plan")}>
+						<DropdownMenuItem variant="destructive" onSelect={() => setDialog("end-free-plan")} className="cursor-pointer">
 							<CircleOff />
 							End free plan
 						</DropdownMenuItem>
 					)}
 					{canTrust && (
-						<DropdownMenuItem onSelect={() => setDialog(isTrusted ? "stop-trusting" : "trust")}>
+						<DropdownMenuItem onSelect={() => setDialog(isTrusted ? "stop-trusting" : "trust")} className="cursor-pointer">
 							{isTrusted ? <ShieldOff /> : <BadgeCheck />}
 							{isTrusted ? "Stop trusting its sends" : "Trust its sends"}
 						</DropdownMenuItem>
 					)}
+					{refundPending && (
+						<>
+							<DropdownMenuItem onSelect={() => setDialog("approve-refund")} className="cursor-pointer">
+								<HandCoins />
+								Approve refund
+							</DropdownMenuItem>
+							<DropdownMenuItem variant="destructive" onSelect={() => setDialog("decline-refund")} className="cursor-pointer">
+								<CircleX />
+								Decline refund
+							</DropdownMenuItem>
+						</>
+					)}
 					{blockedBy ? (
-						<DropdownMenuItem onSelect={() => setDialog("unblock")}>
+						<DropdownMenuItem onSelect={() => setDialog("unblock")} className="cursor-pointer">
 							<ShieldCheck />
 							Unblock account
 						</DropdownMenuItem>
 					) : (
-						<DropdownMenuItem variant="destructive" onSelect={() => setDialog("block")}>
+						<DropdownMenuItem variant="destructive" onSelect={() => setDialog("block")} className="cursor-pointer">
 							<Ban />
 							Block account
 						</DropdownMenuItem>
@@ -100,6 +116,8 @@ export default function MenuAccount({
 					{dialog === "unblock" && (
 						<FormUnblock accountId={accountId} email={email} blockedBy={blockedBy} blockReason={blockReason} onDone={() => setDialog(null)} />
 					)}
+					{dialog === "approve-refund" && <FormApproveRefund accountId={accountId} email={email} onDone={() => setDialog(null)} />}
+					{dialog === "decline-refund" && <FormDeclineRefund accountId={accountId} email={email} blockedBy={blockedBy} onDone={() => setDialog(null)} />}
 					{dialog === "limits" && (
 						<FormLimits accountId={accountId} overrides={overrides} planLimits={planLimits} onDone={() => setDialog(null)} />
 					)}
@@ -108,6 +126,73 @@ export default function MenuAccount({
 				</DialogContent>
 			</Dialog>
 		</>
+	);
+}
+
+function FormApproveRefund({ accountId, email, onDone }) {
+	const [isPending, startTransition] = useTransition();
+
+	function approve(event) {
+		event.preventDefault();
+		startTransition(async () => {
+			const result = await approveRefundAction(accountId);
+			if (result?.error) return toast.error(result.error);
+			toast.success(result?.pending ? "Approved, Stripe finishes it" : "Refund approved");
+			onDone();
+		});
+	}
+
+	return (
+		<form onSubmit={approve} className="flex flex-col gap-4">
+			<DialogHeader>
+				<DialogTitle>Approve refund?</DialogTitle>
+				<DialogDescription>
+					{email ?? "This account"} gets its plan canceled and its first payment refunded in full.
+				</DialogDescription>
+			</DialogHeader>
+			<DialogFooter>
+				<DialogClose asChild>
+					<Button variant="outline" className="cursor-pointer">Cancel</Button>
+				</DialogClose>
+				<Button type="submit" disabled={isPending} className="min-w-28 cursor-pointer">
+					{isPending ? <Loader2 className="animate-spin" /> : "Approve refund"}
+				</Button>
+			</DialogFooter>
+		</form>
+	);
+}
+
+function FormDeclineRefund({ accountId, email, blockedBy, onDone }) {
+	const [isPending, startTransition] = useTransition();
+
+	function decline(event) {
+		event.preventDefault();
+		startTransition(async () => {
+			const result = await declineRefundAction(accountId);
+			if (result?.error) return toast.error(result.error);
+			toast.success("Refund declined");
+			onDone();
+		});
+	}
+
+	return (
+		<form onSubmit={decline} className="flex flex-col gap-4">
+			<DialogHeader>
+				<DialogTitle>Decline refund?</DialogTitle>
+				<DialogDescription>
+					{email ?? "This account"} keeps what it paid.
+					{blockedBy ? " Its plan stays paused while it's blocked." : " Its plan is billed again."}
+				</DialogDescription>
+			</DialogHeader>
+			<DialogFooter>
+				<DialogClose asChild>
+					<Button variant="outline" className="cursor-pointer">Cancel</Button>
+				</DialogClose>
+				<Button type="submit" variant="destructive" disabled={isPending} className="min-w-28 cursor-pointer">
+					{isPending ? <Loader2 className="animate-spin" /> : "Decline refund"}
+				</Button>
+			</DialogFooter>
+		</form>
 	);
 }
 

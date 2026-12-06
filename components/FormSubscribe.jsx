@@ -1,10 +1,10 @@
 "use client";
 
 import { useActionState, useEffect } from "react";
-import { Check, Loader2, MailOpen } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import { subscribe } from "@/app/archive/actions";
+import { CardConfirmEmail, StatusSubscribed } from "@/components/StatusSubscribe";
 import { Button } from "@/components/ui/button";
-import { joinSentences } from "@/lib/reader-texts";
 import { storeValue, subscribedKey } from "@/lib/storage";
 import { cn } from "@/lib/utils";
 import { SIGNUP_EVENT } from "@/lib/website-analytics";
@@ -26,19 +26,7 @@ export default function FormSubscribe({ newsletter, className }) {
 		);
 	}
 
-	if (state?.ok) {
-		return (
-			<p
-				role="status"
-				className={cn("flex min-h-12 items-center justify-center gap-2 font-medium text-balance animate-enter", className)}
-			>
-				<span className="grid size-6 shrink-0 place-items-center rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
-					<Check className="size-3.5 animate-icon-in" />
-				</span>
-				{joinSentences(texts.subscribed, texts.subscribedText)}
-			</p>
-		);
-	}
+	if (state?.ok) return <StatusSubscribed texts={texts} className={className} />;
 
 	return (
 		<form action={action} className={cn("w-full", className)}>
@@ -66,39 +54,5 @@ export default function FormSubscribe({ newsletter, className }) {
 				</p>
 			)}
 		</form>
-	);
-}
-
-// Until they click the link, they get nothing: say so plainly and put their inbox one tap away. Amber over the page's
-// own color, so it reads on every newsletter theme.
-function CardConfirmEmail({ email, inbox, texts, hasHint, className }) {
-	return (
-		<div
-			role="status"
-			className={cn(
-				"w-full rounded-2xl bg-[color-mix(in_oklab,var(--color-amber-500)_12%,var(--background))] p-5 text-left ring-1 ring-amber-500/30 animate-enter",
-				className
-			)}
-		>
-			<div className="flex items-start gap-3.5">
-				<span className="relative grid size-10 shrink-0 place-items-center rounded-full bg-amber-500 text-white">
-					<MailOpen className="size-5 animate-icon-in" aria-hidden="true" />
-					<span className="absolute -top-0.5 -right-0.5 size-3 animate-pulse rounded-full bg-red-500 ring-2 ring-[color-mix(in_oklab,var(--color-amber-500)_12%,var(--background))]" />
-				</span>
-				<div className="min-w-0">
-					<p className="font-semibold text-foreground">{texts.pending}</p>
-					<p className="text-sm font-medium break-words text-foreground">{email}</p>
-					<p className="mt-1 text-sm leading-relaxed text-pretty text-foreground/75">{texts.pendingText}</p>
-				</div>
-			</div>
-			{inbox && (
-				<Button asChild size="lg" className="mt-4 w-full">
-					<a href={inbox.url} target="_blank" rel="noopener noreferrer">
-						Open {inbox.name}
-					</a>
-				</Button>
-			)}
-			{hasHint && <p className="mt-3 text-xs text-foreground/60">Not in your inbox? Check Promotions or Spam.</p>}
-		</div>
 	);
 }

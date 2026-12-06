@@ -8,6 +8,7 @@ import DialogDeleteAccount from "@/components/DialogDeleteAccount";
 import FormProfile from "@/components/FormProfile";
 import HeaderPage from "@/components/HeaderPage";
 import LayoutNarrow from "@/components/LayoutNarrow";
+import NoticePlanFit from "@/components/NoticePlanFit";
 import { Button } from "@/components/ui/button";
 import { DELETION_GRACE_DAYS, getDeletionBlockers } from "@/lib/account-deletion";
 import { hasActiveSubscription } from "@/lib/account-state";
@@ -16,14 +17,20 @@ import { requireAccount } from "@/lib/auth";
 import { isCloud } from "@/lib/config";
 import { formatDate } from "@/lib/format";
 import { gravatarHash } from "@/lib/gravatar";
-import { getAccountPlan } from "@/lib/plans";
+import { CHANGE_PLAN_PATH, getAccountLimits, getAccountPlan, getPlanFitNote } from "@/lib/plans";
+import { siteExtensions } from "@/lib/site-extensions";
+import { countActiveContacts } from "@/lib/usage";
 
 export const metadata = { title: "Account" };
 
 // The whole account, apart from any newsletter: who signs in, billing, and deleting it.
 export default async function AccountPage() {
 	const { user, account } = await requireAccount();
-	const [blockers, hasGoogle] = await Promise.all([getDeletionBlockers(account), hasGoogleSignIn(user.id)]);
+	const [blockers, hasGoogle, subscribers] = await Promise.all([
+		getDeletionBlockers(account),
+		hasGoogleSignIn(user.id),
+		isCloud() ? countActiveContacts(account._id) : 0,
+	]);
 
 	return (
 		<LayoutNarrow>
@@ -41,7 +48,7 @@ export default async function AccountPage() {
 						</span>
 					</RowSettings>
 				</CardSettings>
-				{isCloud() && <CardBilling account={account} />}
+				{isCloud() && <CardBilling account={account} subscribers={subscribers} />}
 				{isCloud() && <CardLegal />}
 				<CardDelete email={user.email} blockers={blockers} cancelAt={account.cancelAt} />
 			</div>
@@ -49,9 +56,14 @@ export default async function AccountPage() {
 	);
 }
 
-function CardBilling({ account }) {
+function CardBilling({ account, subscribers }) {
 	const isActive = hasActiveSubscription(account);
 	const details = isActive ? getPlanDetails(account) : [];
+	const plan = getAccountPlan(account);
+	const limits = getAccountLimits(account);
+	const overLimit = isActive && limits && subscribers > limits.subscribers;
+	// Compare against the effective cap (limitOverrides), not only the plan's catalog number.
+	const note = overLimit && plan ? getPlanFitNote(subscribers, { ...plan, subscribers: limits.subscribers }) : null;
 
 	return (
 		<CardSettings
@@ -59,17 +71,22 @@ function CardBilling({ account }) {
 			stagger={2}
 			action={
 				<Button asChild variant="outline" size="sm">
-					<Link href="/billing">{isActive ? "Manage billing" : "Pick a plan"}</Link>
+					<Link href={overLimit ? CHANGE_PLAN_PATH : "/billing"}>{isActive ? "Manage billing" : "Pick a plan"}</Link>
 				</Button>
 			}
 		>
 			<RowSettings label="Plan">
 				<span className="flex min-h-9 flex-wrap items-center gap-x-2.5 gap-y-1">
-					<span className="text-sm font-medium">{isActive ? (getAccountPlan(account)?.name ?? "Your plan") : "No plan"}</span>
+					<span className="text-sm font-medium">{isActive ? (plan?.name ?? "Your plan") : "No plan"}</span>
 					{(isActive || account.subscriptionStatus) && <BadgePlan account={account} />}
 					{details.length > 0 && <span className="text-sm text-muted-foreground tabular-nums">{details.join(" · ")}</span>}
 				</span>
 			</RowSettings>
+			{note && (
+				<div className="px-4 pb-4">
+					<NoticePlanFit note={note} supportChatPath={siteExtensions.supportChatPath} />
+				</div>
+			)}
 		</CardSettings>
 	);
 }

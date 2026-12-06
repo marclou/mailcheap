@@ -4,6 +4,7 @@ import CardIssue from "@/components/CardIssue";
 import FormSubscribe from "@/components/FormSubscribe";
 import LinksSocial from "@/components/LinksSocial";
 import ScriptJsonLd from "@/components/ScriptJsonLd";
+import { loadArchiveAuthor } from "@/lib/archive-author";
 import { countReaders, getArchiveNewsletter, listArchiveIssues, toSubscribePitch } from "@/lib/archive-data";
 import { getArchiveUrls } from "@/lib/archive-hosts";
 import { getHomeSeo } from "@/lib/archive-seo";
@@ -18,16 +19,19 @@ export function generateStaticParams() {
 
 export async function generateMetadata({ params }) {
 	const newsletter = await getArchiveNewsletter((await params).slug);
-	return newsletter ? getHomeSeo(newsletter).metadata : {};
+	if (!newsletter) return {};
+	const author = await loadArchiveAuthor(newsletter);
+	return getHomeSeo(newsletter, undefined, author).metadata;
 }
 
 export default async function ArchivePage({ params }) {
 	const newsletter = await getArchiveNewsletter((await params).slug);
 	if (!newsletter) notFound();
 
-	const [issues, readers] = await Promise.all([
+	const [issues, readers, author] = await Promise.all([
 		listArchiveIssues(newsletter),
 		countReaders(newsletter),
+		loadArchiveAuthor(newsletter),
 	]);
 	const urls = getArchiveUrls(newsletter);
 	const pitch = toSubscribePitch(newsletter);
@@ -37,7 +41,7 @@ export default async function ArchivePage({ params }) {
 
 	return (
 		<>
-			<ScriptJsonLd data={getHomeSeo(newsletter).jsonLd} />
+			<ScriptJsonLd data={getHomeSeo(newsletter, undefined, author).jsonLd} />
 			<section className="relative isolate overflow-hidden">
 				<div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-[34rem] bg-dots" />
 				<div className="mx-auto flex max-w-2xl flex-col items-center px-5 pt-16 pb-14 text-center sm:pt-24 sm:pb-20">

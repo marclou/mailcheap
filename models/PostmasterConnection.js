@@ -12,7 +12,8 @@ const postmasterConnectionSchema = new mongoose.Schema(
 		connectedBy: { type: String, trim: true },
 		connectedAt: { type: Date },
 		checkedAt: { type: Date },
-		// The newest day of Gmail's data acted on (UTC, 2026-10-14), so no day is acted on twice, and what it held.
+		// The newest day of Gmail's data whose spam rate was checked (UTC, 2026-10-14), so no day alerts twice, and the last
+		// check that read anything new: the newest day's spam rate and the feedback IDs read, each with its day.
 		lastDay: { type: String },
 		lastRun: {
 			day: { type: String },
@@ -22,11 +23,14 @@ const postmasterConnectionSchema = new mongoose.Schema(
 					_id: false,
 					id: { type: String },
 					rate: { type: Number },
+					day: { type: String },
 					accountId: { type: String },
 					action: { type: String },
 				},
 			],
 		},
+		// The feedback IDs each day of the lookback has a rate for already, so none is acted on twice.
+		flagsRead: [{ _id: false, day: { type: String }, ids: [{ type: String }] }],
 		// The domain's spam rate for each day of Gmail's data read, oldest first, the last POSTMASTER.keepDays: what Gmail's
 		// complaints, which it never reports one by one, can be estimated from.
 		days: [{ _id: false, day: { type: String }, spamRate: { type: Number } }],

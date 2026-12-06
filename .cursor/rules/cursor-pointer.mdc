@@ -1,0 +1,10 @@
+---
+description: Anything clickable gets cursor-pointer
+alwaysApply: true
+---
+
+# Cursor pointer
+
+Anything the user can click — buttons, links, labels wrapping radios/checkboxes, cards that select, menu items, icon buttons, tabs — gets `cursor-pointer` in its className (or inherits it from the shared `Button` / menu primitives).
+
+Disabled controls keep `disabled:cursor-not-allowed` / `disabled:pointer-events-none` as the primitives already do. Text inputs stay the text cursor; don't put `cursor-pointer` on them.

@@ -25,10 +25,10 @@ const TRIGGERS = {
 
 // Who wrote an issue, or who a newsletter's new issues start with (lib/authors.js): one of its authors, saved at once with
 // onPick, or a new one, added and picked with onAdd. Both answer { error } when it didn't go through, onAdd with the
-// author when they were added all the same. authors: { id, name, email, imageUrl, showOnWeb, showInEmails, gravatarHash },
-// kept by the parent, which onAuthorsChange and onAuthorChange update, the chosen one to null once they're removed.
-// suggestion: what a first author starts with. Members add authors and pick them; the newsletter's admins edit and remove
-// them too. variant: row in the editor's rows, field among a form's fields.
+// author when they were added all the same. authors: { id, name, email, imageUrl, bio, socialLinks, showOnWeb,
+// showInEmails, gravatarHash }, kept by the parent, which onAuthorsChange and onAuthorChange update, the chosen one to
+// null once they're removed. suggestion: what a first author starts with. Members add authors and pick them; the
+// newsletter's admins edit and remove them too. variant: row in the editor's rows, field among a form's fields.
 export default function PickerAuthor({ ref, authors, authorId, suggestion, onPick, onAdd, onAuthorsChange, onAuthorChange, variant = "row" }) {
 	const [dialog, setDialog] = useState({ isOpen: false, author: null });
 	const [isPicking, startPicking] = useTransition();

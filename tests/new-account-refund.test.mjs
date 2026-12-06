@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import { after, before, beforeEach, describe, test } from "node:test";
 import { activate, addSentIssue, as, catchRedirect, form, listPlanPrices, mockStripe, platformEmails, signIn, startTestApp, withEnv } from "./helpers/app.mjs";
 
-// Plans start at checkout, and a new account MailCheap can't take on board gets back what it paid
-// (lib/new-account-refund.js): Stripe is a fake that keeps each subscription's invoices, their payments and charges, and
-// records every request.
+// Plans start at checkout. A new account MailCheap can't take on board may get its first payment back
+// (lib/new-account-refund.js), but only after Marc approves: a block or rejection records a pending request and alerts
+// him. Stripe is a fake that keeps each subscription's invoices, their payments and charges, and records every request.
 const CRON_SECRET = "test-cron-secret-0123456789abcdef";
 const DAY = 86_400;
 let app;
@@ -110,7 +110,6 @@ function fakeStripe() {
 	return state;
 }
 
-// The first payment Checkout took for the account's plan, and the renewals after it.
 function paid(user, { renewals = 0, amount = 1900 } = {}) {
 	const id = `sub_${user.accountId}`;
 	const invoice = (index, reason) => ({ id: `in${index}_${user.accountId}`, object: "invoice", status: "paid", billing_reason: reason, amount_paid: amount, currency: "usd" });
@@ -184,25 +183,36 @@ describe("picking a plan", () => {
 });
 
 describe("a new account MailCheap can't take on board", () => {
-	test("blocked before its second issue and its plan's renewal: its plan is canceled at once and its payment refunded in full, once", async () => {
+	test("blocked before its second issue and its plan's renewal: a refund waits for Marc, billing is paused, and approving cancels and refunds once", async () => {
 		const user = await customer("refund-block@example.com");
 		await addSentIssue(user);
 		paid(user);
 		const since = platformEmails.length;
 		assert.deepEqual(await as(admin, () => m.admin.blockAccountAction(String(user.accountId), "Cold emails to bought addresses")), { ok: true });
 
-		assert.equal(requestsTo("DELETE", `/v1/subscriptions/sub_${user.accountId}`).length, 1, "canceled at once");
+		assert.equal(requestsTo("DELETE", `/v1/subscriptions/sub_${user.accountId}`).length, 0, "not canceled yet");
+		assert.equal(requestsTo("POST", "/v1/refunds").length, 0, "not refunded yet");
+		const pending = await loadAccount(user);
+		assert.ok(pending.newAccountRefund.pendingAt);
+		assert.equal(pending.newAccountRefund.reason, "blocked");
+		assert.ok(pending.billingPausedAt, "nothing renews while Marc decides");
+		assert.equal(pending.subscriptionStatus, "active");
+		const [email] = emailsTo(since, user.email);
+		assert.doesNotMatch(email.text ?? email.html, /refunded your payment in full/);
+		assert.match(email.text ?? email.html, /person at MailCheap is reviewing your account/);
+		assert.ok(await m.Alert.exists({ key: `refund-decision:${user.accountId}` }), "Marc is told");
+
+		assert.deepEqual(await as(admin, () => m.admin.approveRefundAction(String(user.accountId))), { ok: true, refunded: true });
+		assert.equal(requestsTo("DELETE", `/v1/subscriptions/sub_${user.accountId}`).length, 1);
 		const [refund] = requestsTo("POST", "/v1/refunds");
 		assert.equal(refund.body.get("charge"), `ch_in0_${user.accountId}`);
 		assert.equal(refund.headers.get("idempotency-key"), `new-account-refund-ch_in0_${user.accountId}`);
-		assert.equal(stripe.requests.some(({ body }) => [...body.keys()].some((field) => field.startsWith("pause_collection"))), false, "nothing to pause");
 		const account = await loadAccount(user);
 		assert.equal(account.subscriptionStatus, "canceled");
 		assert.equal(m.state.hasActiveSubscription(account), false);
 		assert.deepEqual([account.newAccountRefund.reason, account.newAccountRefund.amount, account.newAccountRefund.currency], ["blocked", 1900, "usd"]);
 		assert.ok(account.newAccountRefund.refundedAt);
-		const [email] = emailsTo(since, user.email);
-		assert.match(email.text ?? email.html, /refunded your payment in full/);
+		assert.ok(account.newAccountRefund.approvedAt);
 		const { occurrences } = await m.Alert.findOne({ key: `new-account-refunded:${user.accountId}` }).lean();
 		assert.match(occurrences.at(-1).detail, /refunded \$19\.00 in full/);
 
@@ -211,22 +221,30 @@ describe("a new account MailCheap can't take on board", () => {
 		const requests = stripe.requests.length;
 		await as(admin, () => m.admin.blockAccountAction(String(user.accountId), "Again"));
 		assert.equal(stripe.requests.slice(requests).some(({ path }) => path === "/v1/refunds"), false, "never refunded twice");
+		assert.ok((await loadAccount(user)).newAccountRefund.refundedAt, "once per account: the first refund still stands");
 	});
 
-	test("its only newsletter rejected after its review: canceled and refunded, and the rejection says so", async () => {
+	test("its only newsletter rejected after its review: a refund waits for Marc, and the rejection doesn't promise one", async () => {
 		const user = await customer("refund-reject@example.com");
 		paid(user);
 		await m.Newsletter.updateOne({ accountId: user.accountId, _id: user.newsletterId }, { $set: { senderReview: { status: "review", checkedAt: new Date() } } });
 		const since = platformEmails.length;
 		assert.deepEqual(await as(admin, () => m.admin.rejectSenderReviewAction(user.newsletterId, { note: "We don't send cold emails" })), { ok: true });
-		assert.equal(requestsTo("POST", "/v1/refunds").length, 1);
-		assert.equal((await loadAccount(user)).newAccountRefund.reason, "rejected");
+		assert.equal(requestsTo("POST", "/v1/refunds").length, 0);
+		const account = await loadAccount(user);
+		assert.equal(account.newAccountRefund.reason, "rejected");
+		assert.ok(account.newAccountRefund.pendingAt);
+		assert.ok(account.billingPausedAt);
 		const [email] = emailsTo(since, user.email);
-		assert.match(email.subject, /We can't take your newsletter on board/);
-		assert.match(email.text ?? email.html, /We don.t send cold emails\. We canceled your plan and refunded your payment in full/);
+		assert.match(email.subject, /Your newsletter can't send for now|We can't take your newsletter on board/);
+		assert.doesNotMatch(email.text ?? email.html, /refunded your payment in full/);
+		assert.match(email.text ?? email.html, /person at MailCheap is reviewing your account|We don.t send cold emails/);
+
+		assert.deepEqual(await as(admin, () => m.admin.approveRefundAction(String(user.accountId))), { ok: true, refunded: true });
+		assert.equal(requestsTo("POST", "/v1/refunds").length, 1);
 	});
 
-	test("another of its newsletters approved keeps the plan: the rejection refunds nothing", async () => {
+	test("another of its newsletters approved keeps the plan: the rejection requests nothing", async () => {
 		const user = await customer("refund-kept@example.com");
 		paid(user);
 		await m.Newsletter.updateOne({ accountId: user.accountId, _id: user.newsletterId }, { $set: { senderReview: { status: "review", checkedAt: new Date() } } });
@@ -239,12 +257,29 @@ describe("a new account MailCheap can't take on board", () => {
 		});
 		const since = platformEmails.length;
 		assert.deepEqual(await as(admin, () => m.admin.rejectSenderReviewAction(user.newsletterId, {})), { ok: true });
-		assert.equal(stripe.requests.length, 0, "Stripe untouched");
+		assert.equal((await loadAccount(user)).newAccountRefund?.pendingAt, undefined);
 		assert.equal((await loadAccount(user)).subscriptionStatus, "active");
 		assert.match(emailsTo(since, user.email)[0].subject, /Your newsletter can't send for now/);
 	});
 
-	test("Stripe down as it's blocked: the hourly check refunds it before it would pause its billing, and tells its owner", async () => {
+	test("declining a pending refund leaves billing paused for a blocked account", async () => {
+		const user = await customer("refund-decline@example.com");
+		paid(user);
+		await as(admin, () => m.admin.blockAccountAction(String(user.accountId), "Phishing"));
+		assert.ok((await loadAccount(user)).newAccountRefund.pendingAt);
+		const declined = await as(admin, () => m.admin.declineRefundAction(String(user.accountId)));
+		assert.equal(declined.ok, true);
+		assert.equal(declined.declined, true);
+		assert.equal(declined.wasBlocked, true);
+		const account = await loadAccount(user);
+		assert.ok(account.newAccountRefund.declinedAt);
+		assert.ok(account.billingPausedAt);
+		assert.equal(account.subscriptionStatus, "active");
+		assert.equal(requestsTo("POST", "/v1/refunds").length, 0);
+		assert.ok(await m.Alert.exists({ key: `refund-decision-declined:${user.accountId}` }));
+	});
+
+	test("Stripe down as it's blocked: nothing decided yet; the hourly check records the pending request and pauses billing, without refunding", async () => {
 		const user = await customer("refund-later@example.com");
 		paid(user);
 		stripe.isDown = true;
@@ -254,55 +289,28 @@ describe("a new account MailCheap can't take on board", () => {
 		assert.ok(await m.Alert.exists({ key: `billing-pause-failed:${user.accountId}` }), "the admins hear of it");
 
 		stripe.isDown = false;
-		const since = platformEmails.length;
-		await runHourly();
+		const { billing } = await (await runHourly()).json();
+		assert.ok(billing.requested >= 1, "hourly creates the pending request");
 		const account = await loadAccount(user);
-		assert.ok(account.newAccountRefund.refundedAt);
-		assert.equal(account.billingPausedAt, undefined, "refunded, never paused");
-		const refundEmail = emailsTo(since, user.email).find(({ subject }) => subject.includes("Your payment is refunded"));
-		assert.match(refundEmail.text ?? refundEmail.html, /refunded your payment in full/);
+		assert.ok(account.newAccountRefund.pendingAt);
+		assert.ok(account.billingPausedAt, "and pauses billing");
+		assert.equal(account.newAccountRefund.refundedAt, undefined, "never refunds on its own");
+		assert.equal(requestsTo("POST", "/v1/refunds").length, 0);
+		assert.ok(await m.Alert.exists({ key: `refund-decision:${user.accountId}` }));
 	});
 
-	test("blocked, its refund half done: its billing is paused meanwhile, and the hourly check finishes the refund", async () => {
-		const user = await customer("refund-half-done@example.com");
-		paid(user);
-		stripe.isCancelFailing = true;
-		await quietly(() => as(admin, () => m.admin.blockAccountAction(String(user.accountId), "Phishing")));
-		const blocked = await loadAccount(user);
-		assert.ok(blocked.newAccountRefund.requestedAt);
-		assert.ok(blocked.billingPausedAt, "nothing renews meanwhile");
-
-		stripe.isCancelFailing = false;
-		await runHourly();
-		const account = await loadAccount(user);
-		assert.deepEqual([Boolean(account.newAccountRefund.refundedAt), account.subscriptionStatus], [true, "canceled"]);
-		assert.equal(requestsTo("POST", "/v1/refunds").length, 1);
-	});
-
-	test("unblocked before Stripe finished its refund: the account keeps its plan, billed again", async () => {
-		const user = await customer("refund-unblocked@example.com");
-		paid(user);
-		stripe.isCancelFailing = true;
-		await quietly(() => as(admin, () => m.admin.blockAccountAction(String(user.accountId), "Phishing")));
-		stripe.isCancelFailing = false;
-		assert.deepEqual(await as(admin, () => m.admin.unblockAccountAction(String(user.accountId))), { ok: true });
-		const account = await loadAccount(user);
-		assert.deepEqual([account.newAccountRefund, account.billingPausedAt, account.subscriptionStatus], [undefined, undefined, "active"]);
-		await runHourly();
-		assert.deepEqual([requestsTo("POST", "/v1/refunds").length, (await loadAccount(user)).subscriptionStatus], [0, "active"]);
-	});
-
-	test("Stripe failing once the refund is claimed: the hourly check finishes it, never twice", async () => {
+	test("approved, Stripe failing: the hourly check finishes the refund, never twice", async () => {
 		const user = await customer("refund-retried@example.com");
 		paid(user);
-		await m.Newsletter.updateOne({ accountId: user.accountId, _id: user.newsletterId }, { $set: { senderReview: { status: "review", checkedAt: new Date() } } });
-		stripe.isDown = true;
-		await quietly(() => as(admin, () => m.admin.rejectSenderReviewAction(user.newsletterId, {})));
+		await as(admin, () => m.admin.blockAccountAction(String(user.accountId), "Phishing"));
+		stripe.isCancelFailing = true;
+		await quietly(() => as(admin, () => m.admin.approveRefundAction(String(user.accountId))));
 		const claimed = await loadAccount(user);
-		assert.deepEqual([Boolean(claimed.newAccountRefund.requestedAt), claimed.newAccountRefund.refundedAt], [true, undefined]);
+		assert.ok(claimed.newAccountRefund.approvedAt);
+		assert.equal(claimed.newAccountRefund.refundedAt, undefined);
 		assert.ok(await m.Alert.exists({ key: `new-account-refund-failed:${user.accountId}` }), "the admins hear of it");
 
-		stripe.isDown = false;
+		stripe.isCancelFailing = false;
 		const since = platformEmails.length;
 		const { refunds } = await (await runHourly()).json();
 		assert.equal(refunds.refunded, 1);
@@ -310,6 +318,17 @@ describe("a new account MailCheap can't take on board", () => {
 		assert.equal(emailsTo(since, user.email).filter(({ subject }) => subject.includes("Your payment is refunded")).length, 1);
 		await runHourly();
 		assert.equal(requestsTo("POST", "/v1/refunds").length, 1, "never twice");
+	});
+
+	test("unblocked before Marc decides: the account keeps its plan, billed again", async () => {
+		const user = await customer("refund-unblocked@example.com");
+		paid(user);
+		await as(admin, () => m.admin.blockAccountAction(String(user.accountId), "Phishing"));
+		assert.deepEqual(await as(admin, () => m.admin.unblockAccountAction(String(user.accountId))), { ok: true });
+		const account = await loadAccount(user);
+		assert.deepEqual([account.newAccountRefund, account.billingPausedAt, account.subscriptionStatus], [undefined, undefined, "active"]);
+		await runHourly();
+		assert.deepEqual([requestsTo("POST", "/v1/refunds").length, (await loadAccount(user)).subscriptionStatus], [0, "active"]);
 	});
 });
 
@@ -320,6 +339,7 @@ describe("an account that isn't new anymore", () => {
 		await as(admin, () => m.admin.blockAccountAction(String(user.accountId), "Spam"));
 		assert.equal(requestsTo("POST", "/v1/refunds").length, 0);
 		assert.equal(requestsTo("DELETE", `/v1/subscriptions/sub_${user.accountId}`).length, 0);
+		assert.equal((await loadAccount(user)).newAccountRefund?.pendingAt, undefined);
 		assert.ok((await loadAccount(user)).billingPausedAt, "billing paused instead");
 	});
 

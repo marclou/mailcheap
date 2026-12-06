@@ -14,8 +14,11 @@ import {
 	getAccountPlan,
 	getLookupKey,
 	getPlan,
+	getPlanFitNote,
+	getPlanIdForList,
 	getPrice,
 	getSignupScale,
+	getSmallestPlanForSubscribers,
 	isOnFreePlan,
 	parseLookupKey,
 	readInterval,
@@ -199,6 +202,67 @@ test("self-hosted, without MAILCHEAP_CLOUD: no paywall, no plan limits, every ac
 		assert.equal(getPlanLimitProblem(huge), null);
 	});
 	assert.equal(getAccountSendProblem({}).code, ERROR_CODES.subscriptionRequired, "back on MailCheap Cloud");
+});
+
+test("the smallest plan that fits a list, honouring an admin's subscriber override and when nothing covers it", () => {
+	assert.equal(getSmallestPlanForSubscribers(0)?.id, "starter");
+	assert.equal(getSmallestPlanForSubscribers(10_000)?.id, "starter");
+	assert.equal(getSmallestPlanForSubscribers(10_001)?.id, "growth");
+	assert.equal(getSmallestPlanForSubscribers(383_000)?.id, "max");
+	assert.equal(getSmallestPlanForSubscribers(1_000_000)?.id, "max");
+	assert.equal(getSmallestPlanForSubscribers(1_000_001)?.id, "ultra");
+	assert.equal(getSmallestPlanForSubscribers(2_500_000)?.id, "ultra");
+	assert.equal(getSmallestPlanForSubscribers(2_500_001), null, "past Ultra");
+
+	assert.equal(
+		getSmallestPlanForSubscribers(383_000, { limit: getAccountLimits({ plan: "scale" }).subscribers }),
+		getPlan("max"),
+		"Scale's 250k doesn't cover 383k"
+	);
+	assert.equal(
+		getSmallestPlanForSubscribers(383_000, {
+			limit: getAccountLimits({ plan: "scale", limitOverrides: { subscribers: 500_000 } }).subscribers,
+		}),
+		null,
+		"an admin's 500k override already covers the list"
+	);
+	assert.equal(
+		getSmallestPlanForSubscribers(9, { limit: getAccountLimits({ plan: "starter", limitOverrides: { subscribers: 9 } }).subscribers }),
+		null,
+		"exactly the override"
+	);
+	assert.equal(
+		getSmallestPlanForSubscribers(10, { limit: getAccountLimits({ plan: "starter", limitOverrides: { subscribers: 9 } }).subscribers })?.id,
+		"starter"
+	);
+
+	const onSale = PLANS.filter(({ id }) => id !== "max");
+	assert.equal(getSmallestPlanForSubscribers(383_000, { plans: onSale })?.id, "ultra", "the next plan on sale past Scale");
+	assert.equal(getSmallestPlanForSubscribers(3_000_000, { plans: onSale }), null);
+
+	assert.equal(getPlanFitNote(0, getPlan("starter")), null);
+	assert.equal(getPlanFitNote(10_000, getPlan("starter")), null);
+	assert.deepEqual(getPlanFitNote(383_000, getPlan("scale")), {
+		neededId: "max",
+		exceedsAll: false,
+		text: "Your list: 383,000 contacts. You need Max (up to 1,000,000).",
+	});
+	assert.deepEqual(getPlanFitNote(383_000, getPlan("max")), null, "Max covers it");
+	assert.deepEqual(getPlanFitNote(2_500_001, getPlan("ultra")), {
+		neededId: null,
+		exceedsAll: true,
+		text: "Your list: 2,500,001 contacts. No plan covers a list that large.",
+	});
+	assert.deepEqual(getPlanFitNote(2_500_001, null), {
+		neededId: null,
+		exceedsAll: true,
+		text: "Your list: 2,500,001 contacts. No plan covers a list that large.",
+	});
+
+	assert.equal(getPlanIdForList(383_000, "scale"), "max");
+	assert.equal(getPlanIdForList(5_000, "pro"), "pro", "a smaller list keeps the preferred plan");
+	assert.equal(getPlanIdForList(383_000, "scale", { limit: 500_000 }), "scale", "override already fits");
+	assert.equal(getPlanIdForList(3_000_000, "starter"), "ultra", "past every plan, the largest");
 });
 
 test("signup limits grow with the plan, from Starter's; a self-hosted server gets the largest plan's", () => {

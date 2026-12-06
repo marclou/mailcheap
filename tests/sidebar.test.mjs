@@ -96,15 +96,15 @@ describe("the dashboard's sidebar", () => {
 		assert.deepEqual(seen, [first, 0, second, 0]);
 	});
 
-	test("the editor and the automation canvas have it folded from the first paint, before any script runs, and take the whole width", async () => {
+	test("the campaign and website editors and the automation canvas have it folded from the first paint, before any script runs, and take the whole width", async () => {
 		const css = await readFile(new URL("../app/globals.css", import.meta.url), "utf8");
 		assert.match(
 			css,
-			/html:has\(\[data-campaign-steps\], \[data-automation-canvas\]\):not\(:has\(\[data-sidebar-expanded\]\)\) \{\s*--sidebar-width: calc\(4\.25rem \+ 1px\);/
+			/html:has\(\[data-campaign-steps\], \[data-automation-canvas\], \[data-website-editor\]\):not\(:has\(\[data-sidebar-expanded\]\)\) \{\s*--sidebar-width: calc\(4\.25rem \+ 1px\);/
 		);
 		assert.match(
 			css,
-			/@custom-variant sidebar-folded \(&:where\(\[data-sidebar-folded\] \*, :root:has\(\[data-campaign-steps\], \[data-automation-canvas\]\):not\(:has\(\[data-sidebar-expanded\], \[data-sidebar-peek\]\)\) \[data-sidebar\] \*\)\);/,
+			/@custom-variant sidebar-folded \(&:where\(\[data-sidebar-folded\] \*, :root:has\(\[data-campaign-steps\], \[data-automation-canvas\], \[data-website-editor\]\):not\(:has\(\[data-sidebar-expanded\], \[data-sidebar-peek\]\)\) \[data-sidebar\] \*\)\);/,
 			"only what's in the sidebar, the phone's top bar and menu sharing its components, and not while it unfolds under the mouse"
 		);
 		assert.match(css, /@utility sidebar-label \{[^}]*@variant sidebar-folded \{/);
@@ -116,9 +116,13 @@ describe("the dashboard's sidebar", () => {
 		const canvas = await readFile(new URL("../components/CanvasAutomation.jsx", import.meta.url), "utf8");
 		assert.match(canvas, /<div data-automation-canvas /);
 		assert.match(canvas, /\n\tuseCollapsedSidebar\(\);\n/);
+		const website = await readFile(new URL("../components/FormWebsiteEditor.jsx", import.meta.url), "utf8");
+		assert.match(website, /<form onSubmit=\{save\} data-website-editor /);
+		assert.match(website, /\n\tuseCollapsedSidebar\(\);\n/);
 		const layout = await readFile(new URL("../components/LayoutDashboard.jsx", import.meta.url), "utf8");
 		assert.match(layout, /has-\[\[data-campaign-steps\]\]:max-w-none/);
 		assert.match(layout, /has-\[\[data-automation-canvas\]\]:max-w-none/);
+		assert.match(layout, /has-\[\[data-website-editor\]\]:max-w-none/);
 	});
 
 	test("its only tooltip is the button's next to the logo: the links and the logo have none", async () => {

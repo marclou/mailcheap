@@ -15,9 +15,9 @@ export const maxDuration = 60;
 
 // Every hour: PostShiba's word on whether MailCheap can send, Telegram's first message once it's set up, the summary
 // emails due this hour in their owners' timezones, the daily look at verified sending domains' DNS records, the
-// imports nobody looked at since they stalled, blocked accounts' billing, plans blocked too long included, the refunds
-// of new accounts MailCheap couldn't take on board that Stripe didn't finish, the plans that never started, ended
-// without a charge, the reminders before a renewal owners asked for, and the automations whose job didn't come.
+// imports nobody looked at since they stalled, blocked accounts' billing, plans blocked too long included, the
+// new-account refunds Marc approved that Stripe didn't finish, the plans that never started, ended without a charge,
+// the reminders before a renewal owners asked for, and the automations whose job didn't come.
 export const GET = withCronSecret(async () => {
 	const [postshiba, telegram, summaries, domains, imports, billing, refunds, legacyPlans, renewals, automations] = await Promise.all([
 		checkPostshibaStatus(),

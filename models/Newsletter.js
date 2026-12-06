@@ -104,8 +104,10 @@ const newsletterSchema = new mongoose.Schema(
 		// The IANA time zone its last issue was scheduled in, which the dashboard schedules its next one in.
 		timeZone: { type: String },
 		description: { type: String, trim: true },
+		// https:// links on the website and in email footers (the publication's), not an author's own (models/Author.js).
 		socialLinks: [{ type: String, trim: true }],
-		// The archive's author page; the author's name is fromName.
+		// Kept for newsletters that set a bio or photo before authors had them (lib/authors.js migrateNewsletterAuthor):
+		// the archive still reads them until the default author has its own.
 		author: {
 			bio: { type: String, trim: true },
 			imageUrl: { type: String, trim: true },

@@ -29,12 +29,20 @@ const accountSchema = new mongoose.Schema(
 		// and unsets it.
 		pendingPlan: { type: mongoose.Schema.Types.Mixed },
 		// A new account MailCheap couldn't take on board (lib/new-account-refund.js): its newsletter rejected or the account
-		// blocked before a second issue went out and before its plan renewed. Its plan is canceled at once and what it paid
-		// refunded in full, once per account. requestedAt: claimed, and retried by the hourly check until refundedAt.
-		// amount: what was refunded, in the smallest unit of currency.
+		// blocked before a second issue went out and before its plan renewed. Refunds are never automatic: pendingAt records
+		// the request for Marc, who approves (cancel + refund) or declines (billing stays paused). approvedAt: he approved,
+		// and the hourly check finishes Stripe until refundedAt. declinedAt: no refund. amount/currency: what was paid, then
+		// what was refunded, in the smallest unit of currency. Once per account.
 		newAccountRefund: {
-			requestedAt: { type: Date },
+			pendingAt: { type: Date },
 			reason: { type: String },
+			requestedBy: { type: String },
+			detail: { type: String },
+			newsletterId: { type: mongoose.Schema.Types.ObjectId },
+			approvedAt: { type: Date },
+			approvedBy: { type: String },
+			declinedAt: { type: Date },
+			declinedBy: { type: String },
 			refundedAt: { type: Date },
 			amount: { type: Number },
 			currency: { type: String },
@@ -64,8 +72,8 @@ const accountSchema = new mongoose.Schema(
 			welcomePausedAt: { type: Date },
 		},
 		// "paused" is a blocked account (lib/account-blocks.js): it sends nothing, welcome and confirmation emails
-		// included, and refuses every change but stopping things, until an admin unblocks it. pauseReason is what its
-		// owner sees.
+		// included, and refuses every change but stopping things and removing or unsubscribing contacts, until an admin
+		// unblocks it. pauseReason is what its owner sees.
 		status: { type: String, enum: ACCOUNT_STATUSES, default: "active" },
 		pausedAt: { type: Date },
 		pauseReason: { type: String, trim: true },
@@ -141,6 +149,7 @@ const accountSchema = new mongoose.Schema(
 			bounceRate: { type: Number },
 			complaintRate: { type: Number },
 			refusalRate: { type: Number },
+			unsubscribeRate: { type: Number },
 		},
 		// What the account answered at /welcome (lib/onboarding.js): listSize picks the plan the paywall shows first.
 		// checklistDismissedAt and checklistFinishedAt are from before each newsletter had its own get-started panel

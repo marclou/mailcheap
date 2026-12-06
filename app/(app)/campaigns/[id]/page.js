@@ -24,7 +24,7 @@ import { getPageViews } from "@/lib/page-views";
 import { getPostalAddress } from "@/lib/postal-address";
 import { sendsEmail } from "@/lib/publish-to";
 import { countAudience, countEarlierNewContacts, countSegmentCards, findCampaignSegmentFilter, listLiveSegments } from "@/lib/segment-queries";
-import { compileSegment, describeSegment } from "@/lib/segments";
+import { compileAudience, describeSegment } from "@/lib/segments";
 import { findInNewsletters, getSelectedNewsletter, openNewsletter } from "@/lib/selected-newsletter";
 import { getPace } from "@/lib/send-spread";
 import { serialize } from "@/lib/serialize";
@@ -132,13 +132,16 @@ export default async function CampaignPage({ params, searchParams }) {
 		);
 	}
 
-	// A draft whose segment was deleted goes to nobody until it gets another one.
+	// A draft whose segment, or a segment it leaves out, was deleted goes to nobody until it's picked again.
 	const segments = await listLiveSegments(account, newsletter._id);
 	const segment = campaign.segmentId ? segments.find(({ _id }) => _id.equals(campaign.segmentId)) : null;
 	const isSegmentDeleted = Boolean(campaign.segmentId && !segment);
+	const exceptIds = campaign.exceptSegmentIds ?? [];
+	const except = segments.filter(({ _id }) => exceptIds.some((id) => _id.equals(id)));
+	const isNobody = isSegmentDeleted || except.length < exceptIds.length;
 	const [audience, everyone, sender, sendTimes, domains, tips, otherPictures, isTeamDraft, authors, testRecipients, earlierNewContacts] = await Promise.all([
-		isSegmentDeleted ? { contacts: 0, neverMailed: 0, gmail: 0 } : countAudience(account, newsletter._id, segment && compileSegment(segment)),
-		campaign.segmentId ? countSegmentCards(account, newsletter._id, []) : null,
+		isNobody ? { contacts: 0, neverMailed: 0, gmail: 0 } : countAudience(account, newsletter._id, compileAudience({ segment, except })),
+		campaign.segmentId || exceptIds.length > 0 ? countSegmentCards(account, newsletter._id, []) : null,
 		loadSender(account, newsletter),
 		getSendTimes(campaign),
 		findAccountDomains(account._id),
@@ -168,6 +171,7 @@ export default async function CampaignPage({ params, searchParams }) {
 			}))}
 			contactFields={getFieldOptions(account)}
 			isSegmentDeleted={isSegmentDeleted}
+			isExceptSegmentDeleted={except.length < exceptIds.length}
 			senderProblem={sender.problem ?? null}
 			isSharedSender={isOnSharedDomain(newsletter.fromEmail, sharedDomain)}
 			chatPath={siteExtensions.supportChatPath}

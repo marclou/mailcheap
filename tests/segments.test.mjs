@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
 import { createExportToken } from "../lib/export-token.js";
-import { checkSegmentRules, compileSegment, describeSegment } from "../lib/segments.js";
+import { checkSegmentRules, compileAudience, compileSegment, describeSegment } from "../lib/segments.js";
 import { activate, addAuthor, as, callApi, catchRedirect, form, signIn, startTestApp } from "./helpers/app.mjs";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -62,6 +62,19 @@ describe("segment rules", () => {
 		];
 		assert.deepEqual(compileSegment(rules(two), { now: NOW }), { $and: [{ lastOpenAt: null }, { source: "import" }] });
 		assert.deepEqual(compileSegment(rules(two, "any"), { now: NOW }), { $or: [{ lastOpenAt: null }, { source: "import" }] });
+	});
+
+	test("a send's audience is its segment minus every segment it leaves out", () => {
+		const opened = rules([{ field: "opened", op: "within", value: 30 }]);
+		const imported = rules([{ field: "source", op: "is", value: "import" }]);
+		const vip = rules([{ field: "tag", op: "has", value: "vip" }]);
+		const cutoff = new Date(NOW.getTime() - 30 * DAY_MS);
+		assert.equal(compileAudience({}, { now: NOW }), null, "everyone");
+		assert.deepEqual(compileAudience({ segment: opened }, { now: NOW }), { lastOpenAt: { $gte: cutoff } });
+		assert.deepEqual(compileAudience({ except: [imported] }, { now: NOW }), { $nor: [{ source: "import" }] });
+		assert.deepEqual(compileAudience({ segment: opened, except: [imported, vip] }, { now: NOW }), {
+			$and: [{ lastOpenAt: { $gte: cutoff } }, { $nor: [{ source: "import" }, { tags: "vip" }] }],
+		});
 	});
 
 	test("rules read as one sentence", () => {
@@ -270,6 +283,114 @@ describe("segments through the API", () => {
 		await api(user.key, "PATCH", `/campaigns/${id}`, { segment: null });
 		const back = await api(user.key, "GET", `/campaigns/${id}`);
 		assert.deepEqual([back.body.segment, back.body.sendProblem, back.body.audience.contacts], [null, null, 4]);
+	});
+
+	test("a campaign leaves out the contacts of the segments it names, even those in its own segment", async () => {
+		const user = await customer("segment-except@example.com");
+		const { fresh, newbie } = await addContacts(user);
+		const segment = (body) => api(user.key, "POST", "/segments", body).then(({ body: created }) => created);
+		const imported = await segment({ name: "Imported", conditions: [{ field: "source", op: "is", value: "import" }] });
+		const quiet = await segment({ name: "Quiet", conditions: [{ field: "opened", op: "not_within", value: 30 }] });
+		const recent = await segment({ name: "Recent", conditions: [{ field: "signed_up", op: "within", value: 30 }] });
+
+		const created = await api(user.key, "POST", "/campaigns", { subject: "Offer", previewText: "Hi", content: "Hello.", exceptSegments: [imported.id] });
+		assert.equal(created.status, 201, JSON.stringify(created.body));
+		assert.deepEqual(created.body.exceptSegmentIds, [imported.id]);
+		assert.deepEqual(created.body.exceptSegments, [{ id: imported.id, name: "Imported", deleted: false }]);
+		assert.equal(created.body.audience.contacts, 2, "fresh and newbie: the imported ones are left out");
+		const preview = await api(user.key, "GET", `/campaigns/${created.body.id}/cleanup-preview`);
+		assert.deepEqual([preview.body.issue, preview.body.lastChance], [2, 0], "the list cleanup doesn't ask the cold contact it leaves out");
+
+		// A segment can't be both who gets it and who doesn't, whichever comes first.
+		const both = await api(user.key, "PATCH", `/campaigns/${created.body.id}`, { segment: imported.id });
+		assert.match(assertError(both, 400, "validation_failed"), /can't leave out the segment it goes to/);
+		const narrowed = await api(user.key, "PATCH", `/campaigns/${created.body.id}`, { segment: quiet.id, exceptSegments: [imported.id, recent.id] });
+		assert.deepEqual([narrowed.body.segmentId, narrowed.body.exceptSegmentIds], [quiet.id, [imported.id, recent.id]]);
+		assert.equal((await api(user.key, "GET", `/campaigns/${created.body.id}`)).body.audience.contacts, 0, "every quiet contact is imported or recent");
+
+		const sent = await api(user.key, "POST", `/campaigns/${created.body.id}/send`, { exceptSegments: [imported.id] });
+		assert.equal(sent.status, 200, JSON.stringify(sent.body));
+		assert.deepEqual(sent.body.exceptSegmentIds, [imported.id], "the send keeps what it went out with");
+		const messages = await m.Message.find({ accountId: user.accountId, campaignId: created.body.id }).lean();
+		assert.deepEqual(
+			messages.map(({ contactId, kind }) => `${contactId} ${kind}`),
+			[`${newbie._id} campaign`],
+			"quiet, minus the imported ones: no issue and no last-chance email for them"
+		);
+
+		// Everyone except two segments, then nobody left out, then one set at the send itself.
+		const other = (await api(user.key, "POST", "/campaigns", { subject: "Next", previewText: "Hi", content: "Hello." })).body;
+		await api(user.key, "PATCH", `/campaigns/${other.id}`, { exceptSegments: [quiet.id, recent.id] });
+		assert.equal((await api(user.key, "GET", `/campaigns/${other.id}`)).body.audience.contacts, 0);
+		const cleared = await api(user.key, "PATCH", `/campaigns/${other.id}`, { exceptSegments: [] });
+		assert.deepEqual(cleared.body.exceptSegmentIds, []);
+		const toAll = await api(user.key, "POST", `/campaigns/${other.id}/send`, { exceptSegments: [quiet.id] });
+		assert.equal(toAll.body.stats.recipients, 1);
+		assert.deepEqual(
+			(await m.Message.find({ accountId: user.accountId, campaignId: other.id }).lean()).map(({ contactId }) => String(contactId)),
+			[String(fresh._id)]
+		);
+	});
+
+	test("the segments a campaign leaves out are its newsletter's own, five at most", async () => {
+		const user = await customer("segment-except-checks@example.com");
+		const stranger = await customer("segment-except-stranger@example.com");
+		const theirs = (await api(stranger.key, "POST", "/segments", { name: "Theirs", conditions: [{ field: "opened", op: "never" }] })).body;
+		const id = (await api(user.key, "POST", "/campaigns", { subject: "Issue" })).body.id;
+
+		assertError(await api(user.key, "PATCH", `/campaigns/${id}`, { exceptSegments: [theirs.id] }), 404, "not_found");
+		assertError(await api(user.key, "PATCH", `/campaigns/${id}`, { exceptSegments: ["not-an-id"] }), 404, "not_found");
+		const url = await as(user, () =>
+			catchRedirect(m.newsletters.saveNewsletter(null, form({ name: "Second", slug: "segment-except-second", postalAddress: "1 Main St, Paris" })))
+		);
+		const second = (await api(user.key, "POST", "/segments", { newsletter: url.split("/").at(-1), name: "There", conditions: [{ field: "opened", op: "never" }] })).body;
+		assert.match(assertError(await api(user.key, "PATCH", `/campaigns/${id}`, { exceptSegments: [second.id] }), 400, "validation_failed"), /another newsletter/);
+
+		const six = [];
+		for (let index = 0; index < 6; index++) {
+			six.push((await api(user.key, "POST", "/segments", { name: `Group ${index}`, conditions: [{ field: "opened", op: "within", value: index + 1 }] })).body.id);
+		}
+		assertError(await api(user.key, "PATCH", `/campaigns/${id}`, { exceptSegments: six }), 400, "validation_failed");
+		const five = await api(user.key, "PATCH", `/campaigns/${id}`, { exceptSegments: [...six.slice(0, 5), six[0]].slice(0, 5) });
+		assert.deepEqual(five.body.exceptSegmentIds, six.slice(0, 5));
+		const repeated = await api(user.key, "PATCH", `/campaigns/${id}`, { exceptSegments: [six[0], six[0]] });
+		assert.deepEqual(repeated.body.exceptSegmentIds, [six[0]], "each once");
+		const shouted = await api(user.key, "PATCH", `/campaigns/${id}`, { exceptSegments: [six[0], six[0].toUpperCase()] });
+		assert.deepEqual(shouted.body.exceptSegmentIds, [six[0]], "whatever the case of its hex digits");
+		const own = await api(user.key, "PATCH", `/campaigns/${id}`, { segment: six[1], exceptSegments: [six[1].toUpperCase()] });
+		assert.match(assertError(own, 400, "validation_failed"), /can't leave out the segment it goes to/);
+		assert.equal((await api(stranger.key, "GET", `/segments/${theirs.id}`)).body.name, "Theirs", "untouched");
+	});
+
+	test("a segment a campaign leaves out can't be deleted while it waits, and a deleted one stops it until it's taken out", async () => {
+		const user = await customer("segment-except-delete@example.com");
+		await addContacts(user);
+		const imported = (await api(user.key, "POST", "/segments", { name: "Imported", conditions: [{ field: "source", op: "is", value: "import" }] })).body;
+		const recent = (await api(user.key, "POST", "/segments", { name: "Recent", conditions: [{ field: "signed_up", op: "within", value: 30 }] })).body;
+		const id = (await api(user.key, "POST", "/campaigns", { subject: "Issue", previewText: "Hi", content: "Hello." })).body.id;
+
+		const at = new Date(Date.now() + 2 * 3_600_000).toISOString();
+		const scheduled = await api(user.key, "POST", `/campaigns/${id}/schedule`, { scheduledAt: at, exceptSegments: [imported.id] });
+		assert.deepEqual([scheduled.body.status, scheduled.body.exceptSegmentIds], ["scheduled", [imported.id]]);
+		assert.match(assertError(await api(user.key, "DELETE", `/segments/${imported.id}`), 409, "conflict"), /leaves out this segment/);
+
+		await api(user.key, "POST", `/campaigns/${id}/unschedule`);
+		assert.equal((await api(user.key, "DELETE", `/segments/${imported.id}`)).status, 200);
+		const draft = await api(user.key, "GET", `/campaigns/${id}`);
+		assert.deepEqual(draft.body.exceptSegments, [{ id: imported.id, name: "Imported", deleted: true }]);
+		assert.deepEqual(draft.body.audience, { contacts: 0, neverMailed: 0, gmail: 0 }, "without it, the send would reach those it left out");
+		assert.equal(draft.body.sendProblem.message, "A segment it leaves out was deleted: pick who it leaves out");
+		const refused = await api(user.key, "POST", `/campaigns/${id}/send`);
+		assert.equal(assertError(refused, 422, "send_check_failed"), "A segment it leaves out was deleted: pick who it leaves out");
+		assert.equal(await m.Message.countDocuments({ accountId: user.accountId, campaignId: id }), 0, "nothing was queued");
+
+		// Changing the others keeps the deleted one, which still stops it; taking it out lets it go.
+		const kept = await api(user.key, "PATCH", `/campaigns/${id}`, { exceptSegments: [imported.id, recent.id] });
+		assert.deepEqual(kept.body.exceptSegmentIds, [imported.id, recent.id]);
+		assert.equal((await api(user.key, "GET", `/campaigns/${id}`)).body.sendProblem?.code, "send_check_failed");
+		await api(user.key, "PATCH", `/campaigns/${id}`, { exceptSegments: [recent.id] });
+		const back = await api(user.key, "GET", `/campaigns/${id}`);
+		assert.deepEqual([back.body.sendProblem, back.body.audience.contacts], [null, 2]);
 	});
 
 	test("an export's file holds exactly what its link counted, with a segment, a tag or both", async () => {

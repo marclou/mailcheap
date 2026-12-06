@@ -3,7 +3,7 @@ import AvatarNewsletter from "@/components/AvatarNewsletter";
 import CardIssue from "@/components/CardIssue";
 import LinksSocial from "@/components/LinksSocial";
 import ScriptJsonLd from "@/components/ScriptJsonLd";
-import { getArchiveAuthor } from "@/lib/archive-author";
+import { loadArchiveAuthor } from "@/lib/archive-author";
 import { getArchiveNewsletter, listArchiveIssues } from "@/lib/archive-data";
 import { getArchiveUrls } from "@/lib/archive-hosts";
 import { getAuthorSeo } from "@/lib/archive-seo";
@@ -19,13 +19,13 @@ async function getAuthorPage(params) {
 	const { slug, author: authorSlug } = await params;
 	const newsletter = await getArchiveNewsletter(slug);
 	if (!newsletter) return null;
-	const author = getArchiveAuthor(newsletter);
+	const author = await loadArchiveAuthor(newsletter);
 	return author.slug === authorSlug ? { newsletter, author } : null;
 }
 
 export async function generateMetadata({ params }) {
 	const page = await getAuthorPage(params);
-	return page ? getAuthorSeo(page.newsletter).metadata : {};
+	return page ? getAuthorSeo(page.newsletter, undefined, page.author).metadata : {};
 }
 
 export default async function AuthorPage({ params }) {
@@ -36,10 +36,11 @@ export default async function AuthorPage({ params }) {
 	const issues = await listArchiveIssues(newsletter);
 	const urls = getArchiveUrls(newsletter);
 	const firstName = author.name.split(" ")[0];
+	const socialLinks = author.socialLinks?.length ? author.socialLinks : newsletter.socialLinks;
 
 	return (
 		<>
-			<ScriptJsonLd data={getAuthorSeo(newsletter).jsonLd} />
+			<ScriptJsonLd data={getAuthorSeo(newsletter, undefined, author).jsonLd} />
 			<section className="relative isolate overflow-hidden">
 				<div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-[30rem] bg-dots" />
 				<div className="mx-auto flex max-w-2xl flex-col items-center px-5 pt-16 pb-14 text-center sm:pt-24 sm:pb-16">
@@ -70,7 +71,7 @@ export default async function AuthorPage({ params }) {
 						· {formatNumber(issues.length)} issues
 					</p>
 					<div style={{ "--stagger": 4 }} className="mt-6 animate-enter">
-						<LinksSocial links={newsletter.socialLinks} />
+						<LinksSocial links={socialLinks} />
 					</div>
 				</div>
 			</section>

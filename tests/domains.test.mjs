@@ -122,6 +122,7 @@ before(async () => {
 		DomainList: (await import("../models/DomainList.js")).default,
 		Message: (await import("../models/Message.js")).default,
 		Newsletter: (await import("../models/Newsletter.js")).default,
+		Alert: (await import("../models/Alert.js")).default,
 	};
 });
 
@@ -226,15 +227,16 @@ describe("from addresses", () => {
 		assert.equal((await m.Newsletter.findOne({ accountId: user.accountId }).lean()).fromEmail, "hello@second-slug.mailcheapmail.com", "rewritten to its own");
 	});
 
-	test("before the provider's keys are in, the shared address waits without an alert; once they are, a failure alerts the admins", async () => {
-		const alerts = () => platformEmails.filter(({ subject }) => subject === "[MailCheap] Action needed: Shared address not set up").length;
-		const before = { alerts: alerts(), calls: calls.length };
+	test("before the provider's keys are in, the shared address waits without an alert; once they are, a failure is recorded for the admins", async () => {
+		const emailed = () => platformEmails.filter(({ subject }) => subject === "[MailCheap] Action needed: Shared address not set up").length;
+		const before = { emails: emailed(), calls: calls.length, alerts: await m.Alert.countDocuments({ accountId: null, key: /^shared-sender-failed:/ }) };
 		const user = await withEnv({ SES_ACCESS_KEY_ID: "", SES_SECRET_ACCESS_KEY: "" }, () => customer("no-provider@example.com", "no-provider"));
 		const waiting = await m.Newsletter.findOne({ accountId: user.accountId }).lean();
 		assert.equal(waiting.fromEmail, "hello@no-provider.mailcheapmail.com", "saved with its shared address");
 		assert.equal(waiting.sharedSender, undefined);
 		assert.equal(calls.slice(before.calls).some(({ name }) => name === "createDomainIdentity"), false, "nothing tried at SES");
-		assert.equal(alerts(), before.alerts, "no alert");
+		assert.equal(emailed(), before.emails, "no email");
+		assert.equal(await m.Alert.countDocuments({ accountId: null, key: /^shared-sender-failed:/ }), before.alerts, "no alert");
 
 		assert.equal((await saveFrom(user, "no-provider", "hello@no-provider.mailcheapmail.com")).ok, true);
 		assert.equal((await m.Newsletter.findOne({ accountId: user.accountId }).lean()).sharedSender.domain, "no-provider.mailcheapmail.com", "set up once the keys are in");
@@ -247,7 +249,8 @@ describe("from addresses", () => {
 		} finally {
 			console.error = error;
 		}
-		assert.equal(alerts(), before.alerts + 1);
+		assert.equal(emailed(), before.emails, "a shared address failure stays off email");
+		assert.equal(await m.Alert.countDocuments({ accountId: null, key: /^shared-sender-failed:/ }), before.alerts + 1, "on the admin page");
 	});
 
 	test("a domain the account didn't add is refused at save and at delivery", async () => {

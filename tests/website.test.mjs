@@ -78,6 +78,10 @@ async function renderSettings(user, page = m.settingsPage) {
 	return renderToStaticMarkup(createElement(m.TooltipProvider, null, element));
 }
 
+async function renderEditor(user) {
+	return renderSettings(user, m.editorPage);
+}
+
 // The confirm page's link to the website, shown once the reader is in. The page also holds the newsletter's theme.
 async function confirmPageArchiveUrl(token) {
 	const page = await anonymous(() => m.confirmPage({ searchParams: Promise.resolve({ token }) }));
@@ -119,6 +123,7 @@ before(async () => {
 	m = {
 		welcome: await import("../app/welcome/actions.js"),
 		newsletters: await import("../app/(app)/newsletters/actions.js"),
+		editorPage: await import("../app/(app)/newsletters/website/editor/page.js"),
 		settingsPage: await import("../app/(app)/newsletters/website/page.js"),
 		settingsOverview: await import("../app/(app)/newsletters/page.js"),
 		campaigns: await import("../app/(app)/campaigns/actions.js"),
@@ -309,7 +314,7 @@ describe("analytics", () => {
 		assert.deepEqual(viaMcp.structuredContent.analytics, IDS);
 
 		const revalidatedBefore = revalidatedPaths.length;
-		const fields = { id: created.id, section: "website", archiveEnabled: "on", ...IDS, googleAnalytics: "" };
+		const fields = { id: created.id, section: "website-settings", archiveEnabled: "on", ...IDS, googleAnalytics: "" };
 		assert.equal((await as(user, () => m.newsletters.saveNewsletter(null, form(fields)))).ok, true);
 		const stored = await m.Newsletter.findOne({ accountId: user.accountId, _id: created.id }).lean();
 		assert.deepEqual(stored.analytics, { googleTagManager: "GTM-ABCDEFGH", metaPixel: "123456789012345" }, "a field cleared there removes its tool");
@@ -377,7 +382,7 @@ describe("custom code", () => {
 		assert.equal(await websiteCode(own), 204, "nor a website that's off");
 		await m.Newsletter.updateOne(scope, { $set: { archiveEnabled: true } });
 
-		const fields = { id: newsletter.id, section: "website", archiveEnabled: "on", googleAnalytics: "", googleTagManager: "", metaPixel: "", customCode: "" };
+		const fields = { id: newsletter.id, section: "website-settings", archiveEnabled: "on", googleAnalytics: "", googleTagManager: "", metaPixel: "", customCode: "" };
 		assert.equal((await as(user, () => m.newsletters.saveNewsletter(null, form(fields)))).ok, true);
 		assert.equal(await websiteCode(own), 204, "cleared on the Website page, it's gone");
 		assert.equal(await findInLayout(newsletter.slug, m.ScriptWebsiteCode), null);
@@ -411,7 +416,7 @@ describe("custom code", () => {
 		});
 		assert.equal(viaMcp.isError, true);
 		assert.match(viaMcp.content[0].text, /Custom code, line 1: that's Google Analytics code\. Paste it under Google Analytics instead/);
-		const fields = { id: newsletter.id, section: "website", archiveEnabled: "on", googleAnalytics: "", googleTagManager: "", metaPixel: "" };
+		const fields = { id: newsletter.id, section: "website-settings", archiveEnabled: "on", googleAnalytics: "", googleTagManager: "", metaPixel: "" };
 		const save = (customCode) => as(user, () => m.newsletters.saveNewsletter(null, form({ ...fields, customCode })));
 		assert.deepEqual(await save("<div></div>"), {
 			error: "Custom code, line 1: custom code takes <script>, <style>, <link> and <noscript> tags, not <div>.",
@@ -509,16 +514,16 @@ describe("signup texts", () => {
 		assert.equal(viaMcp.structuredContent.texts.subscribed, SPANISH.subscribed);
 
 		const fields = Object.fromEntries(Object.entries(SPANISH).map(([key, value]) => [`texts.${key}`, value]));
-		const saved = await as(user, () => m.newsletters.saveNewsletter(null, form({ id: created.id, section: "website", archiveEnabled: "on", ...fields })));
+		const saved = await as(user, () => m.newsletters.saveNewsletter(null, form({ id: created.id, section: "website", ...fields })));
 		assert.equal(saved.ok, true, JSON.stringify(saved));
 		const stored = await m.Newsletter.findOne({ accountId: user.accountId, _id: created.id }).lean();
 		assert.deepEqual(stored.texts, SPANISH);
 		assert.deepEqual(getNewsletterDraft({ newsletter: stored, domains: [] }).texts, SPANISH, "the page opens with them");
 
-		const settings = await renderSettings(user);
-		assert.match(settings, /Signup texts/);
-		assert.match(settings, /name="texts\.subscribe"[^>]*value="Suscribirme"|value="Suscribirme"[^>]*name="texts\.subscribe"/);
-		assert.match(settings, /placeholder="Join \{readers\} readers"/, "MailCheap's text is the placeholder");
+		const editor = await renderEditor(user);
+		assert.match(editor, /Before they confirm/);
+		assert.match(editor, /name="texts\.subscribe"[^>]*value="Suscribirme"|value="Suscribirme"[^>]*name="texts\.subscribe"/);
+		assert.match(editor, /placeholder="Join \{readers\} readers"/, "MailCheap's text is the placeholder");
 
 		const other = await as(user, () => m.newsletters.saveNewsletter(null, form({ id: created.id, section: "general", name: "Notas", slug: created.slug })));
 		assert.equal(other.ok, true, JSON.stringify(other));

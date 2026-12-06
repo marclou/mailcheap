@@ -2,7 +2,16 @@ import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { MAX_AUTHORS, MAX_AUTHOR_NAME_LENGTH, describeAuthorPlaces, getAuthorByline, getAuthorProblem, readAuthorName } from "../lib/author-rules.js";
+import {
+	MAX_AUTHORS,
+	MAX_AUTHOR_BIO_LENGTH,
+	MAX_AUTHOR_NAME_LENGTH,
+	describeAuthorPlaces,
+	getAuthorByline,
+	getAuthorProblem,
+	readAuthorName,
+} from "../lib/author-rules.js";
+import { getArchiveAuthor } from "../lib/archive-author.js";
 import { formatIssue, getReviewInput, hashReviewInput } from "../lib/content-review.js";
 import { renderEmail } from "../lib/render-email.js";
 import { activate, addAuthor, anonymous, as, callApi, catchRedirect, form, jsonRequest, signIn, startTestApp } from "./helpers/app.mjs";
@@ -72,7 +81,13 @@ async function visitIssue(user, id) {
 }
 
 before(async () => {
-	app = await startTestApp({ QSTASH_CURRENT_SIGNING_KEY: "sig-current", QSTASH_NEXT_SIGNING_KEY: "sig-next" });
+	// The shell may have OPENAI_API_KEY set; content review stays off here (its own tests turn it on).
+	app = await startTestApp({
+		QSTASH_CURRENT_SIGNING_KEY: "sig-current",
+		QSTASH_NEXT_SIGNING_KEY: "sig-next",
+		OPENAI_API_KEY: "",
+		OPENAI_MODERATION_API_KEY: "",
+	});
 	m = {
 		newsletters: await import("../app/(app)/newsletters/actions.js"),
 		campaigns: await import("../app/(app)/campaigns/actions.js"),
@@ -114,6 +129,50 @@ describe("an author's fields", () => {
 		}
 		assert.equal(getAuthorProblem({ imageUrl: PICTURE }), null);
 		assert.equal(getAuthorProblem({ imageUrl: "" }), null, "no picture");
+	});
+
+	test("a bio is 160 characters at most, and social links sanitize to https:// profiles", () => {
+		assert.equal(MAX_AUTHOR_BIO_LENGTH, 160);
+		assert.equal(getAuthorProblem({ bio: "x".repeat(160) }), null);
+		assert.deepEqual(getAuthorProblem({ bio: "x".repeat(161) }), { field: "bio", message: "160 characters at most" });
+		assert.equal(getAuthorProblem({ socialLinks: ["http://x.com/jane"] }), null);
+		assert.deepEqual(getAuthorProblem({ socialLinks: ["@jane"] }), {
+			field: "socialLinks",
+			message: "Add the full link, like https://x.com/jane",
+		});
+		assert.equal(getAuthorProblem({ socialLinks: ["https://x.com/jane", "https://youtube.com/@jane"] }), null);
+	});
+
+	test("the archive author page prefers the person, then the newsletter's leftover bio and photo", () => {
+		const newsletter = {
+			name: "Field notes",
+			fromName: "Jane Doe",
+			imageUrl: "/logos/notes.webp",
+			author: { bio: "Legacy bio", imageUrl: "/authors/legacy.jpg" },
+			socialLinks: ["https://x.com/fieldnotes"],
+		};
+		assert.deepEqual(getArchiveAuthor(newsletter), {
+			name: "Jane Doe",
+			slug: "jane-doe",
+			bio: "Legacy bio",
+			imageUrl: "/authors/legacy.jpg",
+			socialLinks: [],
+		});
+		assert.deepEqual(
+			getArchiveAuthor(newsletter, {
+				name: "Ada Lovelace",
+				bio: "Writes about math",
+				imageUrl: PICTURE,
+				socialLinks: ["https://x.com/ada"],
+			}),
+			{
+				name: "Ada Lovelace",
+				slug: "ada-lovelace",
+				bio: "Writes about math",
+				imageUrl: PICTURE,
+				socialLinks: ["https://x.com/ada"],
+			}
+		);
 	});
 
 	test("readers see their name and picture where they show, never their address", () => {
@@ -197,7 +256,17 @@ describe("writing and sending", () => {
 		);
 		assert.deepEqual(
 			{ ...added.author, id: undefined, gravatarHash: undefined },
-			{ id: undefined, name: "Jane Doe", email: "jane@example.com", imageUrl: null, showOnWeb: true, showInEmails: true, gravatarHash: undefined }
+			{
+				id: undefined,
+				name: "Jane Doe",
+				email: "jane@example.com",
+				imageUrl: null,
+				bio: "",
+				socialLinks: [],
+				showOnWeb: true,
+				showInEmails: true,
+				gravatarHash: undefined,
+			}
 		);
 		assert.match(added.author.gravatarHash, /^[a-f0-9]{64}$/, "the menu shows their Gravatar, else their initial");
 		assert.equal(String((await load(user, id)).authorId), added.author.id, "the draft is theirs at once");
@@ -394,8 +463,8 @@ describe("the API", () => {
 		const created = await callApi("POST", "/api/v1/authors", { key: user.key, body: { name: "Jane\nDoe", email: "Jane@Example.com" } });
 		assert.equal(created.status, 201, JSON.stringify(created.body));
 		assert.deepEqual(
-			[created.body.name, created.body.email, created.body.imageUrl, created.body.showOnWeb, created.body.showInEmails],
-			["Jane Doe", "jane@example.com", null, true, true]
+			[created.body.name, created.body.email, created.body.imageUrl, created.body.bio, created.body.socialLinks, created.body.showOnWeb, created.body.showInEmails],
+			["Jane Doe", "jane@example.com", null, "", [], true, true]
 		);
 		const refused = async (body) => {
 			const response = await callApi("POST", "/api/v1/authors", { key: user.key, body: { name: "Jane", email: "jane@example.com", ...body } });
@@ -407,6 +476,8 @@ describe("the API", () => {
 		assert.equal(await refused({ name: "{{unsubscribe_url}}" }), "name: No braces or angle brackets");
 		assert.equal(await refused({ email: "nope" }), "email: Add a valid email address");
 		assert.equal(await refused({ imageUrl: "http://cdn.example.com/a.png" }), "imageUrl: Use an https:// image URL");
+		assert.equal(await refused({ socialLinks: ["@jane"] }), "socialLinks: Add the full link, like https://x.com/jane");
+		assert.equal(await refused({ socialLinks: ["javascript:alert(1)"] }), "socialLinks: javascript:alert(1) is not an https:// link");
 
 		const path = `/api/v1/authors/${created.body.id}`;
 		assert.equal(created.body.isDefault, true, "a newsletter's first author is its default one");
@@ -416,9 +487,23 @@ describe("the API", () => {
 		assert.deepEqual([promoted.status, promoted.body.isDefault], [200, true]);
 		assert.equal((await callApi("PATCH", path, { key: user.key, body: { isDefault: false } })).status, 400, "another author takes it instead");
 		assert.equal((await callApi("DELETE", `/api/v1/authors/${ada.body.id}`, { key: user.key })).status, 200);
-		const changed = await callApi("PATCH", path, { key: user.key, body: { imageUrl: PICTURE, showOnWeb: false } });
-		assert.deepEqual([changed.status, changed.body.imageUrl, changed.body.showOnWeb, changed.body.name], [200, PICTURE, false, "Jane Doe"]);
+		const changed = await callApi("PATCH", path, {
+			key: user.key,
+			body: { imageUrl: PICTURE, showOnWeb: false, bio: "I write about glazes.", socialLinks: ["http://x.com/jane", "instagram.com/jane"] },
+		});
+		assert.deepEqual(
+			[changed.status, changed.body.imageUrl, changed.body.showOnWeb, changed.body.name, changed.body.bio, changed.body.socialLinks],
+			[200, PICTURE, false, "Jane Doe", "I write about glazes.", ["https://x.com/jane", "https://www.instagram.com/jane"]]
+		);
+		const kept = await callApi("PATCH", path, { key: user.key, body: { socialLinks: ["javascript:alert(1)"] } });
+		assert.deepEqual(
+			[kept.status, kept.body.error?.message, (await callApi("GET", "/api/v1/authors", { key: user.key })).body.authors[0].socialLinks],
+			[400, "socialLinks: javascript:alert(1) is not an https:// link", ["https://x.com/jane", "https://www.instagram.com/jane"]],
+			"a bad social link is refused and leaves the ones it had"
+		);
 		assert.equal((await callApi("PATCH", path, { key: user.key, body: { imageUrl: "" } })).body.imageUrl, null, "an empty picture removes it");
+		const cleared = await callApi("PATCH", path, { key: user.key, body: { bio: "", socialLinks: [] } });
+		assert.deepEqual([cleared.body.bio, cleared.body.socialLinks], ["", []], "empty bio and social links clear them");
 
 		const campaign = await callApi("POST", "/api/v1/campaigns", { key: user.key, body: { subject: "Issue", content: "Hello" } });
 		assert.equal(campaign.body.authorId, created.body.id, "a new campaign gets the newsletter's author");

@@ -112,7 +112,8 @@ test("newsletter changes land on the saved settings, and the shared address foll
 	assert.equal(applySharedAddress({ ...merged, fromEmail: "hi@own.dev" }, "mailcheapmail.com").fromEmail, "hi@own.dev");
 	assert.equal(getNewsletterProblem(applySharedAddress(merged, "mailcheapmail.com")), null);
 	assert.equal(getNewsletterProblem({ ...merged, cleanup: { issues: 1 } }), "Ignored issues should be a whole number from 2 to 100");
-	assert.equal(getNewsletterProblem({ ...merged, socialLinks: ["http://x.com/me"] }), "http://x.com/me is not an https:// link");
+	assert.equal(getNewsletterProblem({ ...merged, socialLinks: ["javascript:alert(1)"] }), "javascript:alert(1) is not an https:// link");
+	assert.equal(getNewsletterProblem({ ...merged, socialLinks: ["http://x.com/me"] }), null);
 });
 
 test("a slug can't be a subdomain MailCheap uses or keeps", () => {

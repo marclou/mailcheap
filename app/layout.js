@@ -1,5 +1,6 @@
 import { Geist, Geist_Mono } from "next/font/google";
 import ProviderTheme from "@/components/ProviderTheme";
+import { CrispSessionGuard } from "@/components/SiteExtensions";
 import Toaster from "@/components/Toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { APP_NAME } from "@/lib/config";
@@ -26,6 +27,7 @@ export default function RootLayout({ children }) {
 				<ProviderTheme>
 					<TooltipProvider delayDuration={200}>{children}</TooltipProvider>
 					<Toaster />
+					{CrispSessionGuard && <CrispSessionGuard />}
 				</ProviderTheme>
 			</body>
 		</html>

@@ -6,7 +6,9 @@ import { getAccountRateProblem } from "../lib/sending-rules.js";
 import { getSesEventPlan } from "../lib/ses-event-mapping.js";
 import { buildSigningString } from "../lib/sns.js";
 import { getTenantEventPlan, getTenantName } from "../lib/tenant-event-rules.js";
-import { activate, as, catchRedirect, form, jsonRequest, platformEmails, signIn, startTestApp } from "./helpers/app.mjs";
+import { createUnsubscribeToken } from "../lib/unsubscribe.js";
+import { activate, as, catchRedirect, form, jsonRequest, platformEmails, signIn, startTestApp, telegramMessages } from "./helpers/app.mjs";
+import { flushAfter } from "./stubs/next-server.mjs";
 import { state } from "./stubs/ses.mjs";
 
 const TENANT_ARN = (name) => `arn:aws:ses:us-east-1:111122223333:tenant/${name}/tn-0123`;
@@ -120,7 +122,11 @@ describe("per-account events", () => {
 			events: await import("../lib/ses-events.js"),
 			tenants: await import("../lib/tenants.js"),
 			tenantRoute: await import("../app/api/webhooks/ses-tenants/route.js"),
+			unsubscribeRoute: await import("../app/api/unsubscribe/route.js"),
 			Account: (await import("../models/Account.js")).default,
+			Alert: (await import("../models/Alert.js")).default,
+			Campaign: (await import("../models/Campaign.js")).default,
+			Contact: (await import("../models/Contact.js")).default,
 			Message: (await import("../models/Message.js")).default,
 			Suppression: (await import("../models/Suppression.js")).default,
 			Event: (await import("../models/Event.js")).default,
@@ -183,6 +189,58 @@ describe("per-account events", () => {
 		assert.equal(resumed.status, "active");
 		assert.equal(resumed.pausedBy, undefined);
 		assert.equal(state.reinstated.includes(resumed.ses.tenantArn), false, "only SES pauses need SES to reinstate");
+	});
+
+	test("unsubscribes pause a send still going out and warn the owner over 7 days, the admin page shows both, and nothing blocks", async () => {
+		const user = await customer("leaving@example.com", "leaving");
+		await sentMessages(user, 1000, (index) => (index < 24 ? { unsubscribedAt: new Date() } : {}));
+		const campaign = await m.Campaign.create({
+			accountId: user.accountId,
+			newsletterId: user.newsletterId,
+			subject: "Last call",
+			status: "sending",
+			startedAt: new Date(),
+			stats: { sent: 1000, unsubscribed: 24 },
+		});
+		const reader = await m.Contact.create({ accountId: user.accountId, newsletterId: user.newsletterId, email: "reader@leaving.example.org", status: "active" });
+		await m.Message.create({
+			accountId: user.accountId,
+			newsletterId: user.newsletterId,
+			campaignId: campaign._id,
+			contactId: reader._id,
+			kind: "campaign",
+			email: reader.email,
+			status: "delivered",
+			sentAt: new Date(),
+			deliveredAt: new Date(),
+		});
+		await m.Account.updateOne({ _id: user.accountId }, { $unset: { health: 1 } });
+		const before = { emails: platformEmails.length, telegram: telegramMessages.length };
+
+		const token = createUnsubscribeToken({ contactId: reader._id, newsletterId: user.newsletterId });
+		const response = await m.unsubscribeRoute.POST(new Request(`http://localhost:3000/api/unsubscribe?token=${token}`, { method: "POST" }));
+		assert.equal(response.status, 200);
+		await flushAfter();
+
+		const paused = await m.Campaign.findOne({ accountId: user.accountId, _id: campaign._id }).lean();
+		assert.equal(paused.status, "paused");
+		assert.equal(paused.pauseCode, "high_rates", "its owner can resume it");
+		assert.equal(paused.pauseReason, "Unsubscribe rate of 2.50% on this campaign (limit 2.00%). Check that these contacts expect your emails before you resume.");
+
+		const account = await m.Account.findById(user.accountId).lean();
+		assert.equal(account.status, "active", "unsubscribes never block");
+		assert.ok(Math.abs(account.health.unsubscribeRate - 25 / 1001) < 1e-9);
+		const emails = platformEmails.slice(before.emails);
+		assert.deepEqual(emails.filter(({ to }) => to.includes("leaving@example.com")).map(({ subject }) => subject).sort(), [
+			"[MailCheap] Campaign paused",
+			"[MailCheap] Unsubscribes are high",
+		]);
+		const warning = emails.find(({ subject }) => subject === "[MailCheap] Unsubscribes are high");
+		assert.match(warning.text, /Unsubscribe rate of 2\.50% over the last 7 days \(limit 2\.00%\)\. Nothing is paused: check that your contacts expect your emails\./);
+		assert.equal(emails.some(({ to }) => to.includes("admin@example.com")), false, "only on the admin page");
+		assert.equal(telegramMessages.length, before.telegram);
+		const shown = await m.Alert.find({ accountId: null, key: { $in: [`unsubscribe-rate:${campaign._id}`, `unsubscribe-rate:${user.accountId}`] } }).lean();
+		assert.deepEqual(shown.map(({ title }) => title).sort(), ["A campaign paused over its unsubscribes", "An account's readers unsubscribe a lot"]);
 	});
 
 	test("SES pausing a tenant blocks its account; enabling it again doesn't, and unblocking reinstates the tenant", async () => {

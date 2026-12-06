@@ -1,9 +1,11 @@
-import { NextResponse } from "next/server";
+import { NextResponse, after } from "next/server";
+import { checkAccountHealth } from "@/lib/account-health";
 import { exitContactRuns } from "@/lib/automation-state";
 import { creditAutomationUnsubscribe } from "@/lib/automations";
 import { UNSUBSCRIBABLE_STATUSES } from "@/lib/contact-status";
 import { connectDb } from "@/lib/db";
 import { getClientIp, isRateLimited } from "@/lib/rate-limit";
+import { recheckCampaign } from "@/lib/sending";
 import { moveContact } from "@/lib/status-changes";
 import { verifyUnsubscribeToken } from "@/lib/unsubscribe";
 import Campaign from "@/models/Campaign";
@@ -16,9 +18,9 @@ const RATE_LIMIT = { name: "unsubscribe", limit: 60, window: "1 m" };
 
 // Links don't carry the campaign, so the unsubscribe counts for the latest campaign sent to them, whose email keeps when:
 // once per email, however many times they come back and leave through it. When an automation's email came after it,
-// that email counts instead.
+// that email counts instead. Returns the campaign it counted for.
 async function creditLatestCampaign({ accountId, contactId, newsletterId, at }) {
-	if (await creditAutomationUnsubscribe({ accountId, contactId, newsletterId, at })) return;
+	if (await creditAutomationUnsubscribe({ accountId, contactId, newsletterId, at })) return null;
 	const campaigns = await Campaign.find({ accountId, newsletterId, startedAt: { $ne: null } })
 		.sort({ startedAt: -1 })
 		.limit(RECENT_CAMPAIGNS)
@@ -31,9 +33,11 @@ async function creditLatestCampaign({ accountId, contactId, newsletterId, at }) 
 			{ timestamps: false }
 		);
 		if (!matchedCount) continue;
-		if (modifiedCount) await Campaign.updateOne({ accountId, _id }, { $inc: { "stats.unsubscribed": 1 } });
-		return;
+		if (!modifiedCount) return null;
+		await Campaign.updateOne({ accountId, _id }, { $inc: { "stats.unsubscribed": 1 } });
+		return _id;
 	}
+	return null;
 }
 
 // The token is signed, so the contact it names is found whatever the account. Unsubscribing always works,
@@ -55,8 +59,16 @@ async function unsubscribe({ contactId, newsletterId }, via) {
 	if (!previous) return;
 
 	console.log(`[unsubscribe] Contact ${contactId} unsubscribed from newsletter ${newsletterId}`);
-	await creditLatestCampaign({ accountId: previous.accountId, contactId, newsletterId, at }).catch((error) =>
+	const { accountId } = previous;
+	const campaignId = await creditLatestCampaign({ accountId, contactId, newsletterId, at }).catch((error) =>
 		console.error("[unsubscribe] Could not credit the campaign:", error.message)
+	);
+	// A send still going out pauses once too many of its readers leave, and the account's week counts them, after the
+	// response: a mail app's one-click request never waits on them.
+	after(() =>
+		Promise.all([campaignId && recheckCampaign({ accountId, campaignId }), checkAccountHealth(accountId)]).catch((error) =>
+			console.error("[unsubscribe] Could not check the rates:", error.message)
+		)
 	);
 	await exitContactRuns({ accountId: previous.accountId, filter: { _id: previous._id }, at }).catch((error) =>
 		console.error("[unsubscribe] Their automations stay until their next email:", error.message)

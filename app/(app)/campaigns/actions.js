@@ -52,9 +52,14 @@ export async function loadDraft(id) {
 	return { subject, previewText, content, format, revision };
 }
 
-// Who the draft goes to: a segment's ID, or null for every active contact. The page counts its audience again.
-export async function setCampaignSegment(id, segmentId) {
-	const { failure } = await runDashboardAction("update_campaign", { id: String(id), segment: segmentId ? String(segmentId) : null });
+// Who the draft goes to: a segment's ID, null for every active contact or undefined to keep its own, even a deleted one,
+// and the IDs of the segments it leaves out. The page counts its audience again.
+export async function setCampaignAudience(id, { segmentId, exceptSegmentIds = [] } = {}) {
+	const { failure } = await runDashboardAction("update_campaign", {
+		id: String(id),
+		...(segmentId !== undefined && { segment: segmentId ? String(segmentId) : null }),
+		exceptSegments: Array.isArray(exceptSegmentIds) ? exceptSegmentIds.map(String) : [],
+	});
 	if (failure) return toFormError(failure);
 	revalidatePath(`/campaigns/${id}`);
 	return { ok: true };
@@ -127,18 +132,26 @@ function refreshAuthors() {
 }
 
 function readAuthorValues(values) {
+	const socialLinks = Array.isArray(values?.socialLinks)
+		? values.socialLinks.map(String).slice(0, 8)
+		: String(values?.socialLinks ?? "")
+				.split(/[\s,]+/)
+				.filter(Boolean)
+				.slice(0, 8);
 	return {
 		name: String(values?.name ?? "").slice(0, 200),
 		email: String(values?.email ?? "").slice(0, 320),
 		imageUrl: String(values?.imageUrl ?? "").slice(0, 500),
+		bio: String(values?.bio ?? "").slice(0, 160),
+		socialLinks,
 		showOnWeb: values?.showOnWeb !== false,
 		showInEmails: values?.showInEmails !== false,
 	};
 }
 
 // The menu shows an author by their picture, or the one their address has (AvatarUser).
-function toAuthorOption({ id, name, email, imageUrl, showOnWeb, showInEmails }) {
-	return { id, name, email, imageUrl, showOnWeb, showInEmails, gravatarHash: gravatarHash(email) };
+function toAuthorOption({ id, name, email, imageUrl, bio, socialLinks, showOnWeb, showInEmails }) {
+	return { id, name, email, imageUrl, bio: bio || "", socialLinks: socialLinks ?? [], showOnWeb, showInEmails, gravatarHash: gravatarHash(email) };
 }
 // The preview's reader picker: the newsletter's active contacts with what's typed in their address or first name, the
 // newest before anything is, each with its field values, which the preview fills in, and the hash its picture comes

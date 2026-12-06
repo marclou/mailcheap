@@ -38,11 +38,20 @@ export default function DeliverabilityPage() {
 				MailCheap takes care of those.
 			</p>
 
+			<h2 id="unsubscribes">Unsubscribes</h2>
+			<p>
+				A few readers unsubscribe from every issue, but many at once usually mean a list that didn&apos;t expect your emails.
+				Unsubscribes count toward a send&apos;s pause below, and more than {formatPercent(pause.unsubscribeRate)} (at least{" "}
+				{pause.minUnsubscribes}) over your last {ACCOUNT_CHECK_DAYS} days gets you an email. They never block your account.
+			</p>
+
 			<h2 id="pauses">When a send pauses</h2>
 			<p>
 				A campaign pauses by itself when more than {formatPercent(pause.bounceRate)} of its emails hard bounce (at least{" "}
-				{pause.minBounces}), more than {formatPercent(pause.complaintRate)} are marked as spam (at least {pause.minComplaints}) or
-				more than {formatPercent(pause.refusalRate)} are refused (at least {pause.minRefusals}), counted as each one comes in, and
+				{pause.minBounces}), more than {formatPercent(pause.complaintRate)} are marked as spam (at least {pause.minComplaints}),
+				more than {formatPercent(pause.refusalRate)} are refused (at least {pause.minRefusals}) or more than{" "}
+				{formatPercent(pause.unsubscribeRate)} of its readers unsubscribe (at least {pause.minUnsubscribes}), counted as each one
+				comes in, and
 				you get an email about it, which the bell in the dashboard shows too, with a link to the campaign. Emails already sent stay
 				sent. Look at the campaign&apos;s report: if you know why, resume it from its page to send the rest. Once resumed, only the
 				block level below stops it again.{" "}
@@ -94,8 +103,9 @@ export default function DeliverabilityPage() {
 				that, a person at MailCheap takes a look before the rest of it goes out.
 			</p>
 			<p>
-				A blocked account stops everything: every newsletter&apos;s sends, welcome and confirmation emails, imports, new contacts and
-				its tracked links. Your website stays online, and you can still pause and unschedule campaigns.{" "}
+				A blocked account stops every newsletter&apos;s sends, welcome and confirmation emails, imports, new contacts and its tracked
+				links. Your website stays online, and you can still pause and unschedule campaigns, and remove or unsubscribe contacts. Before
+				you ask to unblock it, remove contacts who didn&apos;t agree to get your emails, who bounce or who never open.{" "}
 				{isCloud()
 					? "Chat with us from the dashboard's banner: we review it and unblock it when it's safe."
 					: "An admin of this server unblocks it from the admin page."}
@@ -106,7 +116,8 @@ export default function DeliverabilityPage() {
 					change until it&apos;s unblocked, and the <LinkApp href="/billing">billing page</LinkApp> still opens Stripe for your card,
 					invoices and canceling. If it&apos;s still blocked {BLOCKED_PLAN_DAYS} days later, your plan ends: your newsletters,
 					contacts and campaigns are kept, and you can pick a plan again once it&apos;s unblocked. A new account, blocked before its
-					second issue and before its plan renews, has its plan canceled and its payment refunded in full right away instead.{" "}
+					second issue and before its plan renews, may have its plan canceled and its payment refunded in full once a person at
+					MailCheap decides.{" "}
 					<Link href={getHelpHref("plans", "first-payment")}>Your first payment</Link>
 				</p>
 			)}

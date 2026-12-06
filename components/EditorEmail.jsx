@@ -18,8 +18,9 @@ import { isHtmlDocument, renderEmail } from "@/lib/render-email";
 // A complete HTML email (format html, an automation's from the API) shows its HTML to edit instead of the editor.
 // action: { href, label, buttonText, missing }, the link MailCheap fills in for each reader, which the email's button
 // keeps, and what to say while it has none. previewNewsletter: its name, postal address and theme, for the preview.
-// note: on the left under the editor, like a way back to the built-in email; children: buttons before Preview. The
-// editor opens on the email as it is when this mounts: a key starts it over.
+// note: on the left under the editor, like a way back to the built-in email; children: buttons before Preview. With
+// isPreviewOpen and onPreviewOpenChange, the card's own header opens the preview (ButtonPreview), and nothing goes under
+// the editor. The editor opens on the email as it is when this mounts: a key starts it over.
 export default function EditorEmail({
 	name,
 	email,
@@ -31,12 +32,17 @@ export default function EditorEmail({
 	action = null,
 	isSubjectRequired = false,
 	note = null,
+	isPreviewOpen: openedPreview,
+	onPreviewOpenChange,
 	children,
 }) {
 	const isHtml = email.format === "html";
 	const [initialHtml] = useState(() => (isHtml ? "" : toEditorHtml(email)));
 	const [editedFields, setEditedFields] = useState(null);
-	const [isPreviewOpen, setIsPreviewOpen] = useState(false);
+	const [ownPreviewOpen, setOwnPreviewOpen] = useState(false);
+	const isPreviewInHeader = openedPreview !== undefined;
+	const isPreviewOpen = isPreviewInHeader ? openedPreview : ownPreviewOpen;
+	const setIsPreviewOpen = isPreviewInHeader ? onPreviewOpenChange : setOwnPreviewOpen;
 	const editorRef = useRef(null);
 	const cardRef = useRef(null);
 	const fields = editedFields ?? contactFields;
@@ -128,16 +134,15 @@ export default function EditorEmail({
 					/>
 				)}
 			</div>
-			<div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-4 py-3">
-				<div className="flex min-w-0 flex-1 items-center">{note}</div>
-				<div className="flex shrink-0 items-center gap-2">
-					{children}
-					<Button type="button" variant="outline" size="sm" onClick={() => setIsPreviewOpen(true)}>
-						<Eye />
-						Preview
-					</Button>
+			{!isPreviewInHeader && (
+				<div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-4 py-3">
+					<div className="flex min-w-0 flex-1 items-center">{note}</div>
+					<div className="flex shrink-0 items-center gap-2">
+						{children}
+						<ButtonPreview onClick={() => setIsPreviewOpen(true)} />
+					</div>
 				</div>
-			</div>
+			)}
 			<DialogPreviewEmail
 				isOpen={isPreviewOpen}
 				onOpenChange={setIsPreviewOpen}
@@ -149,5 +154,14 @@ export default function EditorEmail({
 				contactFields={fields}
 			/>
 		</>
+	);
+}
+
+export function ButtonPreview({ onClick }) {
+	return (
+		<Button type="button" variant="outline" size="sm" onClick={onClick}>
+			<Eye />
+			Preview
+		</Button>
 	);
 }

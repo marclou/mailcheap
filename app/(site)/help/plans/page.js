@@ -58,8 +58,8 @@ export default function PlansPage() {
 				<LinkApp href="/">overview</LinkApp>.{" "}
 				<Link href={getHelpHref("sending", "newsletter-review")}>Your newsletter&apos;s review</Link> If we can&apos;t take your
 				newsletter on board, or your account is blocked, while it&apos;s new, before your second issue goes out and before your plan
-				renews, we cancel your plan and refund your payment in full, without you having to ask: it&apos;s back on your card within 5
-				to 10 business days. Later, a block pauses your plan&apos;s billing instead, as below.
+				renews, a person at MailCheap reviews it: they may cancel your plan and refund your payment in full, back on your card within
+				5 to 10 business days. Chat with us anytime meanwhile. Later, a block pauses your plan&apos;s billing instead, as below.
 			</p>
 
 			<h2 id="emails">What counts as an email</h2>
@@ -137,8 +137,8 @@ export default function PlansPage() {
 			<h2 id="change">Changing or canceling</h2>
 			<p>
 				Change your plan anytime with Change plan, on your plan on the <LinkApp href="/billing">billing page</LinkApp>: Stripe shows
-				what you&apos;ll pay before you confirm, in US dollars. Manage billing, on the same page, opens Stripe&apos;s portal for your
-				card and invoices.
+				what you&apos;ll pay before you confirm, in US dollars. If your list is over a plan&apos;s subscribers, that page names the
+				smallest plan that fits. Manage billing, on the same page, opens Stripe&apos;s portal for your card and invoices.
 			</p>
 			<p>
 				To cancel your plan, use <LinkApp href="/billing/cancel">Cancel plan</LinkApp> on the billing page. It shows what
@@ -160,8 +160,8 @@ export default function PlansPage() {
 			</p>
 			<p>
 				While your account is blocked, your plan isn&apos;t billed and can&apos;t change: you can still cancel it, and keep it once
-				it&apos;s unblocked. It ends if the block lasts {BLOCKED_PLAN_DAYS} days. A new account&apos;s plan is canceled and refunded in
-				full instead, as <Link href="#first-payment">your first payment</Link> says.{" "}
+				it&apos;s unblocked. It ends if the block lasts {BLOCKED_PLAN_DAYS} days. A new account may get a full refund after a person
+				reviews it, as <Link href="#first-payment">your first payment</Link> says.{" "}
 				<Link href={getHelpHref("deliverability", "blocks")}>When an account is blocked</Link>
 			</p>
 			<p>

@@ -40,6 +40,8 @@ const campaignSchema = new mongoose.Schema(
 		// Only this segment's active contacts get it, its conditions read at each send (lib/segments.js). Without one,
 		// every active contact does.
 		segmentId: { type: mongoose.Schema.Types.ObjectId, ref: "Segment" },
+		// The segments whose contacts don't get it, even in its own segment, read at each send like it.
+		exceptSegmentIds: { type: [{ type: mongoose.Schema.Types.ObjectId, ref: "Segment" }], default: undefined },
 		// Who wrote it (models/Author.js). Issues from before authors have none and go out as they did.
 		authorId: { type: mongoose.Schema.Types.ObjectId, ref: "Author" },
 		// The author as its send started: every email of the send shows them as the content check read them, whatever

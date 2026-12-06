@@ -338,8 +338,10 @@ export default function ContactsPage() {
 			/>
 			<p>
 				Counts are of active contacts, the ones an issue goes to. Conditions on dates count back from now, so &ldquo;opened in the last
-				30 days&rdquo; follows time, and a send reads its segment when it goes out. A segment that a scheduled or sending issue goes to,
-				or has a section for, can&apos;t be deleted until that issue goes elsewhere or the section changes.
+				30 days&rdquo; follows time, and a send reads its segment when it goes out. An issue can also{" "}
+				<Link href={getHelpHref("sending", "leave-out")}>leave out</Link> a segment&apos;s contacts. A segment that a scheduled or
+				sending issue goes to, leaves out or has a section for can&apos;t be deleted until that issue goes elsewhere or the section
+				changes.
 			</p>
 
 			<h2 id="add">Adding contacts</h2>

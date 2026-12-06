@@ -175,7 +175,7 @@ describe("blocking", () => {
 
 		assert.equal(await block(user), true);
 		assert.deepEqual(requestsFor(user), [
-			// Whether it's a new account, whose first payment a block refunds (lib/new-account-refund.js): this one paid none.
+			// Whether it's a new account, whose first payment may wait for a refund decision (lib/new-account-refund.js): this one paid none.
 			`GET /v1/invoices subscription=${sub}&status=paid&limit=24`,
 			`POST /v1/subscriptions/${sub} pause_collection[behavior]=void`,
 			`GET /v1/invoices subscription=${sub}&limit=10`,
@@ -192,11 +192,14 @@ describe("blocking", () => {
 		const planEnds = formatDate(new Date(account.billingPausedAt.getTime() + 30 * DAY_MS));
 		const [toOwner] = emailsTo(emailsBefore, "paused-billing@example.com", "[MailCheap] Account blocked");
 		assert.ok(
-			toOwner.text.includes(`and imports and changes are off. Your plan isn't billed while it's blocked, and ends on ${planEnds} if it's still blocked then. Chat with us to unblock it.`),
+			toOwner.text.includes(
+				`Sending and imports are off, but you can still remove or unsubscribe contacts. Your plan isn't billed while it's blocked, and ends on ${planEnds} if it's still blocked then. To fix it: remove contacts who bounce or complain, keep only people who agreed to get your emails, then we'll review. Chat with us to unblock it.`
+			),
 			toOwner.text
 		);
-		const [toAdmins] = emailsTo(emailsBefore, "admin@example.com", "[MailCheap] Action needed: Account blocked");
-		assert.ok(toAdmins.text.includes(`(limit 0.30%). Its plan isn't billed until it's unblocked, and ends on ${planEnds} if it's still blocked.`), toAdmins.text);
+		assert.deepEqual(emailsTo(emailsBefore, "admin@example.com", "[MailCheap] Action needed: Account blocked"), [], "a per-account block stays off email");
+		const stored = await m.Alert.findOne({ accountId: null, key: new RegExp(`^account-blocked:${user.accountId}:`) }).lean();
+		assert.match(stored.occurrences.at(-1).detail, new RegExp(`\\(limit 0\\.30%\\)\\. Its plan isn't billed until it's unblocked, and ends on ${planEnds.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} if it's still blocked\\.`));
 
 		assert.deepEqual(getPlanDetails(account), ["$19 per month", "Not billed while blocked", `Ends ${planEnds} unless unblocked`]);
 		const canceledSooner = new Date(Date.now() + 5 * DAY_MS);
@@ -254,8 +257,9 @@ describe("blocking", () => {
 		assert.deepEqual([account.status, account.billingPausedAt], ["paused", undefined]);
 		const [toOwner] = emailsTo(emailsBefore, "stripe-down@example.com", "[MailCheap] Account blocked");
 		assert.doesNotMatch(toOwner.text, /isn't billed/, "the owner is told only what happened");
-		const [failed] = emailsTo(emailsBefore, "admin@example.com", "[MailCheap] Action needed: Blocked account still billed");
-		assert.match(failed.text, new RegExp(`Account ${user.accountId} is blocked, but Stripe didn't pause its plan's billing: Stripe is down`));
+		assert.deepEqual(emailsTo(emailsBefore, "admin@example.com", "[MailCheap] Action needed: Blocked account still billed"), [], "a single account's billing pause failure stays off email");
+		const failed = await m.Alert.findOne({ accountId: null, key: `billing-pause-failed:${user.accountId}` }).lean();
+		assert.match(failed.occurrences.at(-1).detail, new RegExp(`Account ${user.accountId} is blocked, but Stripe didn't pause its plan's billing: Stripe is down`));
 
 		const response = await withEnv({ CRON_SECRET }, () =>
 			m.hourly.GET(new Request("http://localhost:3000/api/cron/hourly", { headers: { authorization: `Bearer ${CRON_SECRET}` } }))

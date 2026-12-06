@@ -2,8 +2,8 @@
 
 import { useRef, useState, useTransition } from "react";
 import Link from "next/link";
-import { CalendarClock, ChevronsUpDown, Globe, Layers, Loader2, Mail, Plus, Send, X } from "lucide-react";
-import { setCampaignSegment } from "@/app/(app)/campaigns/actions";
+import { CalendarClock, ChevronsUpDown, Globe, Layers, Loader2, Mail, Plus, Send, UserRoundMinus, X } from "lucide-react";
+import { setCampaignAudience } from "@/app/(app)/campaigns/actions";
 import CardSettings from "@/components/CardSettings";
 import { ListTips } from "@/components/CardTips";
 import CardWebPage from "@/components/CardWebPage";
@@ -26,24 +26,30 @@ import {
 } from "@/components/ui/dialog";
 import {
 	DropdownMenu,
+	DropdownMenuCheckboxItem,
 	DropdownMenuContent,
 	DropdownMenuItem,
 	DropdownMenuLabel,
+	DropdownMenuPortal,
 	DropdownMenuRadioGroup,
 	DropdownMenuRadioItem,
 	DropdownMenuSeparator,
+	DropdownMenuSub,
+	DropdownMenuSubContent,
+	DropdownMenuSubTrigger,
 	DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { getTipFix } from "@/lib/campaign-steps";
 import { formatCount, formatNumber, formatScheduledTime, formatSendTime } from "@/lib/format";
 import { PUBLISH_OPTIONS } from "@/lib/publish-to";
+import { MAX_EXCEPT_SEGMENTS } from "@/lib/segments";
 import { getBrowserTimeZone, getScheduleTimeZone, isSameTimeZone, toDateKey } from "@/lib/time-zone";
 import { toast } from "@/lib/toast";
 import { useIsClient } from "@/lib/use-is-client";
 import { cn } from "@/lib/utils";
 
 // The send step: where the issue goes (by email, on the website or both), who gets it, everyone unless one of the
-// newsletter's segments narrows it, its page on the website, then now or at a time, and how fast it goes out. Its button
+// newsletter's segments narrows it, minus the segments it leaves out, its page on the website, then now or at a time, and how fast it goes out. Its button
 // is in the editor's bar, and lib/use-send-campaign.js holds what it does, with its count of contacts. everyoneCount: all
 // the newsletter's active contacts, what a segment's count is out of. A web-only issue has no audience or pace: it goes
 // on the website. subject, previewText, body and format: the draft as it's written, which its page's card follows
@@ -79,6 +85,7 @@ export default function PanelSend({
 }) {
 	const isClient = useIsClient();
 	const [segmentId, setSegmentId] = useState(campaign.segmentId ?? null);
+	const [exceptIds, setExceptIds] = useState(() => (campaign.exceptSegmentIds ?? []).map(String));
 	const [isCreatingSegment, setIsCreatingSegment] = useState(false);
 	const [isChangingSegment, startChangingSegment] = useTransition();
 	const isOpeningDialogRef = useRef(false);
@@ -96,19 +103,35 @@ export default function PanelSend({
 	const from = newsletter.fromName ? `${newsletter.fromName} <${newsletter.fromEmail}>` : newsletter.fromEmail;
 	const recipients = sending.scheduleRecipients;
 	const isDeleted = Boolean(segmentId && !segment && isSegmentDeleted && segmentId === campaign.segmentId);
+	const except = exceptIds.map((id) => segments.find((item) => item.id === id) ?? { id, name: null });
+	const isExceptDeleted = except.some(({ name }) => name === null);
 
 	// Saved right away: the page counts the new audience, and the list cleanup's preview reads it again.
-	function changeSegment(id) {
-		const previous = segmentId;
-		setSegmentId(id);
+	function changeAudience(next) {
+		const previous = { segmentId, exceptIds };
+		setSegmentId(next.segmentId);
+		setExceptIds(next.exceptIds);
 		startChangingSegment(async () => {
-			const result = await setCampaignSegment(campaign._id, id);
+			const result = await setCampaignAudience(campaign._id, {
+				...(next.segmentId !== previous.segmentId && { segmentId: next.segmentId }),
+				exceptSegmentIds: next.exceptIds,
+			});
 			if (result?.error) {
-				setSegmentId(previous);
+				setSegmentId(previous.segmentId);
+				setExceptIds(previous.exceptIds);
 				return void toast.error(result.error);
 			}
 			sending.prepare();
 		});
+	}
+
+	// The segment it goes to can't also be one it leaves out.
+	function changeSegment(id) {
+		changeAudience({ segmentId: id, exceptIds: exceptIds.filter((exceptId) => exceptId !== id) });
+	}
+
+	function changeExcept(id, isLeftOut) {
+		changeAudience({ segmentId, exceptIds: isLeftOut ? [...exceptIds, id] : exceptIds.filter((exceptId) => exceptId !== id) });
 	}
 
 	function createSegment() {
@@ -179,13 +202,15 @@ export default function PanelSend({
 							<MenuAudience
 								segments={segments}
 								segmentId={segmentId}
+								except={except}
 								label={isDeleted ? "Deleted segment" : segmentId ? segment?.name : "Everyone"}
-								isDeleted={isDeleted}
+								isDeleted={isDeleted || isExceptDeleted}
 								onSegmentChange={changeSegment}
+								onExceptChange={changeExcept}
 								onNewSegment={createSegment}
 								onCloseAutoFocus={keepDialogFocus}
 							/>
-							{!isDeleted && (
+							{!isDeleted && !isExceptDeleted && (
 								<span
 									className={cn(
 										"ml-auto shrink-0 text-sm text-muted-foreground tabular-nums transition-opacity duration-150",
@@ -346,24 +371,38 @@ export default function PanelSend({
 	);
 }
 
-// Everyone, or one of the newsletter's segments, picked or made here. Without a label yet, a segment just made is on
-// its way from the server.
-function MenuAudience({ segments, segmentId, label, isDeleted, onSegmentChange, onNewSegment, onCloseAutoFocus }) {
+// Everyone, or one of the newsletter's segments, picked or made here, and in Leave out the segments whose contacts don't
+// get it: { id, name }, name null for one deleted since, which stays until it's unticked. Without a label yet, a segment
+// just made is on its way from the server.
+function MenuAudience({ segments, segmentId, except, label, isDeleted, onSegmentChange, onExceptChange, onNewSegment, onCloseAutoFocus }) {
 	const hasSegments = segments.length > 0;
+	const others = segments.filter(({ id }) => id !== segmentId);
+	const deleted = except.filter(({ name }) => name === null);
+	const isFull = except.length >= MAX_EXCEPT_SEGMENTS;
+	const exceptLabel =
+		except.length === 0 ? "" : `${except[0].name ?? "a deleted segment"}${except.length > 1 ? ` and ${except.length - 1} more` : ""}`;
 
 	return (
 		<DropdownMenu>
 			<DropdownMenuTrigger asChild>
 				<button
 					type="button"
-					aria-label={label ? `Who gets it: ${label}` : "Who gets it"}
+					aria-label={label ? `Who gets it: ${label}${exceptLabel && ` except ${exceptLabel}`}` : "Who gets it"}
 					className={cn(
 						"-ml-2 flex h-8 min-w-0 items-center gap-1.5 rounded-md px-2 text-sm font-medium outline-none transition-[background-color,scale] duration-150 ease-out hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 active:scale-[0.98] data-[state=open]:bg-muted",
 						isDeleted && "text-destructive"
 					)}
 				>
 					{label ? (
-						<span className="truncate">{label}</span>
+						<span className="truncate">
+							{label}
+							{exceptLabel && (
+								<>
+									<span className={cn("font-normal", !isDeleted && "text-muted-foreground")}> except </span>
+									{exceptLabel}
+								</>
+							)}
+						</span>
 					) : (
 						<Loader2 aria-hidden="true" className="size-4 animate-spin text-muted-foreground" />
 					)}
@@ -389,6 +428,51 @@ function MenuAudience({ segments, segmentId, label, isDeleted, onSegmentChange, 
 					))}
 				</DropdownMenuRadioGroup>
 				<DropdownMenuSeparator />
+				{(others.length > 0 || deleted.length > 0) && (
+					<DropdownMenuSub>
+						<DropdownMenuSubTrigger className="text-muted-foreground">
+							<UserRoundMinus />
+							<span className="flex-1">Leave out</span>
+							{except.length > 0 && <span className="text-xs tabular-nums">{except.length}</span>}
+						</DropdownMenuSubTrigger>
+						<DropdownMenuPortal>
+							<DropdownMenuSubContent
+								collisionPadding={12}
+								className="max-h-(--radix-dropdown-menu-content-available-height) w-72 overflow-x-hidden overflow-y-auto"
+							>
+								{deleted.map(({ id }) => (
+									<DropdownMenuCheckboxItem
+										key={id}
+										checked
+										onCheckedChange={() => onExceptChange(id, false)}
+										onSelect={(event) => event.preventDefault()}
+										className="text-destructive"
+									>
+										Deleted segment
+									</DropdownMenuCheckboxItem>
+								))}
+								{others.map(({ id, name, description }) => {
+									const isLeftOut = except.some((item) => item.id === id);
+									return (
+										<DropdownMenuCheckboxItem
+											key={id}
+											checked={isLeftOut}
+											disabled={isFull && !isLeftOut}
+											onCheckedChange={(isChecked) => onExceptChange(id, isChecked)}
+											onSelect={(event) => event.preventDefault()}
+											className="items-start py-2"
+										>
+											<span className="flex min-w-0 flex-col gap-0.5">
+												<span className="truncate">{name}</span>
+												<span className="line-clamp-2 text-xs text-pretty text-muted-foreground">{description}</span>
+											</span>
+										</DropdownMenuCheckboxItem>
+									);
+								})}
+							</DropdownMenuSubContent>
+						</DropdownMenuPortal>
+					</DropdownMenuSub>
+				)}
 				<DropdownMenuItem onSelect={onNewSegment} className={cn(hasSegments ? "text-muted-foreground" : "items-start py-2")}>
 					<Plus className={cn(!hasSegments && "mt-0.5")} />
 					{hasSegments ? (

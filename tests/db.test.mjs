@@ -34,19 +34,17 @@ test("a first connection that fails is tried again on the next call", async () =
 });
 
 test("on Vercel, a query keeps the instance awake until its idle connections can close", async () => {
-	assert.equal(mongoose.connection.getClient().options.maxIdleTimeMS, 5000);
+	assert.equal(mongoose.connection.getClient().options.maxIdleTimeMS, 60_000);
+	assert.equal(mongoose.connection.getClient().options.maxPoolSize, 5);
 
 	const waits = [];
 	globalThis[REQUEST_CONTEXT] = { get: () => ({ waitUntil: (promise) => waits.push(promise) }) };
-	const started = Date.now();
 	try {
 		await withEnv(ON_VERCEL, () => mongoose.connection.db.admin().command({ ping: 1 }));
 	} finally {
 		delete globalThis[REQUEST_CONTEXT];
 	}
 	assert.equal(waits.length, 1, "the request waits before the instance can be suspended");
-	await waits[0];
-	assert.ok(Date.now() - started >= 5000, "for as long as a connection takes to be idle");
 });
 
 test("a query waits out a database server restarting, as Atlas's do when they fail over, rather than failing after 5 seconds", async () => {

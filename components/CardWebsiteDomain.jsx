@@ -19,13 +19,11 @@ import {
 	DialogTrigger,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { OWN_DOMAIN_ID } from "@/lib/newsletter-sections";
 import { toast } from "@/lib/toast";
 import { usePaywall } from "@/lib/use-paywall";
 
-// Where the Website page's other cards send people to add or finish the domain (components/FormNewsletter.jsx).
-export const OWN_DOMAIN_ID = "own-domain";
-
-// The newsletter's own domain for its website, inside the Website settings form: its field and buttons act on their
+// The newsletter's own domain for its website, inside the Website page's form: its field and buttons act on their
 // own and never send the form. setup: lib/website-domain-rules.js getWebsiteDomainSetup, null without a domain.
 // sharedAddress: where the website goes back to without one.
 export default function CardWebsiteDomain({ newsletterId, setup, sharedAddress, stagger }) {

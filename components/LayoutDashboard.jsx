@@ -21,12 +21,13 @@ import { isCloud } from "@/lib/config";
 import { gravatarHash } from "@/lib/gravatar";
 import { getRecommendedPlanId } from "@/lib/onboarding";
 import { isPlanEnding } from "@/lib/plan-cancellation-rules";
-import { PLANS } from "@/lib/plans";
+import { PLANS, getPlanIdForList } from "@/lib/plans";
 import { getPricing } from "@/lib/pricing";
 import { SIDEBAR_COLLAPSED, SIDEBAR_COOKIE } from "@/lib/sidebar";
 import { siteExtensions } from "@/lib/site-extensions";
 import { findPlansOnSale } from "@/lib/stripe";
 import { OWNER_ROLE } from "@/lib/team-rules";
+import { countActiveContacts } from "@/lib/usage";
 
 // account: the one the open newsletter belongs to; ownAccount: the user's, whose notifications the bell shows. role: the
 // user's on the open newsletter. On a newsletter shared with them, what's the owner's to see or decide (the plan, a
@@ -37,9 +38,10 @@ export default async function LayoutDashboard({ user, account, ownAccount = acco
 	// the banner, so only then is Stripe read. The bell's first page is the one its server action answers; one that fails
 	// leaves it empty until its next look.
 	const hasPlan = isTeam || hasActiveSubscription(account);
-	const [plans, notifications] = await Promise.all([
+	const [plans, notifications, subscribers] = await Promise.all([
 		hasPlan ? PLANS : findPlansOnSale(),
 		runAction("list_notifications", { account: ownAccount, user, via: "dashboard" }).catch(() => null),
+		hasPlan ? 0 : countActiveContacts(account._id),
 	]);
 	const isSidebarCollapsed = (await cookies()).get(SIDEBAR_COOKIE)?.value === SIDEBAR_COLLAPSED;
 	const menu = (
@@ -53,9 +55,10 @@ export default async function LayoutDashboard({ user, account, ownAccount = acco
 			items={isCloud() && MenuItems ? <MenuItems /> : null}
 		/>
 	);
+	const pricing = getPricing(getPlanIdForList(subscribers, getRecommendedPlanId(account, plans), { plans }), plans);
 
 	return (
-		<ProviderPaywall hasPlan={hasPlan} pricing={getPricing(getRecommendedPlanId(account, plans), plans)}>
+		<ProviderPaywall hasPlan={hasPlan} pricing={pricing} subscribers={subscribers} supportChatPath={siteExtensions.supportChatPath}>
 			<ProviderTeamRole role={role}>
 				<ProviderNotifications initial={notifications} supportChatPath={siteExtensions.supportChatPath}>
 					{!isTeam && <BannerAccount account={account} hasPlan={hasPlan} plans={plans} />}
@@ -85,8 +88,8 @@ export default async function LayoutDashboard({ user, account, ownAccount = acco
 						/>
 						<main className="min-w-0 flex-1">
 							{/* The campaign editor takes the whole width: its top bar runs across it, and it centers its own column. An
-							automation's canvas takes the whole page. */}
-							<div className="mx-auto w-full max-w-6xl px-4 py-6 has-[[data-campaign-steps]]:max-w-none has-[[data-automation-canvas]]:max-w-none has-[[data-automation-canvas]]:p-0 md:px-10 md:py-10">
+							automation's canvas and the website's editor take the whole page. */}
+							<div className="mx-auto w-full max-w-6xl px-4 py-6 has-[[data-campaign-steps]]:max-w-none has-[[data-automation-canvas]]:max-w-none has-[[data-automation-canvas]]:p-0 has-[[data-website-editor]]:max-w-none has-[[data-website-editor]]:p-0 md:px-10 md:py-10">
 								{children}
 							</div>
 						</main>

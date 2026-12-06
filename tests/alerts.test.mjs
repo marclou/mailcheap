@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { after, afterEach, before, describe, test } from "node:test";
-import { ADMIN_ALERTS, isDashboardAlert, isTelegramAlert } from "../lib/alert-rules.js";
+import { ADMIN_ALERTS, CRITICAL_ADMIN_EMAIL_KINDS, isCriticalAdminEmail, isDashboardAlert, isTelegramAlert } from "../lib/alert-rules.js";
 import { getTeamStatusAlerts } from "../lib/email-provider/postshiba-rules.js";
 import { escapeTelegramHtml, formatTelegramAlert, isTelegramConfigured } from "../lib/telegram.js";
 import { findAlertCalls, isAdminAlert, kindsOf } from "./helpers/alert-calls.mjs";
@@ -68,24 +68,16 @@ afterEach(() => fake.state.failures.splice(0));
 after(() => app?.stop());
 
 describe("which alerts reach Telegram", () => {
-	test("the admins' alerts that need them do, and are emailed; the others only show on the admin page, unknown kinds included, and an account's own alerts never do", () => {
+	test("the admins' alerts that need Marc do; the support agent's review queue and the rest only show on the admin page, unknown kinds included, and an account's own alerts never do", () => {
 		const needed = [
-			// What waits for an admin's yes or no.
-			"content-review:6a0000000000000000000003",
-			"signup-email-review:6a0000000000000000000003:welcome",
 			`content-check-limit:${ACCOUNT_ID}`,
 			// OpenAI refusing the content check, or the check failing again and again.
 			"content-check-failed:refused",
 			"content-check-failed:repeated",
-			"sender-review:6a0000000000000000000003",
-			"sender-answered:6a0000000000000000000003",
-			"send-review:6a0000000000000000000003",
-			`account-review:${ACCOUNT_ID}`,
 			"fraud-warning:ch_test",
 			"affiliate-review:6a0000000000000000000005",
 			`account-blocked:${ACCOUNT_ID}:1792000000000`,
-			// And what's broken or stopped until an admin steps in.
-			"first-send-waiting:6a0000000000000000000003",
+			// What's broken or stopped until someone steps in (outside the support agent's standing review queue).
 			"customer-blocked:6a0000000000000000000002",
 			`tenant-hold:${ACCOUNT_ID}`,
 			`tenant-suspend-failed:${ACCOUNT_ID}`,
@@ -99,9 +91,19 @@ describe("which alerts reach Telegram", () => {
 			"stripe-webhook-failed:invoice.paid",
 			"job-failing:/api/jobs/send-batch",
 			"postshiba-kyc:pending",
+			`refund-decision:${ACCOUNT_ID}`,
 		];
 		for (const key of needed) assert.deepEqual([isTelegramAlert({ accountId: null, key }), isDashboardAlert({ accountId: null, key })], [true, false], key);
 		const nothingToDecide = [
+			// The support agent handles these from Needs a look first; Marc is emailed only when that agent is stuck.
+			"content-review:6a0000000000000000000003",
+			"signup-email-review:6a0000000000000000000003:welcome",
+			"automation-email-review:6a0000000000000000000003:step1",
+			"sender-review:6a0000000000000000000003",
+			"sender-answered:6a0000000000000000000003",
+			"send-review:6a0000000000000000000003",
+			`account-review:${ACCOUNT_ID}`,
+			"first-send-waiting:6a0000000000000000000003",
 			// Content the check flagged that still went out, and a draft whose send would wait for an admin then.
 			"content-flagged:6a0000000000000000000003",
 			"signup-email-flagged:6a0000000000000000000003:welcome",
@@ -111,24 +113,67 @@ describe("which alerts reach Telegram", () => {
 			"content-check-skipped",
 			// A page change the check refused stays off the website.
 			"web-page-review:6a0000000000000000000004",
-			// A new account's plan canceled and refunded on its own, after the block or the rejection that reached an admin.
+			// A new-account refund Marc already decided: after he approved, or after he declined.
 			`new-account-refunded:${ACCOUNT_ID}`,
+			`refund-decision-declined:${ACCOUNT_ID}`,
 			`tenant-failed:${ACCOUNT_ID}`,
 			`tenant:${ACCOUNT_ID}:ENABLED`,
 			`deleted-email-signup:${ACCOUNT_ID}`,
 			"gmail-backoff:6a0000000000000000000002",
 			`account-blocked-by-admin:${ACCOUNT_ID}:1792000000000`,
 			"shared-sender-waiting:6a0000000000000000000002",
+			// Unsubscribes only pause a send or warn its owner, who acts on it.
+			"unsubscribe-rate:6a0000000000000000000003",
 			"something-new:1",
 		];
 		for (const key of nothingToDecide) assert.deepEqual([isTelegramAlert({ accountId: null, key }), isDashboardAlert({ accountId: null, key })], [false, true], key);
-		assert.deepEqual([...new Set(Object.values(ADMIN_ALERTS))].sort(), ["dashboard", "telegram"], "an admin alert is emailed only when it needs an admin");
+		assert.deepEqual([...new Set(Object.values(ADMIN_ALERTS))].sort(), ["dashboard", "telegram"], "Telegram vs admin page only");
 		assert.equal(isTelegramAlert({ accountId: ACCOUNT_ID, key: "account-blocked" }), false, "the owner's copy of a block");
 		assert.equal(isDashboardAlert({ accountId: ACCOUNT_ID, key: "account-blocked" }), false, "which is emailed to them");
 		assert.equal(isTelegramAlert({ accountId: ACCOUNT_ID, key: "complaints" }), false, "a complaint goes to its account's owner only");
 		const refused = { accountId: null, key: `credential-refused:${ACCOUNT_ID}` };
 		assert.deepEqual([isTelegramAlert(refused), isDashboardAlert(refused)], [false, true], "one account's login refused only shows on the admin page");
-		assert.equal(isDashboardAlert({ accountId: null, key: "send-refused:credential_refused" }), false, "the provider refusing several accounts' does reach them");
+		assert.equal(isDashboardAlert({ accountId: null, key: "send-refused:credential_refused" }), false, "the provider refusing several accounts' does reach Telegram");
+	});
+
+	test("only critical system-wide breakage emails the admins; routine and per-customer alerts stay in the collection", () => {
+		const emailed = [
+			"content-check-failed:refused",
+			"dns-helper-down",
+			"fraud-warning:ch_test",
+			"job-failing:/api/jobs/send-batch",
+			"platform-email-failed",
+			"postshiba-cap:ClUs01",
+			"postshiba-kyc:pending",
+			"postshiba-status-refused",
+			"postshiba-suspended",
+			"qstash-refused",
+			"rate-limit-unavailable",
+			"refusals-servers:gmail.com",
+			"refusals-shared:gmail.com",
+			"send-refused:approval_pending",
+			"stripe-webhook-failed:invoice.paid",
+			"webhook-failing:postshiba-webhook",
+		];
+		for (const key of emailed) assert.equal(isCriticalAdminEmail({ accountId: null, key }), true, key);
+		const quiet = [
+			`account-blocked:${ACCOUNT_ID}:1792000000000`,
+			`billing-resume-failed:${ACCOUNT_ID}`,
+			`content-check-limit:${ACCOUNT_ID}`,
+			"customer-blocked:6a0000000000000000000002",
+			"dns-helper-cap",
+			"gmail-spam-rate:2026-12-05:d1",
+			"inbound-cap",
+			`refund-decision:${ACCOUNT_ID}`,
+			"shared-sender-failed:6a0000000000000000000002",
+			`tenant-hold:${ACCOUNT_ID}`,
+			"content-review:6a0000000000000000000003",
+			"unsubscribe-rate:6a0000000000000000000003",
+		];
+		for (const key of quiet) assert.equal(isCriticalAdminEmail({ accountId: null, key }), false, key);
+		assert.equal(isCriticalAdminEmail({ accountId: ACCOUNT_ID, key: "job-failing:x" }), false, "an owner's alert isn't this check");
+		assert.equal(new Set(CRITICAL_ADMIN_EMAIL_KINDS).size, CRITICAL_ADMIN_EMAIL_KINDS.length, "no duplicate kinds on the allowlist");
+		assert.ok(CRITICAL_ADMIN_EMAIL_KINDS.every((kind) => Object.hasOwn(ADMIN_ALERTS, kind)));
 	});
 
 	test("every admin alert in the code has its kind in lib/alert-rules.js", async () => {
@@ -178,7 +223,7 @@ describe("the message", () => {
 });
 
 describe("delivery", () => {
-	test("without both TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID, alerts are emailed as before and Telegram gets nothing", async () => {
+	test("without both TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID, critical breakage is still emailed and Telegram gets nothing", async () => {
 		assert.equal(isTelegramConfigured({}), false);
 		assert.equal(isTelegramConfigured({ TELEGRAM_BOT_TOKEN: TELEGRAM.TELEGRAM_BOT_TOKEN }), false);
 		assert.equal(isTelegramConfigured({ TELEGRAM_CHAT_ID: TELEGRAM.TELEGRAM_CHAT_ID }), false);
@@ -188,19 +233,20 @@ describe("delivery", () => {
 		const before = { telegram: telegramMessages.length, emails: platformEmails.length };
 		const halves = [NO_TELEGRAM, { ...NO_TELEGRAM, TELEGRAM_BOT_TOKEN: TELEGRAM.TELEGRAM_BOT_TOKEN }, { ...NO_TELEGRAM, TELEGRAM_CHAT_ID: TELEGRAM.TELEGRAM_CHAT_ID }];
 		for (const [index, env] of halves.entries()) {
-			await withEnv(env, () => m.alerts.sendAlert({ accountId: null, key: `account-blocked:${ACCOUNT_ID}:${index}`, title: "Account blocked", detail: "By a spam trap." }));
+			await withEnv(env, () => m.alerts.sendAlert({ accountId: null, key: `job-failing:/api/jobs/send-batch:${index}`, title: "Background job failing", detail: "The database is down." }));
 		}
 		assert.equal(telegramMessages.length, before.telegram);
-		assert.deepEqual(toAdmins(platformEmails.slice(before.emails)).map(({ subject }) => subject), Array(3).fill("[MailCheap] Action needed: Account blocked"));
+		assert.deepEqual(toAdmins(platformEmails.slice(before.emails)).map(({ subject }) => subject), Array(3).fill("[MailCheap] Action needed: Background job failing"));
 		assert.deepEqual(await withEnv(NO_TELEGRAM, () => m.alerts.announceTelegram()), { skipped: "Telegram isn't set up" });
 	});
 
-	test("with ADMIN_ALERT_EMAILS, the admins' alerts that need them are emailed there and not to ADMIN_EMAILS, a flagged issue that went out isn't, and an owner's still go to the owner", async () => {
+	test("with ADMIN_ALERT_EMAILS, critical breakage is emailed there and not to ADMIN_EMAILS, a per-customer hold and a flagged issue aren't, and an owner's still go to the owner", async () => {
 		const owner = await signIn("alert-owner@example.com");
 		await flushAfter();
 		await withEnv({ ...NO_TELEGRAM, ADMIN_ALERT_EMAILS: "inbox@example.org" }, async () => {
 			const before = platformEmails.length;
 			const campaignId = "6a00000000000000000000b1";
+			await m.alerts.sendAlert({ accountId: null, key: "stripe-webhook-failed:invoice.paid", title: "Stripe event not handled", detail: "invoice.paid failed: The database is down." });
 			await m.alerts.sendAlert({ accountId: null, key: `customer-blocked:${campaignId}`, title: "A paying customer can't send", detail: "Letter (letter.example.com, Growth plan): PostShiba suspended letter.example.com." });
 			await m.alerts.sendAlert({ accountId: null, key: `content-flagged:${campaignId}`, title: "Issue flagged", detail: `The content check wasn't sure about campaign ${campaignId}. It went out.` });
 			await m.alerts.sendAlert({ accountId: owner.accountId, key: "complaints", title: "Spam complaint", detail: "A reader marked an email as spam." });
@@ -208,18 +254,20 @@ describe("delivery", () => {
 			assert.deepEqual(
 				sent.map(({ to, subject }) => [to, subject]),
 				[
-					[["inbox@example.org"], "[MailCheap] Action needed: A paying customer can't send"],
+					[["inbox@example.org"], "[MailCheap] Action needed: Stripe event not handled"],
 					[["alert-owner@example.com"], "[MailCheap] Spam complaint"],
 				]
 			);
 			assert.match(sent[0].text, /^Action needed: take a look on the admin page\.\n\n/, "what to do comes first");
 			assert.doesNotMatch(sent[1].text, /action needed/i, "an owner's email doesn't say it");
+			const held = await m.Alert.findOne({ accountId: null, key: `customer-blocked:${campaignId}` }).lean();
+			assert.deepEqual([held.lastSentAt, held.occurrences.at(-1).emailed], [undefined, false], "a per-customer hold is recorded, not emailed");
 			const flagged = await m.Alert.findOne({ accountId: null, key: `content-flagged:${campaignId}` }).lean();
 			assert.deepEqual([flagged.lastSentAt, flagged.occurrences.at(-1).emailed], [undefined, false], "the flagged issue is on the admin page only");
 		});
 	});
 
-	test("with both, an alert that needs an admin reaches Telegram in HTML, escaped, and is emailed as before", async () => {
+	test("with both, an alert that needs an admin reaches Telegram in HTML, escaped; only critical breakage is emailed too", async () => {
 		await withEnv(TELEGRAM, async () => {
 			const before = { telegram: telegramMessages.length, emails: platformEmails.length };
 			await m.alerts.sendAlert({
@@ -236,24 +284,30 @@ describe("delivery", () => {
 			assert.deepEqual(request, { token: TELEGRAM.TELEGRAM_BOT_TOKEN, chat_id: TELEGRAM.TELEGRAM_CHAT_ID, parse_mode: "HTML", link_preview_options: { is_disabled: true } });
 			const lines = ["news.mailcheapmail.com (account 1): PostShiba answered 422 <b>\"taken\"</b> & more.", "The newsletter's next save or send tries again.", "http://localhost:3000/admin"];
 			assert.equal(text, `<b>MailCheap</b> · Shared address not set up\n\n${lines.map(escapeTelegramHtml).join("\n")}`);
+			assert.deepEqual(toAdmins(platformEmails.slice(before.emails)), [], "a shared address failure stays off email");
+
+			await m.alerts.sendAlert({
+				accountId: null,
+				key: "send-refused:approval_pending",
+				title: "PostShiba refuses MailCheap's sends",
+				detail: "PostShiba hasn't approved production sending yet.",
+				action: "Contact PostShiba's support.",
+				path: "/admin",
+			});
 			const [email] = toAdmins(platformEmails.slice(before.emails));
-			assert.equal(email.subject, "[MailCheap] Action needed: Shared address not set up");
-			assert.equal(
-				email.text,
-				["Action needed: The newsletter's next save or send tries again.", "", "Shared address not set up", ...lines].join("\n"),
-				"what to do first, then the alert, with it on its own line"
-			);
+			assert.equal(email.subject, "[MailCheap] Action needed: PostShiba refuses MailCheap's sends");
+			assert.match(email.text, /^Action needed: Contact PostShiba's support\.\n\n/);
 		});
 	});
 
-	test("the same alert reaches Telegram at most once every 6 hours, two at once included, whatever its email's cooldown", async () => {
+	test("the same alert reaches Telegram at most once every 6 hours, two at once included; routine ones are not emailed", async () => {
 		await withEnv(TELEGRAM, async () => {
 			const alert = { accountId: null, key: "inbound-cap", title: "Forwards from MailCheap's inboxes paused", detail: "Over 200 emails in 24 hours.", cooldownMinutes: 0 };
 			const before = { telegram: telegramMessages.length, emails: platformEmails.length };
 			await Promise.all([m.alerts.sendAlert(alert), m.alerts.sendAlert(alert)]);
 			await m.alerts.sendAlert(alert);
 			assert.equal(telegramMessages.length - before.telegram, 1, "once");
-			assert.ok(toAdmins(platformEmails.slice(before.emails)).length >= 2, "while each email follows its own cooldown");
+			assert.deepEqual(toAdmins(platformEmails.slice(before.emails)), [], "inbound cap stays off email");
 
 			const sentAgo = (ms) => m.Alert.updateOne({ accountId: null, key: alert.key }, { $set: { telegramSentAt: new Date(Date.now() - ms) } });
 			await sentAgo(6 * HOUR - 60_000);
@@ -291,7 +345,7 @@ describe("delivery", () => {
 		});
 	});
 
-	test("what's only worth knowing, an owner's own alerts and an admin's own block stay off Telegram, and off the admins' email; each automatic block reaches both", async () => {
+	test("what's only worth knowing, an owner's own alerts and an admin's own block stay off Telegram, and off the admins' email; each automatic block reaches Telegram only", async () => {
 		const user = await signIn("blocked-twice@example.com");
 		const other = await signIn("blocked-by-hand@example.com");
 		await withEnv(TELEGRAM, async () => {
@@ -310,7 +364,7 @@ describe("delivery", () => {
 			assert.equal(await m.blocks.blockAccount(user.accountId, { reason: "Complaints over 0.3% again", by: "rates" }), true);
 			const blocks = telegramMessages.slice(before);
 			assert.deepEqual(firstLines(blocks), ["<b>MailCheap</b> · Account blocked", "<b>MailCheap</b> · Account blocked"]);
-			assert.ok(toAdmins(platformEmails.slice(emails)).some(({ subject }) => subject === "[MailCheap] Action needed: Account blocked"));
+			assert.deepEqual(toAdmins(platformEmails.slice(emails)), [], "an automatic block stays off email; the support agent reads the collection");
 			assert.match(blocks[0].text, new RegExp(`\\n\\nAccount ${user.accountId}, blocked by .+: Complaints over 0\\.3%\\.\\nReview it on the admin page, and unblock it once it's sorted out\\.\\nhttp://localhost:3000/admin$`));
 		});
 	});
@@ -405,7 +459,7 @@ describe("what alerts", () => {
 			assert.equal(typeof domains.checked, "number", "and the verified domains due for their daily look at DNS");
 			assert.equal(typeof imports.checked, "number", "and the imports that stalled with nobody looking");
 			assert.equal(typeof billing.paused, "number", "and the billing of blocked accounts");
-			assert.equal(typeof refunds.refunded, "number", "and the refunds of new accounts Stripe didn't finish");
+			assert.equal(typeof refunds.refunded, "number", "and the new-account refunds Marc approved that Stripe didn't finish");
 			assert.equal(typeof legacyPlans.ended, "number", "and the plans that never started");
 			assert.equal(typeof renewals.reminded, "number", "and the reminders before a renewal owners asked for");
 
@@ -419,11 +473,15 @@ describe("what alerts", () => {
 				assert.deepEqual(postshiba.alerts, ["postshiba-suspended", "postshiba-kyc:pending", "postshiba-cap:ClUs01", `tenant-hold:${user.accountId}`]);
 				const titles = ["PostShiba suspended the team", "PostShiba hasn't approved sending", "PostShiba cluster at its cap", "PostShiba holds a tenant"];
 				assert.deepEqual(firstLines(telegramMessages.slice(before.telegram)), titles.map((title) => `<b>MailCheap</b> · ${title}`));
-				assert.deepEqual(toAdmins(platformEmails.slice(before.emails)).map(({ subject }) => subject), titles.map((title) => `[MailCheap] Action needed: ${title}`));
+				assert.deepEqual(
+					toAdmins(platformEmails.slice(before.emails)).map(({ subject }) => subject),
+					["PostShiba suspended the team", "PostShiba hasn't approved sending", "PostShiba cluster at its cap"].map((title) => `[MailCheap] Action needed: ${title}`),
+					"team-wide PostShiba breakage emails; a single tenant hold stays off email"
+				);
 
 				await call(`Bearer ${CRON_SECRET}`);
 				assert.equal(telegramMessages.length - before.telegram, 4, "the next hour's check finds the same problems: nothing new");
-				assert.equal(toAdmins(platformEmails.slice(before.emails)).length, 4);
+				assert.equal(toAdmins(platformEmails.slice(before.emails)).length, 3);
 			} finally {
 				Object.assign(fake.state.team, { suspended: false, kyc_status: "approved", clusters_at_cap: [] });
 				fake.state.tenants.delete(tenantId);
@@ -482,13 +540,12 @@ describe("what alerts", () => {
 				assert.match(sent[1], /\n\nPaused letter \(paused-letter\.example\.com, Growth plan\): PostShiba suspended paused-letter\.example\.com \(paused\)\./);
 				assert.match(sent[1], new RegExp(`/admin/newsletters/${paused._id}$`));
 				assert.match(sent[2], /\n\nNoted letter \(noted-letter\.example\.com, Growth plan\): PostShiba suspended noted-letter\.example\.com\. Its campaigns/, "a reason that isn't a code isn't quoted");
-				const emailed = toAdmins(platformEmails.slice(before.emails));
-				assert.equal(emailed.length, 3);
-				assert.doesNotMatch([...sent, ...emailed.map(({ text }) => text)].join("\n"), /reader@/);
+				assert.deepEqual(toAdmins(platformEmails.slice(before.emails)), [], "a customer's suspended domain stays off email");
+				assert.doesNotMatch(sent.join("\n"), /reader@/);
 
 				await call();
 				assert.equal(telegramMessages.length - before.telegram, 3, "the next hour finds the same blocks: nothing new");
-				assert.equal(toAdmins(platformEmails.slice(before.emails)).length, 3, "emailed once a day");
+				assert.deepEqual(toAdmins(platformEmails.slice(before.emails)), []);
 				const attention = await m.adminStats.listAttention();
 				const listed = attention.blockedSends.filter(({ ownerEmail }) => ownerEmail === "suspended-domain@example.com");
 				assert.deepEqual(listed.map(({ timesThisWeek }) => timesThisWeek), [2, 2, 2]);
@@ -575,7 +632,7 @@ describe("what alerts", () => {
 				}
 			});
 			assert.deepEqual(firstLines(telegramMessages.slice(before.telegram)), ["<b>MailCheap</b> · DNS helper at its daily cap"], "once for both");
-			assert.deepEqual(toAdmins(platformEmails.slice(before.emails)).map(({ subject }) => subject), ["[MailCheap] Action needed: DNS helper at its daily cap"]);
+			assert.deepEqual(toAdmins(platformEmails.slice(before.emails)), [], "the daily cap stays off email");
 			const waiting = (await m.Alert.find({ accountId: null, key: /^shared-sender-waiting:/ }).lean()).map(({ occurrences }) => occurrences.at(-1));
 			for (const domain of ["dns-cap.mailcheapmail.com", "dns-cap-two.mailcheapmail.com"]) {
 				const occurrence = waiting.find(({ detail }) => detail.startsWith(`${domain} `));
@@ -587,6 +644,7 @@ describe("what alerts", () => {
 				await save(third, "dns-own");
 			});
 			assert.deepEqual(firstLines(telegramMessages.slice(-1)), ["<b>MailCheap</b> · Shared address not set up"], "a slug's own problem reaches Telegram itself");
+			assert.deepEqual(toAdmins(platformEmails.slice(before.emails)), [], "and stays off email");
 		});
 	});
 

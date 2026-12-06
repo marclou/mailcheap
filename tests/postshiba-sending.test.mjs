@@ -636,16 +636,17 @@ describe("PostShiba sending", () => {
 			const toOwner = emails.filter(({ to }) => to.includes("ps-suspended@example.com"));
 			assert.deepEqual(toOwner.map(({ subject }) => subject), ["[MailCheap] Campaign paused"]);
 			assert.equal(toOwner[0].reply_to, "owner-help@example.com", "they can't lift it: their reply reaches an admin's own inbox");
-			const toAdmins = emails.filter(({ to }) => to.includes("admin@example.com"));
-			assert.deepEqual(toAdmins.map(({ subject }) => subject), ["[MailCheap] Action needed: A paying customer can't send"]);
+			assert.deepEqual(
+				emails.filter(({ to }) => to.includes("admin@example.com")),
+				[],
+				"a paying customer's domain stays off email; the support agent reads the collection"
+			);
 			const telegram = telegramMessages.slice(before.telegram);
 			assert.deepEqual(telegram.map(({ text }) => text.split("\n")[0]), ["<b>MailCheap</b> · A paying customer can't send"]);
-			for (const text of [toAdmins[0].text, telegram[0].text]) {
-				assert.match(text, /ps-suspended \(ps-suspended\.dev, Starter plan\): PostShiba refuses its emails \(domain_suspended\)\. Its campaign paused with 2 emails waiting\./);
-				assert.match(text, /Nothing on their dashboard lifts it: ask PostShiba why, or lift it there\. The campaign goes on by itself once it's lifted\./);
-				assert.match(text, new RegExp(`/admin/campaigns/${id}`));
-				assert.doesNotMatch(text, /reader@|stack traceback/);
-			}
+			assert.match(telegram[0].text, /ps-suspended \(ps-suspended\.dev, Starter plan\): PostShiba refuses its emails \(domain_suspended\)\. Its campaign paused with 2 emails waiting\./);
+			assert.match(telegram[0].text, /Nothing on their dashboard lifts it: ask PostShiba why, or lift it there\. The campaign goes on by itself once it's lifted\./);
+			assert.match(telegram[0].text, new RegExp(`/admin/campaigns/${id}`));
+			assert.doesNotMatch(telegram[0].text, /reader@|stack traceback/);
 		});
 	});
 
@@ -666,10 +667,9 @@ describe("PostShiba sending", () => {
 
 			const alert = await m.Alert.findOne({ accountId: null, key: `customer-blocked:${user.newsletterId}` }).lean();
 			assert.equal(alert.count, 2);
-			const toAdmins = platformEmails.slice(before.emails).filter(({ to }) => to.includes("admin@example.com"));
-			assert.deepEqual(toAdmins.map(({ subject }) => subject), ["[MailCheap] Action needed: A paying customer can't send"], "once a day");
-			assert.match(toAdmins[0].text, /ps-signups \(ps-signups\.dev, Starter plan\): PostShiba refuses its emails \(domain_suspended\)\. Its welcome emails fail\./);
-			assert.match(toAdmins[0].text, new RegExp(`/admin/newsletters/${user.newsletterId}`));
+			assert.deepEqual(alert.occurrences.map(({ emailed }) => emailed), [false, false], "recorded, not emailed");
+			assert.match(alert.occurrences[0].detail, /ps-signups \(ps-signups\.dev, Starter plan\): PostShiba refuses its emails \(domain_suspended\)\. Its welcome emails fail\./);
+			assert.deepEqual(platformEmails.slice(before.emails).filter(({ to }) => to.includes("admin@example.com")), []);
 			assert.equal(telegramMessages.length - before.telegram, 1);
 		});
 	});
@@ -1020,6 +1020,44 @@ describe("PostShiba blocks", () => {
 		const resumed = await loadAccount(user);
 		assert.deepEqual([resumed.status, resumed.postshiba.tenantStatus], ["active", "active"]);
 		assert.deepEqual(await as(user, () => m.campaigns.sendTestCampaign(id)), { ok: true });
+		assert.equal(await m.tenants.resumeTenant(user.accountId), true, "already active is a no-op");
+		assert.equal(fake.state.tenants.get(tenantId).suspended, false);
+	});
+
+	test("a plan starting again resumes a suspended tenant, and leaves it suspended while the account is blocked", async () => {
+		const user = await customer("ps-repay@example.com", "ps-repay");
+		const tenantId = user.account.postshiba.tenantId;
+		const admin = await signIn("admin@example.com");
+		assert.deepEqual(await as(admin, () => m.admin.blockAccountAction(String(user.accountId), "Review")), { ok: true });
+		assert.equal(fake.state.tenants.get(tenantId).suspended, true);
+
+		// Plan ends while blocked: the tenant stays suspended, and a new plan must not lift it yet.
+		await m.Account.updateOne(
+			{ _id: user.accountId },
+			{ $set: { subscriptionStatus: "canceled" }, $unset: { stripeSubscriptionId: 1, usage: 1, billingPausedAt: 1 } }
+		);
+		assert.equal(fake.state.tenants.get(tenantId).suspended, true);
+		await m.billing.applySubscription(await loadAccount(user), subscription("ps-repay-blocked"));
+		assert.equal((await loadAccount(user)).subscriptionStatus, "active");
+		assert.equal(fake.state.tenants.get(tenantId).suspended, true, "still blocked: PostShiba stays paused");
+		assert.equal((await loadAccount(user)).postshiba.tenantStatus, "suspended");
+
+		assert.deepEqual(await as(admin, () => m.admin.unblockAccountAction(String(user.accountId))), { ok: true });
+		assert.equal(fake.state.tenants.get(tenantId).suspended, false);
+		assert.equal((await loadAccount(user)).postshiba.tenantStatus, "active");
+
+		// Suspended again without a block (as after a prior plan ended and the tenant was left paused), then pays.
+		fake.state.tenants.get(tenantId).suspended = true;
+		await m.Account.updateOne(
+			{ _id: user.accountId },
+			{
+				$set: { "postshiba.tenantStatus": "suspended", subscriptionStatus: "canceled" },
+				$unset: { stripeSubscriptionId: 1, usage: 1 },
+			}
+		);
+		await m.billing.applySubscription(await loadAccount(user), subscription("ps-repay-again"));
+		assert.equal(fake.state.tenants.get(tenantId).suspended, false);
+		assert.equal((await loadAccount(user)).postshiba.tenantStatus, "active");
 	});
 
 	test("PostShiba's abuse team holding a tenant blocks its account, and unblocking waits for PostShiba", async () => {

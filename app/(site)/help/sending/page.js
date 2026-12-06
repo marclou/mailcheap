@@ -10,6 +10,7 @@ import { formatCount, formatNumber, formatPercent } from "@/lib/format";
 import { getHelpHref, getHelpPageMetadata } from "@/lib/help";
 import { COMPARED_ISSUES, MAX_VIEW_DAYS, REFRESH_HOURS, REFRESH_SECONDS, TIMELINE_HOURS } from "@/lib/report-stats";
 import { REVIEW_REPLY_HOURS } from "@/lib/review-reply";
+import { MAX_EXCEPT_SEGMENTS } from "@/lib/segments";
 
 export const metadata = getHelpPageMetadata("sending");
 
@@ -125,13 +126,19 @@ export default function SendingPage() {
 				out of all of them. New segment makes one without leaving the step, like your most engaged contacts.{" "}
 				<Link href={getHelpHref("contacts", "segments")}>Segments</Link>
 			</p>
+			<p id="leave-out">
+				To keep some people out of an issue, like your customers for an offer they already took, tick up to{" "}
+				{MAX_EXCEPT_SEGMENTS} segments in To&apos;s <strong>Leave out</strong>. Their contacts don&apos;t get it, even those in the
+				segment it goes to, and To reads like Everyone except Customers. Like the segment it goes to, they&apos;re read when it goes
+				out, so someone who joins one before then is left out too.
+			</p>
 			<FigureHelp
 				src="/help/sending/who.webp"
-				alt="The send step's To menu, with everyone and two segments to pick from."
+				alt="The send step's To menu, with everyone, two segments to pick from and Leave out open on a segment ticked."
 				caption="Picking who gets it"
 			/>
 			<p>
-				A draft whose segment was deleted waits until you pick another.
+				A draft whose segment, or a segment it leaves out, was deleted waits until you pick again.
 				{isCloud() && " A send can't go over what your plan has left this month: pick a smaller segment, or upgrade."} Who gets
 				the issue is one thing; who sees a part of it is a{" "}
 				<Link href={getHelpHref("writing", "sections")}>section</Link>&apos;s, which never changes who gets it.
@@ -209,8 +216,9 @@ export default function SendingPage() {
 			</p>
 			<p>
 				If the new contacts so far get more than {formatPercent(pause.bounceRate)} hard bounces (at least {pause.minBounces}),{" "}
-				{formatPercent(pause.complaintRate)} complaints (at least {pause.minComplaints}) or {formatPercent(pause.refusalRate)}{" "}
-				refusals (at least {pause.minRefusals}), the rest waits for you. Resuming sends it in steps the size of the second one,
+				{formatPercent(pause.complaintRate)} complaints (at least {pause.minComplaints}), {formatPercent(pause.refusalRate)}{" "}
+				refusals (at least {pause.minRefusals}) or {formatPercent(pause.unsubscribeRate)} unsubscribes (at least{" "}
+				{pause.minUnsubscribes}), the rest waits for you. Resuming sends it in steps the size of the second one,
 				each checked the same way on its own emails before the next goes out, so a list you cleaned goes on step by step and
 				never all at once. Far over the refusal rate, a person takes a look before the rest goes out instead, and far over the
 				bounce or complaint rates, your account is blocked.{" "}
@@ -290,8 +298,9 @@ export default function SendingPage() {
 					</p>
 					<p>
 						If we can&apos;t take your newsletter on board, its issues stay unsent. While your account is new, before your second issue
-						and before your plan renews, we also cancel your plan and refund your payment in full, unless another of your newsletters
-						was approved. <Link href={getHelpHref("plans", "first-payment")}>Your first payment</Link>
+						and before your plan renews, a person at MailCheap reviews whether to cancel your plan and refund your payment in full,
+						unless another of your newsletters was approved. Chat with us anytime.{" "}
+						<Link href={getHelpHref("plans", "first-payment")}>Your first payment</Link>
 					</p>
 					<p>
 						If your newsletter hasn&apos;t sent yet, adding contacts by hand or through the API starts its review too, and their welcome

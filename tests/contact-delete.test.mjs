@@ -251,19 +251,21 @@ describe("adding a deleted contact again", () => {
 });
 
 describe("limits", () => {
-	test("a blocked account can't delete contacts, from the dashboard or the API", async () => {
+	test("a blocked account can still delete contacts, from the dashboard or the API", async () => {
 		const user = await customer("delete-blocked@example.com");
-		await importRows(user, [{ email: "reader@example.org", status: "active" }]);
+		await importRows(user, [
+			{ email: "reader@example.org", status: "active" },
+			{ email: "other@example.org", status: "active" },
+		]);
 		const reader = await findContact(user, "reader@example.org");
+		const other = await findContact(user, "other@example.org");
 		await m.blocks.blockAccount(user.accountId, { reason: "Review" });
 
-		assert.deepEqual(await as(user, () => m.contacts.deleteContact(String(reader._id))), {
-			error: "This account is blocked: Review. Chat with us to unblock it.",
-			code: "account_blocked",
-		});
-		const viaApi = await api(user, "DELETE", `/contacts/${reader._id}`);
-		assert.deepEqual([viaApi.status, viaApi.body.error.code], [403, "account_blocked"]);
-		assert.ok(await findContact(user, "reader@example.org"));
+		assert.deepEqual(await as(user, () => m.contacts.deleteContact(String(reader._id))), { ok: true });
+		assert.equal(await findContact(user, "reader@example.org"), null);
+		const viaApi = await api(user, "DELETE", `/contacts/${other._id}`);
+		assert.deepEqual([viaApi.status, viaApi.body], [200, { id: String(other._id), deleted: true }]);
+		assert.equal(await findContact(user, "other@example.org"), null);
 	});
 
 	test("each key deletes 120 contacts an hour and its account as many across its keys; deleting by hand isn't counted", async () => {

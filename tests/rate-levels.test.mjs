@@ -8,7 +8,16 @@ import { getAccountCheckWindow, getAccountRateProblem, getCampaignRateProblem } 
 const level = (counts) => judgeRates(counts)?.level ?? null;
 
 test("the levels live in one place", () => {
-	assert.deepEqual(LIMITS.pause, { bounceRate: 0.025, minBounces: 5, complaintRate: 0.0008, minComplaints: 2, refusalRate: 0.02, minRefusals: 10 });
+	assert.deepEqual(LIMITS.pause, {
+		bounceRate: 0.025,
+		minBounces: 5,
+		complaintRate: 0.0008,
+		minComplaints: 2,
+		refusalRate: 0.02,
+		minRefusals: 10,
+		unsubscribeRate: 0.02,
+		minUnsubscribes: 20,
+	});
 	assert.deepEqual(LIMITS.hold, { refusalRate: 0.05, minRefusals: 25 });
 	assert.deepEqual(LIMITS.block, { bounceRate: 0.05, minBounces: 10, complaintRate: 0.003, minComplaints: 3 });
 });
@@ -54,6 +63,32 @@ test("complaints from new form signups only pause, past the block level too, and
 		reason: "Complaint rate of 4.00% on this campaign (limit 0.30%), from contacts who signed up through your form in the last 3 days. Check where your latest signups come from before you resume",
 	});
 	assert.match(getAccountRateProblem({ sent: 100, complained: 4, signupComplained: 4 }).reason, /, from contacts who signed up through your form in the last 3 days\. Nothing is paused/);
+});
+
+test("unsubscribes: 20 at least to pause over 2%, and never more than a pause", () => {
+	assert.equal(level({ sent: 500, unsubscribed: 19 }), null, "19 unsubscribes, at 3.8%");
+	assert.equal(level({ sent: 900, unsubscribed: 20 }), "pause", "20 unsubscribes at 2.22%");
+	assert.equal(level({ sent: 1000, unsubscribed: 20 }), null, "20 unsubscribes at exactly 2%");
+	assert.equal(level({ sent: 100, unsubscribed: 90 }), "pause", "90% only pauses");
+	assert.equal(level({ sent: 10_000, unsubscribed: 60 }), null, "a list readers asked for: 0.6%");
+	assert.deepEqual(judgeRates({ sent: 1000, bounced: 30, unsubscribed: 50 }), { level: "pause", metric: "bounce", rate: 0.03, limit: 0.025 }, "the others first");
+	assert.equal(level({ sent: 1000, complained: 4, unsubscribed: 50 }), "block", "a block before an unsubscribe pause");
+
+	assert.deepEqual(
+		getCampaignRateProblem({ sent: 1000, unsubscribed: 30 }, { sent: 100, unsubscribed: 40 }),
+		{ level: "pause", metric: "unsubscribe", reason: "Unsubscribe rate of 2.73% on this campaign (limit 2.00%). Check that these contacts expect your emails before you resume." },
+		"last-chance emails count as sent, and the readers they let go don't count"
+	);
+	assert.deepEqual(getFirstSendProblem({ sent: 1000, unsubscribed: 25 }), {
+		level: "pause",
+		metric: "unsubscribe",
+		reason: "The first 1000 new contacts had an unsubscribe rate of 2.50% (limit 2.00%)",
+	});
+	assert.deepEqual(getAccountRateProblem({ sent: 2000, unsubscribed: 60 }), {
+		level: "pause",
+		metric: "unsubscribe",
+		reason: "Unsubscribe rate of 3.00% over the last 7 days (limit 2.00%). Nothing is paused: check that your contacts expect your emails.",
+	});
 });
 
 test("hard bounces: 5 at least to pause over 2.5%, 10 at least to block over 5%", () => {
@@ -126,7 +161,11 @@ test("each place words its level: a campaign, a first send's slice, the last 7 d
 	);
 	assert.deepEqual(
 		getAccountRateProblem({ sent: 400, refused: 30 }),
-		{ level: "pause", reason: "Refusal rate of 7.50% over the last 7 days (limit 5.00%). Nothing is paused: check where your recent contacts came from." },
+		{
+			level: "pause",
+			metric: "refusal",
+			reason: "Refusal rate of 7.50% over the last 7 days (limit 5.00%). Nothing is paused: check where your recent contacts came from.",
+		},
 		"the account's last days only warn: what's held is a send"
 	);
 });

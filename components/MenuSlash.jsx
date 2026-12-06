@@ -77,7 +77,7 @@ export default function MenuSlash({ items, query, command, ref }) {
 	}
 
 	return (
-		<div className={cn(MENU, "max-h-[min(27rem,var(--slash-menu-height,27rem))] w-[min(19.5rem,calc(100vw-1rem))]")}>
+		<div className={cn(MENU, "max-h-[min(27rem,var(--slash-menu-height,27rem))] w-[min(25rem,calc(100vw-1rem))]")}>
 			<div data-slash-scroll className="min-h-0 overflow-y-auto overscroll-contain">
 				<div role="listbox" aria-label="Insert">
 					{menu.groups ? (
@@ -92,7 +92,7 @@ export default function MenuSlash({ items, query, command, ref }) {
 						</div>
 					) : (
 						<>
-							<div role="group" aria-label="Blocks" className="grid grid-cols-4 gap-0.5 p-1.5">
+							<div role="group" aria-label="Blocks" className="grid grid-cols-5 gap-0.5 p-1.5">
 								{menu.blocks.map((item) => (
 									<TileSlash key={item.title} item={item} {...optionProps(item)} />
 								))}
@@ -485,16 +485,16 @@ function toFieldItem({ key, label, type }) {
 	};
 }
 
-// The blocks in the order of their tiles, four a row: text, then lists and dividers, then what's set apart. tile: the
-// tile's shorter name.
+// The blocks in the order of their tiles, five a row (SLASH_COLUMNS): text, then lists, a divider and what's shown, then
+// what's set apart. tile: the tile's shorter name.
 const SLASH_ITEMS = [
 	{ title: "Text", keywords: "paragraph", icon: Pilcrow, run: (chain) => chain.setParagraph() },
 	{ title: "Heading 1", keywords: "title h1 big", icon: Heading1, run: (chain) => chain.setHeading({ level: 1 }) },
 	{ title: "Heading 2", keywords: "subtitle h2", icon: Heading2, run: (chain) => chain.setHeading({ level: 2 }) },
 	{ title: "Heading 3", keywords: "h3 small", icon: Heading3, run: (chain) => chain.setHeading({ level: 3 }) },
+	{ title: "Quote", keywords: "blockquote", icon: TextQuote, run: (chain) => chain.setBlockquote() },
 	{ title: "Bulleted list", tile: "Bullets", keywords: "ul unordered", icon: List, run: (chain) => chain.toggleBulletList() },
 	{ title: "Numbered list", tile: "Numbers", keywords: "ol ordered", icon: ListOrdered, run: (chain) => chain.toggleOrderedList() },
-	{ title: "Quote", keywords: "blockquote", icon: TextQuote, run: (chain) => chain.setBlockquote() },
 	{ title: "Divider", keywords: "hr separator line", icon: Minus, run: (chain) => chain.setHorizontalRule() },
 	{ title: "Image", keywords: "picture photo upload library", icon: ImagePlus, run: (chain) => chain, isImage: true },
 	{

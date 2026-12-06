@@ -14,5 +14,6 @@ export const FooterCredit = null;
 export const FooterNote = null;
 export const PricingNote = null;
 export const SupportChat = null;
+export const CrispSessionGuard = null;
 export const WhatsNew = null;
 export const MenuItems = null;

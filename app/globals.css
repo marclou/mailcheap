@@ -259,18 +259,19 @@ html:has([data-support-chat]) {
 /* The dashboard's sidebar (NavSidebar) takes 15rem of the page, or 4.25rem inside its border once collapsed. Collapsed,
    it's folded down to its icons, unfolding over the page while a mouse is on it ([data-sidebar-peek]). Folded, its logo
    and avatars stay where they were and its links' icons move 4px, so all of them line up in its middle. What's fixed
-   beside it starts past it. The campaign editor and the automation canvas collapse it until it's opened there
-   ([data-sidebar-expanded]): they're on the page before any script runs, so the first paint has it folded too. */
+   beside it starts past it. The campaign editor, the automation canvas and the website editor collapse it until it's
+   opened there ([data-sidebar-expanded]): they're on the page before any script runs, so the first paint has it folded
+   too. */
 html {
   --sidebar-width: 15rem;
 }
 
 html:has([data-sidebar-collapsed]),
-html:has([data-campaign-steps], [data-automation-canvas]):not(:has([data-sidebar-expanded])) {
+html:has([data-campaign-steps], [data-automation-canvas], [data-website-editor]):not(:has([data-sidebar-expanded])) {
   --sidebar-width: calc(4.25rem + 1px);
 }
 
-@custom-variant sidebar-folded (&:where([data-sidebar-folded] *, :root:has([data-campaign-steps], [data-automation-canvas]):not(:has([data-sidebar-expanded], [data-sidebar-peek])) [data-sidebar] *));
+@custom-variant sidebar-folded (&:where([data-sidebar-folded] *, :root:has([data-campaign-steps], [data-automation-canvas], [data-website-editor]):not(:has([data-sidebar-expanded], [data-sidebar-peek])) [data-sidebar] *));
 
 /* What only the unfolded sidebar shows, its names and labels: gone before it's half folded, back once it's mostly
    open. Only opacity, so it also runs without motion. */

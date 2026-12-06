@@ -9,8 +9,10 @@ import {
 	buildIdentifierQueries,
 	describeGmailRate,
 	getLookback,
+	getUnreadIdentifiers,
 	getWideRates,
 	judgeGmailRate,
+	markFlagsRead,
 	mergeDailyRates,
 	planAccountActions,
 	readDays,
@@ -210,6 +212,26 @@ describe("Postmaster Tools' answers", () => {
 		assert.deepEqual(mergeDailyRates(null, undefined), []);
 	});
 
+	test("each day's identifiers are asked for until a rate comes back, then never again; days out of the lookback are forgotten", () => {
+		const days = [
+			{ day: "2026-10-11", spamRate: 0.001, identifiers: [`mc-${ACCOUNT_ID}`, "150"] },
+			{ day: "2026-10-12", spamRate: 0.0005, identifiers: [] },
+			{ day: "2026-10-13", spamRate: 0.0002, identifiers: [CAMPAIGN_ID] },
+		];
+		assert.deepEqual(getUnreadIdentifiers(days, []), [
+			{ day: "2026-10-11", identifiers: [`mc-${ACCOUNT_ID}`, "150"] },
+			{ day: "2026-10-13", identifiers: [CAMPAIGN_ID] },
+		]);
+		const read = markFlagsRead([{ day: "2026-10-04", ids: ["old"] }], [{ day: "2026-10-11", id: "150" }], "2026-10-07");
+		assert.deepEqual(read, [{ day: "2026-10-11", ids: ["150"] }]);
+		assert.deepEqual(getUnreadIdentifiers(days, read), [
+			{ day: "2026-10-11", identifiers: [`mc-${ACCOUNT_ID}`] },
+			{ day: "2026-10-13", identifiers: [CAMPAIGN_ID] },
+		]);
+		const all = markFlagsRead(read, [{ day: "2026-10-11", id: `mc-${ACCOUNT_ID}` }, { day: "2026-10-13", id: CAMPAIGN_ID }], "2026-10-07");
+		assert.deepEqual(getUnreadIdentifiers(days, all), []);
+	});
+
 	test("each identifier's rate comes from a query of its own metric, 20 a query", () => {
 		const identifiers = Array.from({ length: 45 }, (_, index) => `id-${index}`);
 		const queries = buildIdentifierQueries({ day: "2026-10-13", identifiers });
@@ -257,8 +279,8 @@ describe("thresholds", () => {
 			[other, { status: "active" }],
 		]);
 		assert.deepEqual(planAccountActions({ day: "2026-10-13", flags, accounts: active }), [
-			{ accountId: ACCOUNT_ID, id: CAMPAIGN_ID, rate: 0.004, level: "block", action: "block" },
-			{ accountId: other, id: `mc-${other}`, rate: 0.0015, level: "pause", action: "pause" },
+			{ accountId: ACCOUNT_ID, id: CAMPAIGN_ID, rate: 0.004, day: "2026-10-13", level: "block", action: "block" },
+			{ accountId: other, id: `mc-${other}`, rate: 0.0015, day: "2026-10-13", level: "pause", action: "pause" },
 		]);
 		const blocked = new Map([
 			[ACCOUNT_ID, { status: "paused" }],
@@ -275,6 +297,18 @@ describe("thresholds", () => {
 		assert.equal(planAccountActions({ day: "2026-10-13", flags: [flags[2]], accounts: unblockedBefore })[0].action, "pause", "emails sent after the unblock count");
 		assert.equal(planAccountActions({ day: "2026-10-13", flags: [{ id: `mc-${other}`, rate: 0.0005, accountId: other }], accounts: active })[0].action, "none");
 		assert.equal(planAccountActions({ day: "2026-10-13", flags: [flags[2]], accounts: new Map() })[0].why, "no such account");
+
+		const days = [
+			{ id: `mc-${other}`, rate: 0.0045, accountId: other, day: "2026-10-11" },
+			{ id: CAMPAIGN_ID, rate: 0.0012, accountId: other, day: "2026-10-13" },
+		];
+		assert.deepEqual(planAccountActions({ flags: days, accounts: active }), [{ accountId: other, id: `mc-${other}`, rate: 0.0045, day: "2026-10-11", level: "block", action: "block" }], "once, on its worst day");
+		const unblockedBetween = new Map([[other, { status: "active", unblockedAt: new Date("2026-10-12T10:00:00Z") }]]);
+		assert.deepEqual(
+			planAccountActions({ flags: days, accounts: unblockedBetween }).map(({ day, action }) => [day, action]),
+			[["2026-10-13", "pause"]],
+			"only the days after the unblock"
+		);
 	});
 
 	test("the domain's rate, and identifiers of no account, alert at 0.1%", () => {
@@ -284,8 +318,8 @@ describe("thresholds", () => {
 			{ id: `mc-${ACCOUNT_ID}`, rate: 0.05, accountId: ACCOUNT_ID, isWide: false },
 		];
 		assert.deepEqual(getWideRates({ domain: DOMAIN, spamRate: 0.001, flags }), [
-			{ label: DOMAIN, rate: 0.001 },
-			{ label: "feedback ID postshiba", rate: 0.0011 },
+			{ id: DOMAIN, label: DOMAIN, rate: 0.001 },
+			{ id: "postshiba", label: "feedback ID postshiba", rate: 0.0011 },
 		]);
 		assert.deepEqual(getWideRates({ domain: DOMAIN, spamRate: 0.0009, flags: [] }), []);
 		assert.deepEqual(getWideRates({ domain: DOMAIN, spamRate: null, flags: [] }), []);
@@ -407,7 +441,7 @@ describe("the daily check", () => {
 		assert.ok((await connection()).checkedAt);
 	});
 
-	test("the domain at 0.1% alerts the admins once a day of data, on Telegram and by email; under it, nothing", async () => {
+	test("the domain at 0.1% alerts the admins once a day of data on Telegram; under it, nothing; email stays for critical breakage only", async () => {
 		const day = daysAgo(3);
 		google.setDay(DOMAIN, day, { spamRate: 0.0013 });
 		const before = { telegram: telegramMessages.length, emails: platformEmails.length };
@@ -415,7 +449,7 @@ describe("the daily check", () => {
 		assert.deepEqual(result, { day, spamRate: 0.0013, alerted: true, flagged: [] });
 		assert.deepEqual(firstLines(telegramMessages.slice(before.telegram)), ["<b>MailCheap</b> · Gmail spam rate is high"]);
 		assert.match(telegramMessages.at(-1).text, new RegExp(`Google Postmaster Tools, ${day}: ${DOMAIN.replace(".", "\\.")} at 0\\.13%, over 0\\.10%\\.`));
-		assert.deepEqual(toAdmins(platformEmails.slice(before.emails)).map(({ subject }) => subject), ["[MailCheap] Action needed: Gmail spam rate is high"]);
+		assert.deepEqual(toAdmins(platformEmails.slice(before.emails)), [], "Gmail's rate is on Telegram and the collection, not email");
 
 		assert.deepEqual(await check(), { skipped: `nothing newer than ${day}` }, "the same day is never acted on twice");
 		assert.equal(telegramMessages.length - before.telegram, 1);
@@ -466,7 +500,7 @@ describe("the daily check", () => {
 		const before = { telegram: telegramMessages.length, emails: platformEmails.length };
 
 		const { flagged } = await check(new Date(Date.now() + DAY_MS));
-		assert.deepEqual(flagged, [{ id: `mc-${user.accountId}`, rate: 0.0042, accountId: String(user.accountId), action: "blocked" }]);
+		assert.deepEqual(flagged, [{ id: `mc-${user.accountId}`, rate: 0.0042, day, accountId: String(user.accountId), action: "blocked" }]);
 		const account = await accountOf(user);
 		assert.equal(account.status, "paused");
 		assert.equal(account.pausedBy, "gmail");
@@ -474,8 +508,8 @@ describe("the daily check", () => {
 		assert.equal((await campaignOf(user)).pauseCode, "account_blocked");
 		assert.deepEqual(firstLines(telegramMessages.slice(before.telegram)), ["<b>MailCheap</b> · Account blocked"]);
 		assert.match(telegramMessages.at(-1).text, /blocked by Gmail's spam rate: Gmail reported a spam rate of 0\.42% for your emails \(Google Postmaster Tools\)/);
-		assert.deepEqual(toAdmins(platformEmails.slice(before.emails)).map(({ subject }) => subject), ["[MailCheap] Action needed: Account blocked"]);
-		assert.match(toAdmins(platformEmails.slice(before.emails))[0].text, new RegExp(`feedback ID mc-${user.accountId} at 0\\.42%, the block level is 0\\.30%`));
+		assert.match(telegramMessages.at(-1).text, new RegExp(`feedback ID mc-${user.accountId} at 0\\.42%, the block level is 0\\.30%`));
+		assert.deepEqual(toAdmins(platformEmails.slice(before.emails)), [], "a per-account block stays off email");
 		assert.deepEqual(to(user, platformEmails.slice(before.emails)).map(({ subject }) => subject), ["[MailCheap] Account blocked"]);
 
 		const next = toDay(Date.now() + DAY_MS);
@@ -597,5 +631,33 @@ describe("the daily check", () => {
 		assert.equal((await rates()).get(older), 0.0004);
 		const days = (await connection()).days.map(({ day }) => day);
 		assert.deepEqual(days, [...days].sort(), "oldest first");
+	});
+
+	test("the feedback IDs Gmail lists days after a day's spam rate still act, once each, with an alert for every account's", async () => {
+		const user = await customer("gmail-late@example.com");
+		const day = toDay(Date.now() + 7 * DAY_MS);
+		const next = toDay(Date.now() + 8 * DAY_MS);
+		google.setDay(DOMAIN, day, { spamRate: 0.0004 });
+		assert.deepEqual(await check(new Date(Date.now() + 8 * DAY_MS)), { day, spamRate: 0.0004, alerted: false, flagged: [] }, "no IDs yet");
+
+		google.setDay(DOMAIN, day, { spamRate: 0.0004, identifiers: { [`mc-${user.accountId}`]: 0.0123, 150: 0.015 } });
+		google.setDay(DOMAIN, next, { spamRate: 0.0003 });
+		const before = { telegram: telegramMessages.length };
+		const later = await check(new Date(Date.now() + 10 * DAY_MS));
+		assert.equal(later.day, next);
+		assert.deepEqual(
+			later.flagged.map(({ id, day: flagDay, action }) => [id, flagDay, action]),
+			[
+				[`mc-${user.accountId}`, day, "blocked"],
+				["150", day, "wide"],
+			]
+		);
+		assert.equal((await accountOf(user)).pausedBy, "gmail");
+		assert.deepEqual(firstLines(telegramMessages.slice(before.telegram)), ["<b>MailCheap</b> · Account blocked", "<b>MailCheap</b> · Gmail spam rate is high"]);
+		assert.match(telegramMessages.at(-1).text, new RegExp(`Google Postmaster Tools, ${day}: feedback ID 150 at 1\\.50%, over 0\\.10%\\.`));
+		assert.match(renderToStaticMarkup(await m.CardPostmaster({})), /2 feedback IDs/);
+
+		assert.deepEqual(await check(new Date(Date.now() + 10 * DAY_MS)), { skipped: `nothing newer than ${next}` }, "each ID of a day is acted on once");
+		assert.equal(telegramMessages.length - before.telegram, 2);
 	});
 });

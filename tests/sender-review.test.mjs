@@ -222,7 +222,7 @@ describe("before a newsletter's first issues", () => {
 		assert.equal((await loadCampaign(rejected, next)).pauseCode, "sender_rejected");
 	});
 
-	test("one it holds waits, paused, and its owner and the admins hear of it, never its details; approving sends it", async () => {
+	test("one it holds waits, paused, and its owner hears of it while Needs a look shows it, never its details; approving sends it", async () => {
 		m.siteExtensions.reviewerAside = null;
 		const emailsBefore = platformEmails.length;
 		const { user, id } = await hold("held-sender@example.com");
@@ -235,10 +235,10 @@ describe("before a newsletter's first issues", () => {
 		assert.deepEqual(toOwner.map(({ subject }) => subject), ["[MailCheap] Your newsletter is in review"]);
 		assert.match(toOwner[0].text, /^Your newsletter is in review\nA person at MailCheap takes a look at “held-sender news” before its next issues go out\./);
 		assert.doesNotMatch(JSON.stringify(toOwner), /one import|ceramics shop|only the review/, "never the review's reasons");
-		const [toAdmins] = emailsTo("admin@example.com", emailsBefore);
-		assert.equal(toAdmins.subject, "[MailCheap] Action needed: A newsletter waits for your review");
-		assert.match(toAdmins.text, /held-sender news \(\/held-sender, [^)]*, 2 contacts\): A ceramics shop with a list from another platform\. Its list came in one import/);
-		assert.doesNotMatch(toAdmins.text, /only the review reads this/, "its details stay with it");
+		assert.deepEqual(emailsTo("admin@example.com", emailsBefore), [], "Needs a look, not an email");
+		const waiting = await m.Alert.findOne({ accountId: null, key: `sender-review:${user.newsletterId}` }).lean();
+		assert.match(waiting.occurrences.at(-1).detail, /held-sender news \(\/held-sender, [^)]*, 2 contacts\): A ceramics shop with a list from another platform\. Its list came in one import/);
+		assert.doesNotMatch(waiting.occurrences.at(-1).detail, /only the review reads this/, "its details stay with it");
 
 		const notifications = (await as(user, () => m.notifications.getNotifications())).notifications;
 		assert.ok(notifications.some(({ title }) => title === "Your newsletter is in review"), "the bell says so");
@@ -261,7 +261,7 @@ describe("before a newsletter's first issues", () => {
 		assert.equal(await m.holds.findSendingHolds(await loadAccount(user), await loadNewsletter(user)), null, "nothing waits anymore");
 	});
 
-	test("a send to more contacts that calls for a person is refused, and its owner and the admins hear of it like any hold", async () => {
+	test("a send to more contacts that calls for a person is refused, and its owner hears of it like any hold while Needs a look shows it", async () => {
 		m.siteExtensions.reviewerAside = null;
 		standIn(null);
 		const user = await customer("more-sender@example.com");
@@ -278,12 +278,12 @@ describe("before a newsletter's first issues", () => {
 		const toOwner = emailsTo("more-sender@example.com", emailsBefore);
 		assert.deepEqual(toOwner.map(({ subject }) => subject), ["[MailCheap] Your newsletter is in review"]);
 		assert.match(toOwner[0].text, /and you can send “This week” to more contacts as soon as it's approved\./);
-		const toAdmins = emailsTo("admin@example.com", emailsBefore);
-		assert.deepEqual(toAdmins.map(({ subject }) => subject), ["[MailCheap] Action needed: A newsletter waits for your review"]);
+		assert.deepEqual(emailsTo("admin@example.com", emailsBefore), [], "Needs a look, not an email");
+		assert.equal((await m.Alert.findOne({ accountId: null, key: `sender-review:${user.newsletterId}` }).lean())?.title, "A newsletter waits for your review");
 		assert.ok((await m.adminStats.listAttention()).senderReviews.some(({ id: newsletterId }) => newsletterId === user.newsletterId), "on the admin page");
 	});
 
-	test("asked a few questions, its owner answers on the overview or through the API, and the admins get the review's new take", async () => {
+	test("asked a few questions, its owner answers on the overview or through the API, and Needs a look shows the review's new take", async () => {
 		const { user, id } = await hold("questioned-sender@example.com");
 		m.siteExtensions.reviewerAside = "it's just Ada";
 		m.siteExtensions.senderReview.reread = async ({ answers }) => ({
@@ -318,10 +318,10 @@ describe("before a newsletter's first issues", () => {
 		assert.equal(review.status, "answered", "a key the review gives that isn't a plain name stays out");
 		assert.deepEqual(review.questions.map(({ answer }) => answer), ["On our shop's checkout", "questioned-sender.example"]);
 		assert.deepEqual(review.details, { ...HELD.details, afterAnswers: { said: "On our shop's checkout" } });
-		const [toAdmins] = emailsTo("admin@example.com", answeredBefore);
-		assert.equal(toAdmins.subject, "[MailCheap] Action needed: Answers to a review");
-		assert.match(toAdmins.text, /questioned-sender news \(\/questioned-sender\) answered: How did the people on your list sign up\? “On our shop's checkout”/);
-		assert.match(toAdmins.text, /The check now reads it as clean/);
+		assert.deepEqual(emailsTo("admin@example.com", answeredBefore), [], "Needs a look, not an email");
+		const answeredAlert = await m.Alert.findOne({ accountId: null, key: `sender-answered:${user.newsletterId}` }).lean();
+		assert.match(answeredAlert.occurrences.at(-1).detail, /questioned-sender news \(\/questioned-sender\) answered: How did the people on your list sign up\? “On our shop's checkout”/);
+		assert.match(answeredAlert.occurrences.at(-1).detail, /The check now reads it as clean/);
 		assert.equal((await loadCampaign(user, id)).status, "paused", "it still waits for an admin");
 		const [thanks] = emailsTo("questioned-sender@example.com", answeredBefore);
 		assert.equal(thanks?.subject, "[MailCheap] Thanks for your answers");
@@ -337,7 +337,7 @@ describe("before a newsletter's first issues", () => {
 		assert.equal((await loadCampaign(user, id)).status, "sending");
 	});
 
-	test("long answers reach the admins' alert cut to about 1,500 characters, and the admin page has them whole", async () => {
+	test("long answers land on Needs a look cut short, and the admin page has them whole", async () => {
 		const { user } = await hold("long-answers@example.com");
 		const questions = ["How did the people on your list sign up?", "Which website do you sell on?", "What do you send them?"];
 		assert.deepEqual(await as(admin, () => m.admin.askSenderQuestionsAction(user.newsletterId, questions)), { ok: true });
@@ -346,12 +346,11 @@ describe("before a newsletter's first issues", () => {
 		assert.deepEqual(await as(user, () => m.newsletters.answerReviewQuestions(user.newsletterId, answers)), { ok: true });
 		assert.deepEqual((await loadReview(user)).questions.map(({ answer }) => answer), answers, "kept whole");
 
-		const [toAdmins] = emailsTo("admin@example.com", answeredBefore);
-		const start = "long-answers news (/long-answers) answered: ";
-		const said = toAdmins.text.split("\n").find((line) => line.startsWith(start)).slice(start.length);
-		assert.ok(said.length > 1490 && said.length <= 1500, String(said.length));
-		assert.ok(said.startsWith(`How did the people on your list sign up? “${answers[0]}” Which website do you sell on? “We met them at fairs`));
-		assert.ok(said.endsWith("…"));
+		assert.deepEqual(emailsTo("admin@example.com", answeredBefore), [], "Needs a look, not an email");
+		const answeredAlert = await m.Alert.findOne({ accountId: null, key: `sender-answered:${user.newsletterId}` }).lean();
+		const said = answeredAlert.occurrences.at(-1).detail;
+		assert.match(said, /^long-answers news \(\/long-answers\) answered: How did the people on your list sign up\? “We met them at markets/);
+		assert.ok(!said.includes(answers[2]), "the alert keeps a cut of them");
 		const page = renderToStaticMarkup(await as(admin, () => m.adminPage({ params: Promise.resolve({ id: user.newsletterId }) })));
 		for (const answer of answers) assert.ok(page.includes(`“${answer}”`), "the admin page shows each answer whole");
 	});
@@ -712,7 +711,7 @@ describe("as an issue is scheduled", () => {
 
 	const schedule = (user, id, at = tomorrow()) => as(user, () => m.campaigns.scheduleCampaign(id, { scheduledAt: at.toISOString() }));
 
-	test("who sends it is reviewed then: its owner and the admins hear of it at once, the admins with its time, and it's held at its time", async () => {
+	test("who sends it is reviewed then: its owner hears of it at once, Needs a look with its time, and it's held at its time", async () => {
 		m.siteExtensions.reviewerAside = null;
 		const calls = standIn(HELD);
 		const user = await customer("scheduled-held@example.com");
@@ -730,9 +729,9 @@ describe("as an issue is scheduled", () => {
 		const toOwner = emailsTo("scheduled-held@example.com", emailsBefore);
 		assert.deepEqual(toOwner.map(({ subject }) => subject), ["[MailCheap] Your newsletter is in review"]);
 		assert.match(toOwner[0].text, /We typically reply within 24 hours, and “This week” goes out as scheduled once it's approved\./);
-		const toAdmins = emailsTo("admin@example.com", emailsBefore);
-		assert.deepEqual(toAdmins.map(({ subject }) => subject), ["[MailCheap] Action needed: A newsletter waits for your review"]);
-		assert.ok(toAdmins[0].text.includes(`“This week” is scheduled for ${m.format.formatScheduledTime(at, "UTC")}.`), toAdmins[0].text);
+		assert.deepEqual(emailsTo("admin@example.com", emailsBefore), [], "Needs a look, not an email");
+		const waiting = await m.Alert.findOne({ accountId: null, key: `sender-review:${user.newsletterId}` }).lean();
+		assert.ok(waiting.occurrences.at(-1).action.includes(`“This week” is scheduled for ${m.format.formatScheduledTime(at, "UTC")}.`), waiting.occurrences.at(-1).action);
 
 		const heldBefore = platformEmails.length;
 		assert.equal((await runAtItsTime(user, id)).held, true);
@@ -740,7 +739,7 @@ describe("as an issue is scheduled", () => {
 		assert.deepEqual([held.status, held.pauseCode], ["paused", "sender_review"]);
 		assert.equal(calls.length, 1, "it isn't reviewed again");
 		assert.deepEqual(emailsTo("scheduled-held@example.com", heldBefore), [], "its owner already knows");
-		assert.deepEqual(emailsTo("admin@example.com", heldBefore), [], "so do the admins");
+		assert.deepEqual(emailsTo("admin@example.com", heldBefore), [], "Needs a look already has it");
 	});
 
 	test("approved before its time, it goes out on time", async () => {
@@ -755,7 +754,7 @@ describe("as an issue is scheduled", () => {
 		assert.equal((await loadCampaign(user, id)).status, "sending");
 	});
 
-	test("the admins' alert of the answers says when its next issue is scheduled", async () => {
+	test("Needs a look's alert of the answers says when its next issue is scheduled", async () => {
 		const { user } = await hold("answers-deadline@example.com");
 		const next = await draft(user, "Next week");
 		const at = tomorrow();
@@ -765,8 +764,9 @@ describe("as an issue is scheduled", () => {
 		assert.deepEqual(await as(admin, () => m.admin.askSenderQuestionsAction(user.newsletterId, ["How did the people on your list sign up?"])), { ok: true });
 		const answeredBefore = platformEmails.length;
 		assert.deepEqual(await as(user, () => m.newsletters.answerReviewQuestions(user.newsletterId, ["At our shop's checkout"])), { ok: true });
-		const [toAdmins] = emailsTo("admin@example.com", answeredBefore);
-		assert.ok(toAdmins.text.includes(`“Next week” is scheduled for ${m.format.formatScheduledTime(at, "UTC")}.`), toAdmins.text);
+		assert.deepEqual(emailsTo("admin@example.com", answeredBefore), [], "Needs a look, not an email");
+		const answered = await m.Alert.findOne({ accountId: null, key: `sender-answered:${user.newsletterId}` }).lean();
+		assert.ok(answered.occurrences.at(-1).action.includes(`“Next week” is scheduled for ${m.format.formatScheduledTime(at, "UTC")}.`), answered.occurrences.at(-1).action);
 	});
 
 	test("a review that can't run yet keeps nothing and tells no one: its send runs it, as before", async () => {

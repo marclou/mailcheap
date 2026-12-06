@@ -1,18 +1,20 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import { Loader2 } from "lucide-react";
 import InputImage from "@/components/InputImage";
+import InputSocialLinks from "@/components/InputSocialLinks";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
-import { MAX_AUTHOR_NAME_LENGTH, getAuthorProblem, readAuthorName } from "@/lib/author-rules";
+import { MAX_AUTHOR_BIO_LENGTH, MAX_AUTHOR_NAME_LENGTH, getAuthorProblem, readAuthorName } from "@/lib/author-rules";
 import { MAX_EMAIL_LENGTH } from "@/lib/validation";
 
-// A newsletter's author, new or one to edit (author): the name and picture readers see, the address replies go to, and
-// where they show. suggestion: what a first author starts with, the signed-in user's name and address. onSave and
-// onRemove (admins, for an author already there) answer { error } when it didn't go through.
+// A newsletter's author, new or one to edit (author): the name and picture readers see, the address replies go to,
+// their bio and own social links on their author page, and where they show. suggestion: what a first author starts
+// with, the signed-in user's name and address. onSave and onRemove (admins, for an author already there) answer
+// { error } when it didn't go through.
 export default function DialogAuthor({ isOpen, onOpenChange, author, suggestion, onSave, onRemove }) {
 	return (
 		<Dialog open={isOpen} onOpenChange={onOpenChange}>
@@ -28,12 +30,15 @@ function FormAuthor({ author, suggestion, onSave, onRemove }) {
 		name: author?.name ?? suggestion?.name ?? "",
 		email: author?.email ?? suggestion?.email ?? "",
 		imageUrl: author?.imageUrl ?? "",
+		bio: author?.bio ?? "",
+		socialLinks: Array.isArray(author?.socialLinks) ? author.socialLinks : [],
 		showOnWeb: author?.showOnWeb ?? true,
 		showInEmails: author?.showInEmails ?? true,
 	}));
 	const [error, setError] = useState(null);
 	const [isRemoving, setIsRemoving] = useState(false);
 	const [isPending, startTransition] = useTransition();
+	const socialsRef = useRef(null);
 
 	function set(key, value) {
 		setValues((current) => ({ ...current, [key]: value }));
@@ -44,7 +49,15 @@ function FormAuthor({ author, suggestion, onSave, onRemove }) {
 		event.preventDefault();
 		// The dialog renders apart, but React passes its submit on to a form the picker is in (FormNewsletter).
 		event.stopPropagation();
-		const next = { ...values, name: readAuthorName(values.name), email: values.email.trim() };
+		const socials = socialsRef.current?.commitAll?.() ?? { links: values.socialLinks, error: null };
+		if (socials.error) return setError(socials.error);
+		const next = {
+			...values,
+			name: readAuthorName(values.name),
+			email: values.email.trim(),
+			bio: values.bio.trim(),
+			socialLinks: socials.links,
+		};
 		const problem = getAuthorProblem(next);
 		if (problem) return setError(problem.message);
 		startTransition(async () => {
@@ -98,6 +111,26 @@ function FormAuthor({ author, suggestion, onSave, onRemove }) {
 					/>
 					<span className="text-xs text-pretty text-muted-foreground">Replies go here. It never shows on your issues or their pages.</span>
 				</label>
+				<label className="flex flex-col gap-1.5">
+					<span className="text-sm font-medium">Bio</span>
+					<Input
+						value={values.bio}
+						onChange={(event) => set("bio", event.target.value)}
+						placeholder="I write about building small software companies."
+						maxLength={MAX_AUTHOR_BIO_LENGTH}
+						autoComplete="off"
+					/>
+					<span className="text-xs text-pretty text-muted-foreground">Under their name on their author page</span>
+				</label>
+				<div className="flex flex-col gap-1.5">
+					<span className="text-sm font-medium">Social links</span>
+					<InputSocialLinks
+						ref={socialsRef}
+						value={values.socialLinks}
+						onChange={(links) => set("socialLinks", links)}
+					/>
+					<span className="text-xs text-pretty text-muted-foreground">Their own profiles on their author page</span>
+				</div>
 			</div>
 			<div className="flex flex-col gap-1 rounded-lg p-1 shadow-border">
 				<RowShown

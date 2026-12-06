@@ -167,14 +167,12 @@ describe("a send Gmail refuses as unsolicited", () => {
 		assert.equal((await accountOf(send)).status, "active");
 
 		const emails = platformEmails.slice(before.emails).map(({ to, subject }) => [to[0], subject]);
-		assert.deepEqual(emails, [
-			["refused-list@example.com", "[MailCheap] Campaign paused"],
-			["admin@example.com", "[MailCheap] Action needed: Inboxes refuse a campaign as unsolicited"],
-		]);
+		assert.deepEqual(emails, [["refused-list@example.com", "[MailCheap] Campaign paused"]], "its owner; the admins stay off email");
 		const telegram = telegramMessages.slice(before.telegram);
 		assert.equal(telegram.length, 1);
 		assert.match(telegram[0].text, /Inboxes refuse a campaign as unsolicited/);
 		const alert = await adminAlert(send);
+		assert.equal(alert.occurrences[0].emailed, false);
 		assert.match(alert.occurrences[0].detail, new RegExp(`^refused-list \\(refused-list\\.mailcheapmail\\.com\\), account ${send.accountId}, campaign ${send.campaignId}: Refusal rate`));
 
 		await refuse(send, 1, { messages: [await m.Message.findOne({ accountId: send.accountId, _id: again._id }).lean()] });

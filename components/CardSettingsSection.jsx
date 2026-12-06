@@ -37,7 +37,7 @@ export default function CardSettingsSection({ href, icon: Icon, media, label, st
 	);
 }
 
-function IconState({ tone }) {
+export function IconState({ tone }) {
 	if (tone === "warning") return <CircleAlert aria-hidden="true" className="size-3.5 shrink-0" />;
 	if (tone !== "on" && tone !== "off") return null;
 	return (
@@ -48,7 +48,7 @@ function IconState({ tone }) {
 	);
 }
 
-function ListSwatches({ colors }) {
+export function ListSwatches({ colors }) {
 	return (
 		<span aria-hidden="true" className="flex shrink-0 -space-x-1">
 			{colors.map((color, index) => (

@@ -40,9 +40,14 @@ export function getPlanDetails(account) {
 		return [`Free ${plan.name} plan from MailCheap`, account.comp.until && `Ends ${formatDate(account.comp.until)}`].filter(Boolean);
 	}
 	const price = plan && `${usd.format(getPrice(plan, account.interval))} per ${account.interval}`;
-	const blockedEnd = getBlockedPlanEnd(account.billingPausedAt);
+	const blockedEnd = account.newAccountRefund?.pendingAt && !account.newAccountRefund?.declinedAt && !account.newAccountRefund?.refundedAt
+		? null
+		: getBlockedPlanEnd(account.billingPausedAt);
 	if (blockedEnd && !(account.cancelAt && new Date(account.cancelAt) < blockedEnd)) {
 		return [price, "Not billed while blocked", `Ends ${formatDate(blockedEnd)} unless unblocked`].filter(Boolean);
+	}
+	if (account.billingPausedAt && account.newAccountRefund?.pendingAt && !account.newAccountRefund?.declinedAt && !account.newAccountRefund?.refundedAt) {
+		return [price, "Not billed while blocked"].filter(Boolean);
 	}
 	const nextDate = account.cancelAt ? `Ends ${formatDate(account.cancelAt)}` : account.currentPeriodEnd && `Renews ${formatDate(account.currentPeriodEnd)}`;
 	return [price, nextDate].filter(Boolean);

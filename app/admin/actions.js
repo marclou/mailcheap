@@ -7,7 +7,10 @@ import { setLimitOverrides } from "@/lib/accounts";
 import { dismissAlertType, dismissAttention, getAttentionDetails } from "@/lib/admin-alerts";
 import { requireAdmin } from "@/lib/auth";
 import { grantFreePlan, revokeFreePlan } from "@/lib/billing";
+import { BILLING_PAUSE_FIELDS, pauseBillingQuietly, resumeBillingQuietly } from "@/lib/billing-pause";
 import { isCloud } from "@/lib/config";
+import { approveNewAccountRefund, declineNewAccountRefund } from "@/lib/new-account-refund";
+import Account from "@/models/Account";
 import {
 	approveAutomationEmailReview,
 	approveReview,
@@ -284,6 +287,32 @@ export async function unblockAccountAction(accountId) {
 	console.info(`[admin] ${admin.email} unblocked account ${accountId}`);
 	revalidatePath("/admin");
 	return { ok: true };
+}
+
+// A new account's pending refund (lib/new-account-refund.js): cancel the plan and refund what it paid.
+export async function approveRefundAction(accountId) {
+	const admin = await requireAdmin();
+	if (!isValidObjectId(accountId)) return { error: "Account not found" };
+	const result = await approveNewAccountRefund(String(accountId), { admin });
+	if (result?.error) return result;
+	revalidatePath("/admin");
+	return result;
+}
+
+// Leave billing as the non-refund block path: paused while blocked, resumed when only a newsletter was rejected.
+export async function declineRefundAction(accountId) {
+	const admin = await requireAdmin();
+	if (!isValidObjectId(accountId)) return { error: "Account not found" };
+	const result = await declineNewAccountRefund(String(accountId), { admin });
+	if (result?.error) return result;
+	const account = await Account.findById(accountId).select(BILLING_PAUSE_FIELDS).lean();
+	if (result.wasBlocked) {
+		if (!account?.billingPausedAt) await pauseBillingQuietly(account);
+	} else if (account?.billingPausedAt) {
+		await resumeBillingQuietly(account);
+	}
+	revalidatePath("/admin");
+	return result;
 }
 
 export async function saveLimits(_state, formData) {

@@ -2,7 +2,7 @@ import { isValidObjectId } from "mongoose";
 import { notFound, redirect } from "next/navigation";
 import FormWebPage from "@/components/FormWebPage";
 import { scoped } from "@/lib/account-scope";
-import { getArchiveAuthor } from "@/lib/archive-author";
+import { loadArchiveAuthor } from "@/lib/archive-author";
 import { listOtherIssuePictures } from "@/lib/archive-data";
 import { getArchiveUrls } from "@/lib/archive-hosts";
 import { findWebAuthor } from "@/lib/authors";
@@ -40,8 +40,7 @@ export default async function WebPagePage({ params }) {
 	const { _id, subject, previewText, web = {} } = campaign;
 	const urls = getArchiveUrls(newsletter);
 	const publishedAt = campaign.sentAt ?? campaign.startedAt;
-	const author = getArchiveAuthor(newsletter);
-	const byline = await findWebAuthor(newsletter, campaign.authorId);
+	const [author, byline] = await Promise.all([loadArchiveAuthor(newsletter), findWebAuthor(newsletter, campaign.authorId)]);
 	return (
 		<FormWebPage
 			campaign={serialize({ _id, subject, previewText, archiveSlug: campaign.archiveSlug, web: { title: web.title, description: web.description, image: web.image } })}

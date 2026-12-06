@@ -137,6 +137,7 @@ before(async () => {
 		mcpRoute: await import("../app/mcp/route.js"),
 		holds: await import("../lib/signup-holds.js"),
 		siteExtensions: (await import("@/lib/site-extensions")).siteExtensions,
+		Alert: (await import("../models/Alert.js")).default,
 		Contact: (await import("../models/Contact.js")).default,
 		Message: (await import("../models/Message.js")).default,
 		Newsletter: (await import("../models/Newsletter.js")).default,
@@ -240,7 +241,7 @@ test("while its review can't run yet, signups added through the API wait, and go
 	for (const email of ["api@example.org", "mcp@example.org"]) assert.equal(await countEmails(user, "welcome", email), 1, email);
 });
 
-test("one the review holds keeps its signup emails waiting, and its owner and the admins hear of it", async () => {
+test("one the review holds keeps its signup emails waiting, and its owner hears of it while Needs a look shows it", async () => {
 	m.siteExtensions.reviewerAside = null;
 	standIn(HELD);
 	const user = await customer("held-signups@example.com", { requireConfirmation: true });
@@ -252,10 +253,8 @@ test("one the review holds keeps its signup emails waiting, and its owner and th
 	const [toOwner] = emailsTo("held-signups@example.com", emailsBefore);
 	assert.equal(toOwner?.subject, "[MailCheap] Your newsletter is in review");
 	assert.match(toOwner.text, /contacts added by hand or through the API get theirs once it's approved\./);
-	assert.deepEqual(
-		emailsTo("admin@example.com", emailsBefore).map(({ subject }) => subject),
-		["[MailCheap] Action needed: A newsletter waits for your review"]
-	);
+	assert.deepEqual(emailsTo("admin@example.com", emailsBefore), [], "Needs a look, not an email");
+	assert.equal((await m.Alert.findOne({ accountId: null, key: `sender-review:${user.newsletterId}` }).lean())?.title, "A newsletter waits for your review");
 });
 
 test("what waited goes out within the newsletter's 10-minute cap, and the job comes back for the rest", async () => {

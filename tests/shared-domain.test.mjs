@@ -84,6 +84,7 @@ before(async () => {
 		apiKeys: await import("../app/(app)/api-keys/actions.js"),
 		welcome: await import("../app/welcome/actions.js"),
 		Newsletter: (await import("../models/Newsletter.js")).default,
+		Alert: (await import("../models/Alert.js")).default,
 	};
 });
 
@@ -235,9 +236,11 @@ describe("shared addresses", () => {
 		assert.deepEqual([...dnsRecords.values()].filter(({ name }) => name.endsWith("refused-new.mailcheap.ai")).map(({ id }) => id), ["rec_by_hand"]);
 		assert.equal(state.identities.has(old.domain), false);
 		assert.equal(hasRecordsFor(old.domain), false);
+		const failed = await m.Alert.findOne({ accountId: null, key: new RegExp(`^shared-sender-failed:`) }).lean();
+		assert.ok(failed?.occurrences.some(({ detail }) => detail.includes("refused-new.mailcheap.ai")), "the admins see it on the admin page");
 		assert.ok(
-			platformEmails.some(({ subject, text }) => subject === "[MailCheap] Action needed: Shared address not set up" && text.includes("refused-new.mailcheap.ai")),
-			"the admins hear of it"
+			!platformEmails.some(({ subject, text }) => subject === "[MailCheap] Action needed: Shared address not set up" && text.includes("refused-new.mailcheap.ai")),
+			"a shared address failure stays off email"
 		);
 
 		dnsRecords.delete("rec_by_hand");

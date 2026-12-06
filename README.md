@@ -297,7 +297,7 @@ A blocked account isn't billed (`lib/billing-pause.js`): blocking pauses payment
 
 ## AI agents, REST API and MCP
 
-Create a key on the **API keys** page and send it as `Authorization: Bearer <key>`. A full access key can do everything the dashboard can; a signups only key can only add contacts, for keys that sit in a website's code. Every key gets 300 requests a minute.
+Create a key on the **API keys** page and send it as `Authorization: Bearer <key>`. A full access key can do everything the dashboard can; a signups only key can only add contacts, for keys that sit in a website's code. Every key gets 120 requests a minute, and at most 10 in a second.
 
 **Add a contact**: `POST /api/v1/contacts`
 

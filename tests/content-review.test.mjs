@@ -527,6 +527,13 @@ async function exhaust(budget, user) {
 const load = (user, id) => m.Campaign.findOne({ accountId: user.accountId, _id: id }).select("+review +draftReview").lean();
 const countMessages = (user, id) => m.Message.countDocuments({ accountId: user.accountId, campaignId: id });
 const emailsTo = (to, since) => platformEmails.slice(since).filter((email) => [email.to].flat().includes(to));
+// What waits for a review shows on the admin page, where the support agent takes it first: never emailed to the admins.
+async function reviewAlert(key, since) {
+	assert.ok(!emailsTo("admin@example.com", since).some(({ subject }) => subject.endsWith(" held for review")), "no email for a review");
+	const alert = await m.Alert.findOne({ accountId: null, key }).lean();
+	assert.equal(alert?.occurrences.at(-1).emailed, false, key);
+	return alert;
+}
 
 before(async () => {
 	app = await startTestApp({ OPENAI_MODERATION_API_KEY: "sk-test-moderation" });
@@ -726,9 +733,9 @@ describe("the content check before a send", () => {
 			const campaign = await load(user, id);
 			assert.deepEqual([campaign.status, campaign.pauseCode, campaign.review.outcome, campaign.review.categories], ["paused", "content_review", "block", ["check_failed"]]);
 			assert.equal(await countMessages(user, id), 0, "nothing went out");
-			const [toAdmins] = emailsTo("admin@example.com", emailsBefore);
-			assert.equal(toAdmins.subject, "[MailCheap] Action needed: Issue held for review");
-			assert.match(toAdmins.text, new RegExp(`The content check couldn't clear campaign ${id} of account ${user.accountId}: check failed \\(OpenAI /`));
+			const held = await reviewAlert(`content-review:${id}`, emailsBefore);
+			assert.equal(held.title, "Issue held for review");
+			assert.match(held.occurrences.at(-1).detail, new RegExp(`The content check couldn't clear campaign ${id} of account ${user.accountId}: check failed \\(OpenAI /`));
 
 			answer = "clean";
 			assert.deepEqual(await as(admin, () => m.admin.approveContentReview(id)), { ok: true });
@@ -740,7 +747,7 @@ describe("the content check before a send", () => {
 		const id = await draft(user);
 		const emailsBefore = platformEmails.length;
 		assert.deepEqual(await as(user, () => m.campaigns.sendCampaign(id, {})), { ok: true, held: true });
-		assert.ok(emailsTo("admin@example.com", emailsBefore).some(({ subject }) => subject === "[MailCheap] Action needed: Issue held for review"));
+		await reviewAlert(`content-review:${id}`, emailsBefore);
 		const { occurrences } = await m.Alert.findOne({ accountId: null, key: "content-check-failed:refused" }).lean();
 		const waiting = `OpenAI /moderations answered 401 (invalid_api_key). OpenAI /responses answered 401 (invalid_api_key). Campaign ${id} of account ${user.accountId} waits for you.`;
 		assert.ok(occurrences.some(({ detail }) => detail === waiting), "every check fails until it's fixed, so the admins hear of the key too");
@@ -833,9 +840,11 @@ describe("the content check before a send", () => {
 		const another = await draft(user, "Another new one");
 		await as(user, () => m.campaigns.sendCampaign(another, {}));
 		assert.equal((await load(user, another)).pauseCode, "content_review");
-		const toAdmins = emailsTo("admin@example.com", emailsBefore).map(({ subject }) => subject);
-		assert.equal(toAdmins.filter((subject) => subject === "[MailCheap] Action needed: Over the check limit, held for review").length, 1, "one alert for the account");
-		assert.equal(toAdmins.filter((subject) => subject === "[MailCheap] Action needed: Issue held for review").length, 0);
+		assert.deepEqual(emailsTo("admin@example.com", emailsBefore), [], "over the check limit stays off email");
+		const limited = await m.Alert.findOne({ accountId: null, key: `content-check-limit:${user.accountId}` }).lean();
+		assert.ok(limited, "one alert for the account");
+		assert.ok(limited.occurrences.every(({ emailed }) => !emailed));
+		assert.ok(!(await m.Alert.exists({ accountId: null, key: `content-review:${fresh}` })), "no separate issue-held alert");
 		assert.deepEqual(
 			emailsTo("review-budget@example.com", emailsBefore).map(({ subject }) => subject),
 			["[MailCheap] Issue under review", "[MailCheap] Issue under review"],
@@ -976,7 +985,7 @@ describe("tips before a send or a schedule", () => {
 		assert.deepEqual(paths(requestsBefore), ["/moderations", "/responses"]);
 	});
 
-	test("content it would hold never stops for tips: it waits for an admin at once, who hears of it once, and its owner never why", async () => {
+	test("content it would hold never stops for tips: it waits for an admin at once, on the admin page once, and its owner never why", async () => {
 		answer = "phishing";
 		const user = await customer("tips-held@example.com");
 		const id = await draft(user, "Your account", "<p>Log in to keep your account.</p>");
@@ -984,9 +993,8 @@ describe("tips before a send or a schedule", () => {
 		assert.deepEqual(await as(user, () => m.campaigns.sendCampaign(id, { checkTips: true })), { ok: true, held: true });
 		assert.equal((await load(user, id)).pauseCode, "content_review");
 		assert.equal(await countMessages(user, id), 0);
-		const subjects = emailsTo("admin@example.com", emailsBefore).map(({ subject }) => subject);
-		assert.equal(subjects.filter((subject) => subject === "[MailCheap] Action needed: Issue held for review").length, 1);
-		assert.ok(!subjects.includes("[MailCheap] Draft would be held"), "one alert for one send");
+		assert.equal((await reviewAlert(`content-review:${id}`, emailsBefore)).count, 1);
+		assert.ok(!emailsTo("admin@example.com", emailsBefore).some(({ subject }) => subject === "[MailCheap] Draft would be held"), "one alert for one send");
 		const toOwner = emailsTo("tips-held@example.com", emailsBefore);
 		assert.deepEqual(toOwner.map(({ subject }) => subject), ["[MailCheap] Issue under review"], "its owner hears it waits");
 		assert.ok(!/fake bank|phishing/i.test(toOwner[0].text), "never why");
@@ -1022,7 +1030,7 @@ describe("tips before a send or a schedule", () => {
 		assert.equal((await load(user, id)).review.outcome, "allow");
 	});
 
-	test("a schedule of content it would hold goes through, the admin page shows it at once, and at its time it waits for the admins, who are emailed then", async () => {
+	test("a schedule of content it would hold goes through, the admin page shows it at once, and at its time it waits for the admins there", async () => {
 		answer = "phishing";
 		const user = await customer("tips-schedule-held@example.com");
 		const id = await draft(user, "Your account", "<p>Log in to keep your account.</p>");
@@ -1039,9 +1047,7 @@ describe("tips before a send or a schedule", () => {
 		assert.equal((await runAtItsTime(user, id)).held, true);
 		assert.equal(openaiRequests.length, requestsBefore);
 		assert.equal((await load(user, id)).pauseCode, "content_review");
-		const toAdmins = emailsTo("admin@example.com", emailsBefore);
-		assert.deepEqual(toAdmins.map(({ subject }) => subject), ["[MailCheap] Action needed: Issue held for review"]);
-		assert.ok(toAdmins[0].text.includes(`/admin/campaigns/${id}`));
+		assert.equal((await reviewAlert(`content-review:${id}`, emailsBefore)).count, 1);
 	});
 
 	test("past its own budget a schedule goes through untouched, and with OpenAI down a send goes out after a second try", async () => {
@@ -1161,8 +1167,7 @@ describe("the content check of a newsletter's own welcome, confirmation and last
 		const saved = await api(user, "PATCH", `/newsletters/${user.newsletterId}`, CONFIRMATION);
 		assert.deepEqual(saved.confirmation.review, { status: "in_review", note: null });
 		assert.equal(saved.confirmation.isCustom, true);
-		const toAdmins = emailsTo("admin@example.com", emailsBefore);
-		assert.ok(toAdmins.some(({ subject, text }) => subject === "[MailCheap] Action needed: Confirmation email held for review" && text.includes(`/admin/newsletters/${user.newsletterId}`)));
+		assert.equal((await reviewAlert(`signup-email-review:${user.newsletterId}:confirmation`, emailsBefore)).title, "Confirmation email held for review");
 		assert.equal(emailsTo("signup-held@example.com", emailsBefore).length, 0, "the owner only sees In review");
 
 		const listed = await api(user, "GET", "/newsletters");
@@ -1246,8 +1251,7 @@ describe("the content check of a newsletter's own welcome, confirmation and last
 		assert.deepEqual(saved.lastChance.review, { status: "in_review", note: null });
 		assert.equal(saved.lastChance.isCustom, true);
 		assert.ok(!JSON.stringify(saved).includes(REASON), "the API never shows the check's reasons");
-		const toAdmins = emailsTo("admin@example.com", emailsBefore);
-		assert.ok(toAdmins.some(({ subject, text }) => subject === "[MailCheap] Action needed: Last-chance email held for review" && text.includes(`/admin/newsletters/${user.newsletterId}`)));
+		assert.equal((await reviewAlert(`signup-email-review:${user.newsletterId}:lastChance`, emailsBefore)).title, "Last-chance email held for review");
 		assert.equal(await sendLastChance(user), "Do you still want cleanup-held news?", "the built-in one goes out");
 
 		const CleanupPage = (await import("../app/(app)/newsletters/cleanup/page.js")).default;
@@ -1311,9 +1315,9 @@ describe("the content check of a newsletter's own welcome, confirmation and last
 		const emailsBefore = platformEmails.length;
 		assert.deepEqual((await api(user, "PATCH", `/newsletters/${user.newsletterId}`, WELCOME)).welcome.review, { status: "in_review", note: null });
 		assert.deepEqual((await loadReviews(user)).welcome.categories, ["check_failed"]);
-		const [toAdmins] = emailsTo("admin@example.com", emailsBefore);
-		assert.equal(toAdmins.subject, "[MailCheap] Action needed: Welcome email held for review");
-		assert.match(toAdmins.text, /New subscribers get no welcome email until you decide, or the check runs again in an hour\./);
+		const held = await reviewAlert(`signup-email-review:${user.newsletterId}:welcome`, emailsBefore);
+		assert.equal(held.title, "Welcome email held for review");
+		assert.match(held.occurrences.at(-1).detail, /New subscribers get no welcome email until you decide, or the check runs again in an hour\./);
 
 		answer = "clean";
 		const requestsBefore = openaiRequests.length;

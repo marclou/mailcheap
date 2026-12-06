@@ -50,6 +50,18 @@ test("every check that can fail says how to fix it, except the server's own send
 	for (const check of checks.filter(({ isWarning }) => isWarning)) assert.ok(fixes[check.id].hint, check.id);
 });
 
+test("a web-only issue with the website off opens the page that turns it on", () => {
+	const { checks } = getPresendChecks({
+		campaign: { subject: "Hi", body: "<p>Hello</p>", publishTo: "web" },
+		newsletter: { archiveEnabled: false },
+		rendered: { html: "", bytes: 1_000 },
+		isSendingEnabled: true,
+	});
+	const website = checks.find(({ id }) => id === "website");
+	assert.equal(website.isOk, false);
+	assert.equal(getCheckFix(website, { newsletterId: "n1" }).href, "/newsletters/n1?next=%2Fnewsletters%2Fwebsite");
+});
+
 test("the checklist asks for an author until the issue has one, as a check that holds the send", () => {
 	const input = { newsletter: {}, rendered: { html: "", bytes: 1_000 }, isSendingEnabled: true };
 	const authorCheck = (campaign) =>

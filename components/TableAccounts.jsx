@@ -81,6 +81,12 @@ export default function TableAccounts({ accounts, pinnedId }) {
 										planLimits={plan ? { emailsPerMonth: plan.emailsPerMonth, subscribers: plan.subscribers } : null}
 										canTrust={canTrust}
 										isTrusted={isTrusted}
+										refundPending={Boolean(
+											account.newAccountRefund?.pendingAt &&
+												!account.newAccountRefund?.approvedAt &&
+												!account.newAccountRefund?.declinedAt &&
+												!account.newAccountRefund?.refundedAt
+										)}
 									/>
 								</TableCell>
 							</TableRow>
@@ -118,14 +124,15 @@ function PlanName({ account, plan, freePlan }) {
 	);
 }
 
-// Bounce, complaint and refusal rates from the last account check (lib/account-health.js).
+// Bounce, complaint, refusal and unsubscribe rates from the last account check (lib/account-health.js).
 function Health({ health }) {
 	if (!health?.sent) return <TextEmpty />;
 	return (
 		<span className="text-xs">
 			<Rate value={health.bounceRate} limit={LIMITS.pause.bounceRate} /> bounces ·{" "}
 			<Rate value={health.complaintRate} limit={LIMITS.pause.complaintRate} digits={3} /> complaints ·{" "}
-			<Rate value={health.refusalRate} limit={LIMITS.pause.refusalRate} /> refusals
+			<Rate value={health.refusalRate} limit={LIMITS.pause.refusalRate} /> refusals ·{" "}
+			<Rate value={health.unsubscribeRate} limit={LIMITS.pause.unsubscribeRate} /> unsubscribes
 		</span>
 	);
 }

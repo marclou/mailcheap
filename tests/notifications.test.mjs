@@ -246,7 +246,11 @@ describe("an account's notifications", () => {
 		await m.blocks.blockAccount(user.accountId, { reason: "Too many bounces", by: "rates" });
 		const [blocked] = (await listFor(user)).notifications;
 		assert.deepEqual([blocked.kind, blocked.tone, blocked.title], ["account-blocked", "urgent", "Account blocked"]);
-		assert.match(blocked.body, /^Too many bounces\. Nothing is sent from this account/);
+		assert.match(blocked.body, /^Too many bounces\. Sending and imports are off, but you can still remove or unsubscribe contacts/);
+		assert.match(
+			blocked.body,
+			/To fix it: remove contacts who bounce or complain, keep only people who agreed to get your emails, then we'll review\. Chat with us to unblock it\.$/
+		);
 		assert.deepEqual(await as(user, () => m.notifications.markNotificationsRead([blocked.id])), { marked: 1, unread: 0 });
 		assert.deepEqual(await as(user, () => m.notifications.clearNotifications(blocked.at)), { cleared: 1, unread: 0 });
 

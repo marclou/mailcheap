@@ -76,12 +76,8 @@ test("a section's page sends its own fields only, so saving it leaves the other 
 		lastChance: { subject: "Still reading?", previewText: "", format: "rich", content: "<p>Keep it coming</p>" },
 	});
 	assert.deepEqual(readSettingsForm(fullForm("website")), {
-		archiveEnabled: true,
 		description: "One idea a week.",
-		author: { bio: "I write.", imageUrl: "https://cdn.example.com/jane.png" },
 		socialLinks: ["https://x.com/jane", "https://youtube.com/@jane"],
-		analytics: { googleAnalytics: "G-PSW1MY7HB4", googleTagManager: "", metaPixel: "123456789012345" },
-		customCode: '<script async src="https://static.example.com/101234567.js"></script>',
 		texts: {
 			subscribe: "Suscribirme",
 			join: null,
@@ -92,11 +88,25 @@ test("a section's page sends its own fields only, so saving it leaves the other 
 			pendingText: null,
 		},
 	});
+	assert.deepEqual(readSettingsForm(fullForm("website-settings")), {
+		archiveEnabled: true,
+		analytics: { googleAnalytics: "G-PSW1MY7HB4", googleTagManager: "", metaPixel: "123456789012345" },
+		customCode: '<script async src="https://static.example.com/101234567.js"></script>',
+	});
+	// Older clients that still send author bio and photo keep them on the newsletter until migrate.
+	const withAuthor = fullForm("website");
+	assert.deepEqual(readSettingsForm(withAuthor).author, undefined, "the website editor no longer sends them");
+	withAuthor.set("section", "");
+	assert.deepEqual(readSettingsForm(withAuthor).author, {
+		bio: "I write.",
+		imageUrl: "https://cdn.example.com/jane.png",
+	});
 	// Double opt-in and the welcome email, on here, also turn the other off.
 	const linked = { signups: ["welcome"], welcome: ["requireConfirmation"] };
 	for (const { id } of SETTINGS_SECTIONS) {
 		assert.deepEqual(Object.keys(readSettingsForm(fullForm(id))).sort(), [...SECTION_FIELDS[id], ...(linked[id] ?? [])].sort(), id);
 	}
+	assert.deepEqual(Object.keys(readSettingsForm(fullForm("website-settings"))).sort(), [...SECTION_FIELDS["website-settings"]].sort());
 });
 
 test("double opt-in turned on turns the welcome email off in the same save, and the reverse", () => {
@@ -112,9 +122,10 @@ test("double opt-in turned on turns the welcome email off in the same save, and 
 });
 
 test("a switch only counts on its own page: off there, untouched elsewhere", () => {
-	const website = fullForm("website");
-	website.delete("archiveEnabled");
-	assert.equal(readSettingsForm(website).archiveEnabled, false);
+	const websiteSettings = fullForm("website-settings");
+	websiteSettings.delete("archiveEnabled");
+	assert.equal(readSettingsForm(websiteSettings).archiveEnabled, false);
+	assert.equal("archiveEnabled" in readSettingsForm(fullForm("website")), false, "the editor does not send publish");
 
 	const general = fullForm("general");
 	for (const key of ["archiveEnabled", "requireConfirmation", "cleanupEnabled", "welcomeEnabled"]) general.delete(key);
@@ -170,10 +181,10 @@ test("links to a field of the one-page settings open its section's page, and set
 	assert.equal(getFieldPath("postal-address"), "/newsletters/sender#postal-address");
 	assert.equal(getFieldPath("unknown"), null);
 	assert.equal(getFieldPath(""), null);
-	for (const path of ["/newsletters/general", "/newsletters/website", "/newsletters/design", "/newsletters/notifications"]) {
+	for (const path of ["/newsletters/general", "/newsletters/website", "/newsletters/website/editor", "/newsletters/design", "/newsletters/notifications"]) {
 		assert.equal(isSectionPagePath(path), true, path);
 	}
-	for (const path of ["/newsletters", "/newsletters/new", "/newsletters/6a1b2c3d4e5f60718293a4b5", "/newsletters/sender/x"]) {
+	for (const path of ["/newsletters", "/newsletters/new", "/newsletters/6a1b2c3d4e5f60718293a4b5", "/newsletters/sender/x", "/newsletters/website/x"]) {
 		assert.equal(isSectionPagePath(path), false, path);
 	}
 });

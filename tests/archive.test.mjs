@@ -68,11 +68,15 @@ test("social links are recognized by their domain", () => {
 	assert.equal(getSocialPlatform("not a link"), null);
 });
 
-test("social links are one https link per line", () => {
+test("social links sanitize known profiles and stay on https", () => {
 	assert.deepEqual(parseSocialLinks(" https://x.com/example\n\nhttps://x.com/example https://youtube.com/@example "), {
-		links: ["https://x.com/example", "https://youtube.com/@example"],
+		links: ["https://x.com/example", "https://www.youtube.com/@example"],
 	});
-	assert.match(parseSocialLinks("http://x.com/example").error, /not an https/);
+	assert.deepEqual(parseSocialLinks("http://x.com/example"), { links: ["https://x.com/example"] });
+	assert.deepEqual(parseSocialLinks("x.com/example"), { links: ["https://x.com/example"] });
+	assert.deepEqual(parseSocialLinks("instagram.com/example"), { links: ["https://www.instagram.com/example"] });
+	assert.match(parseSocialLinks("@example").error, /full link/);
+	assert.match(parseSocialLinks("https://youtu.be/abc").error, /YouTube channel/);
 	assert.match(parseSocialLinks("javascript:alert(1)").error, /not an https/);
 	assert.match(parseSocialLinks(Array.from({ length: 9 }, (_, i) => `https://a${i}.com`).join("\n")).error, /at most 8/);
 });

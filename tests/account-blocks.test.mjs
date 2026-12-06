@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
 import mongoose from "mongoose";
-import { getBlockedPlanEnd } from "../lib/account-state.js";
+import { BLOCKED_BY, getBlockedPlanEnd, getFixHint } from "../lib/account-state.js";
 import { createConfirmToken } from "../lib/confirmation.js";
 import { getEventPlan } from "../lib/email-event-rules.js";
 import { formatDate } from "../lib/format.js";
@@ -25,6 +25,38 @@ import {
 import { flushAfter } from "./stubs/next-server.mjs";
 import { published } from "./stubs/qstash.mjs";
 import { sent as sesEmails } from "./stubs/ses.mjs";
+
+test("a blocked account's owner alert says what to fix for each source, except an admin's", () => {
+	assert.equal(
+		getFixHint("gmail"),
+		"To fix it: remove contacts who didn't sign up recently or never open, keep only people who agreed to get your emails, then we'll review. "
+	);
+	assert.equal(
+		getFixHint("rates"),
+		"To fix it: remove contacts who bounce or complain, keep only people who agreed to get your emails, then we'll review. "
+	);
+	assert.equal(
+		getFixHint("campaign"),
+		"To fix it: remove contacts from that send who didn't agree to get your emails or never open, keep only people who did, then we'll review. "
+	);
+	assert.equal(
+		getFixHint("automation"),
+		"To fix it: remove contacts from that automation who didn't agree to get your emails or never open, keep only people who did, then we'll review. "
+	);
+	assert.equal(
+		getFixHint("slice"),
+		"To fix it: take out the new contacts you can't vouch for, keep only people who agreed to get your emails, then we'll review. "
+	);
+	assert.equal(
+		getFixHint("trap"),
+		"To fix it: remove bought, scraped or old contacts, keep only people who agreed to get your emails, then we'll review. "
+	);
+	assert.equal(getFixHint("ses"), "We'll sort it out with the email provider. ");
+	assert.equal(getFixHint("postshiba"), "We'll sort it out with the email provider. ");
+	assert.equal(getFixHint("admin"), "");
+	assert.equal(getFixHint("unknown"), "");
+	assert.deepEqual(Object.keys(BLOCKED_BY).sort(), ["admin", "automation", "campaign", "gmail", "postshiba", "rates", "ses", "slice", "trap"]);
+});
 
 test("only a hard bounce where a mailbox provider or a trap operator names a spam trap counts as a trap hit", () => {
 	const bounce = (type, reason, email = "mailcheap-test-reader@gmail.com") => getEventPlan({ type: "bounce", bounce: type, reason, email }).isSpamTrap;
@@ -217,15 +249,16 @@ describe("what blocks an account", () => {
 		assert.equal(account.pauseReason, "An email reached a spam trap, an address found only on bought, scraped or old lists");
 
 		const alerts = alertsSince(emailsBefore);
-		const toAdmins = alerts.find(({ to }) => to.includes("admin@example.com"));
+		assert.equal(alerts.find(({ to }) => to.includes("admin@example.com")), undefined, "a per-account block stays off email");
 		const toOwner = alerts.find(({ to }) => to.includes("trap@example.com"));
-		assert.match(toAdmins.text, /blocked by a spam trap/);
-		assert.ok(toAdmins.text.includes(`${hard.email} bounced: Hard bounce: 550 5.1.1 This address is a spam trap`));
+		const stored = await m.Alert.findOne({ accountId: null, key: new RegExp(`^account-blocked:${user.accountId}:`) }).lean();
+		assert.match(stored.occurrences.at(-1).detail, /blocked by a spam trap/);
+		assert.ok(stored.occurrences.at(-1).detail.includes("m…@gmail.com bounced: Hard bounce: 550 5.1.1 This address is a spam trap"), "the trap's address is kept for the admins, masked");
 		assert.ok(!toOwner.text.includes(hard.email), "the trap's address stays with the admins");
 		const planEnds = formatDate(getBlockedPlanEnd(account.billingPausedAt));
 		assert.ok(
 			toOwner.text.endsWith(
-				`welcome emails included, and imports and changes are off. Your plan isn't billed while it's blocked, and ends on ${planEnds} if it's still blocked then. Chat with us to unblock it.\nhttp://localhost:3000${m.siteExtensions.supportChatPath ?? "/"}`
+				`Sending and imports are off, but you can still remove or unsubscribe contacts. Your plan isn't billed while it's blocked, and ends on ${planEnds} if it's still blocked then. To fix it: remove bought, scraped or old contacts, keep only people who agreed to get your emails, then we'll review. Chat with us to unblock it.\nhttp://localhost:3000${m.siteExtensions.supportChatPath ?? "/"}`
 			),
 			toOwner.text
 		);
@@ -321,7 +354,8 @@ describe("what blocks an account", () => {
 		const account = await loadAccount(user);
 		assert.deepEqual([account.status, account.pausedBy], ["paused", "rates"]);
 		assert.equal(account.pauseReason, "Complaint rate of 3.00% over the last 7 days (limit 0.30%)");
-		assert.equal(alertsSince(emailsBefore).length, 2, "the admins and the owner");
+		assert.equal(alertsSince(emailsBefore).length, 1, "the owner; the admins stay off email");
+		assert.ok(await m.Alert.exists({ accountId: null, key: new RegExp(`^account-blocked:${user.accountId}:`) }), "on the admin page");
 	});
 
 	test("a campaign over the pause level pauses alone with a warning; resumed, only the block level stops it", async () => {
@@ -363,7 +397,8 @@ describe("what blocks an account", () => {
 			const campaign = await loadCampaign(user, id);
 			assert.deepEqual([campaign.status, campaign.pauseCode, campaign.pauseReason], ["paused", "account_blocked", "the account is blocked"]);
 		}
-		assert.equal(alertsSince(emailsBefore).length, 2, "one block, one alert each, no campaign alerts on top");
+		assert.equal(alertsSince(emailsBefore).length, 1, "the owner; one block, no campaign alerts on top, admins stay off email");
+		assert.ok(await m.Alert.exists({ accountId: null, key: new RegExp(`^account-blocked:${user.accountId}:`) }), "on the admin page");
 	});
 });
 
@@ -411,12 +446,13 @@ describe("a blocked account", () => {
 		assert.equal(sesEmails.length, emailsBefore, "nothing reached the provider");
 	});
 
-	test("refuses imports, new contacts, schedules and every API write; reads, pausing and revoking still work", async () => {
-		const user = await customer("blocked-writes@example.com", { contacts: 1 });
+	test("refuses imports, new contacts, schedules and other writes; reads, pausing, revoking, deletes and unsubscribes still work", async () => {
+		const user = await customer("blocked-writes@example.com", { contacts: 2 });
 		const signupsKey = (await as(user, () => m.apiKeys.createApiKey(null, form({ name: "Site", level: "signups" })))).key;
 		const id = await draft(user);
 		const scheduled = await draft(user, "Later");
 		await as(user, () => m.campaigns.scheduleCampaign(scheduled, { scheduledAt: new Date(Date.now() + 86_400_000).toISOString() }));
+		const [keep, remove] = await m.Contact.find({ accountId: user.accountId }).sort({ email: 1 }).lean();
 		await m.blocks.blockAccount(user.accountId, { reason: "Review" });
 
 		const refused = { error: "This account is blocked: Review. Chat with us to unblock it.", code: "account_blocked" };
@@ -426,6 +462,8 @@ describe("a blocked account", () => {
 		const tomorrow = new Date(Date.now() + 86_400_000).toISOString();
 		assert.deepEqual(await as(user, () => m.campaigns.scheduleCampaign(id, { scheduledAt: tomorrow })), refused);
 		assert.deepEqual(await as(user, () => m.campaigns.saveCampaign(id, { subject: "Edited", body: "<p>Edited</p>" })), refused);
+		assert.deepEqual(await as(user, () => m.contacts.setContactStatus(String(keep._id), "dormant")), refused);
+		assert.deepEqual(await as(user, () => m.contacts.setContactStatus(String(keep._id), "active", true)), refused);
 		const formResult = await anonymous(() => m.archive.subscribe(null, form({ newsletter: user.slug, email: "visitor@example.org" })));
 		assert.deepEqual(formResult, { error: "This newsletter is not taking signups" });
 
@@ -440,7 +478,7 @@ describe("a blocked account", () => {
 		assertError(await callApi("POST", "/api/v1/campaigns", { key: user.key, body: { subject: "New" } }), 403, "account_blocked");
 		assertError(await callApi("POST", `/api/v1/campaigns/${id}/schedule`, { key: user.key, body: { scheduledAt: tomorrow } }), 403, "account_blocked");
 		assertError(await callApi("POST", "/api/v1/api-keys", { key: user.key, body: { name: "More", level: "full" } }), 403, "account_blocked");
-		assert.equal(await m.Contact.countDocuments({ accountId: user.accountId }), 1, "nobody was added");
+		assert.equal(await m.Contact.countDocuments({ accountId: user.accountId }), 2, "nobody was added");
 
 		assert.equal((await callApi("GET", "/api/v1/contacts", { key: user.key })).status, 200);
 		assert.equal((await callApi("GET", `/api/v1/campaigns/${id}`, { key: user.key })).status, 200);
@@ -449,6 +487,16 @@ describe("a blocked account", () => {
 		const { apiKeys } = (await callApi("GET", "/api/v1/api-keys", { key: user.key })).body;
 		const site = apiKeys.find(({ name }) => name === "Site");
 		assert.equal((await callApi("DELETE", `/api/v1/api-keys/${site.id}`, { key: user.key })).status, 200);
+
+		assert.deepEqual(await as(user, () => m.contacts.setContactStatus(String(keep._id), "unsubscribed")), { ok: true });
+		assert.equal((await m.Contact.findOne({ accountId: user.accountId, _id: keep._id }).lean()).status, "unsubscribed");
+		assert.equal((await callApi("DELETE", `/api/v1/contacts/${remove._id}`, { key: user.key })).status, 200);
+		assert.equal(await m.Contact.countDocuments({ accountId: user.accountId }), 1);
+		const bulk = await callApi("POST", "/api/v1/contacts/status", {
+			key: user.key,
+			body: { newsletter: user.slug, contacts: [String(keep._id)], status: "dormant" },
+		});
+		assertError(bulk, 403, "account_blocked");
 	});
 });
 

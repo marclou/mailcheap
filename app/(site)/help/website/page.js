@@ -39,15 +39,19 @@ export default function WebsitePage() {
 				{isCloud() && " It stays online while your account has a plan."}
 			</p>
 			<p>
-				Its description, social links, author bio and photo are in the{" "}
-				<LinkApp href="/newsletters/website">Website section</LinkApp> of the{" "}
-				<Link href={getHelpHref("newsletters", "website")}>newsletter&apos;s settings</Link>, where you can also turn it off. Search
-				engines get a sitemap of your issues, and each page has its own picture for when it&apos;s shared.
+				On the <LinkApp href="/newsletters/website">Website page</LinkApp> of your newsletter&apos;s settings, turn it on or off
+				{hasOwnHost && ", put it on your own domain"} and add analytics. Its{" "}
+				<LinkApp href="/newsletters/website/editor">Edit website</LinkApp> button opens the editor, where you write what readers
+				read there beside a live preview of its home page: the publication&apos;s description, its social links and the{" "}
+				<a href="#texts">signup texts</a>. Exit brings you back. An author&apos;s bio, photo and their own social links are under
+				Author on the <LinkApp href="/newsletters/sender">Sender page</LinkApp>. Search engines get a sitemap of your issues, and
+				each page has its own picture for when it&apos;s shared.
 			</p>
 			<p>
-				Its fonts, colors and shapes are your newsletter&apos;s theme, as in your emails. Readers get its light or dark colors, the
-				ones their device uses, and switch between System, Light and Dark at the bottom of every page, unless you give everyone
-				one mode with the theme&apos;s appearance.{isCloud() && " The bottom of every page also has a small Made with MailCheap link."}{" "}
+				Its fonts, colors and shapes are your newsletter&apos;s theme, as in your emails, on the{" "}
+				<LinkApp href="/newsletters/design">Design page</LinkApp>. Readers get its light or dark colors, the ones their device uses,
+				and switch between System, Light and Dark at the bottom of every page, unless you give everyone one mode with the
+				theme&apos;s appearance.{isCloud() && " The bottom of every page also has a small Made with MailCheap link."}{" "}
 				<Link href={getHelpHref("design", "dark-mode")}>Design and themes</Link>
 			</p>
 
@@ -65,9 +69,8 @@ export default function WebsitePage() {
 						{isCloud() && " It needs a plan."}
 					</p>
 					<p>
-						In the <LinkApp href="/newsletters/website">Website section</LinkApp> of the newsletter&apos;s settings, type the subdomain
-						under Your own domain and click Add domain. The card then lists the DNS records to add where your domain is managed (your
-						registrar or DNS provider):
+						On the <LinkApp href="/newsletters/website">Website page</LinkApp>, type the subdomain under Your own domain and click
+						Add domain. The card then lists the DNS records to add where your domain is managed (your registrar or DNS provider):
 					</p>
 					<ol>
 						<li>
@@ -107,7 +110,7 @@ export default function WebsitePage() {
 			<h2 id="analytics">Analytics</h2>
 			<p>
 				Your website can load Google Analytics, Google Tag Manager and the Meta pixel: paste their IDs in the Analytics card of the{" "}
-				<LinkApp href="/newsletters/website">Website section</LinkApp>, and each signup on your website reaches them as an event.{" "}
+				<LinkApp href="/newsletters/website">Website page</LinkApp>, and each signup on your website reaches them as an event.{" "}
 				<Link href={getHelpHref("website-analytics")}>Website analytics</Link>
 			</p>
 
@@ -210,9 +213,10 @@ export default function WebsitePage() {
 
 			<h2 id="texts">Signup texts</h2>
 			<p>
-				What readers read as they sign up is yours to write, in your words and your readers&apos; language: in the Signup texts card
-				of the <LinkApp href="/newsletters/website">Website section</LinkApp>. They show on your website and on every signup form on
-				your own site.
+				What readers read as they sign up is yours to write, in your words and your readers&apos; language, in the website&apos;s{" "}
+				<LinkApp href="/newsletters/website/editor">editor</LinkApp>. Its preview shows each one where readers see it: editing the
+				texts after signing up or before they confirm shows the form as it turns out. They show on your website and on every signup
+				form on your own site.
 			</p>
 			<ul>
 				<li>
@@ -237,7 +241,7 @@ export default function WebsitePage() {
 			</ul>
 			<FigureHelp
 				src="/help/website/texts.webp"
-				alt="The Signup texts card on the Website page, its fields written in Spanish: the subscribe button, the reader count with {readers}, the line under the form, and the texts after signing up and before confirming."
+				alt="The website editor with its texts written in Spanish: the fields for the line under the form and the texts after signing up and before confirming, beside the preview of the home page showing the confirmation notice in Spanish."
 				caption="Signup texts in your readers' language"
 			/>
 			<p>

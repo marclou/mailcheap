@@ -102,12 +102,12 @@ function getQuestions() {
 		},
 		{
 			question: "Why did my campaign pause?",
-			answer: `Too many of its emails bounced, were marked as spam or were refused by inboxes: more than ${formatPercent(pause.bounceRate)} hard bounces (at least ${pause.minBounces}), ${formatPercent(pause.complaintRate)} complaints (at least ${pause.minComplaints}) or ${formatPercent(pause.refusalRate)} refusals (at least ${pause.minRefusals}). Emails already sent stay sent, and you can resume the rest from the campaign's page. Past ${formatPercent(hold.refusalRate)} refusals (at least ${hold.minRefusals}), a person takes a look before the rest goes out instead. Past ${formatPercent(block.bounceRate)} bounces or ${formatPercent(block.complaintRate)} complaints, the whole account is blocked.`,
+			answer: `Too many of its emails bounced, were marked as spam or were refused by inboxes, or too many readers unsubscribed: more than ${formatPercent(pause.bounceRate)} hard bounces (at least ${pause.minBounces}), ${formatPercent(pause.complaintRate)} complaints (at least ${pause.minComplaints}), ${formatPercent(pause.refusalRate)} refusals (at least ${pause.minRefusals}) or ${formatPercent(pause.unsubscribeRate)} unsubscribes (at least ${pause.minUnsubscribes}). Emails already sent stay sent, and you can resume the rest from the campaign's page. Past ${formatPercent(hold.refusalRate)} refusals (at least ${hold.minRefusals}), a person takes a look before the rest goes out instead. Past ${formatPercent(block.bounceRate)} bounces or ${formatPercent(block.complaintRate)} complaints, the whole account is blocked.`,
 			href: getHelpHref("deliverability", "pauses"),
 		},
 		{
 			question: "Why do new contacts get my issue in steps?",
-			answer: `The first time you email more than ${formatNumber(FIRST_SEND.steps[0].min)} contacts who never got an email from you, ${formatNumber(FIRST_SEND.steps[0].min)} of them go first, then ${formatPercent(FIRST_SEND.steps[1].share)} more once their results are in, then the rest, each step only if bounces, complaints and refusals stay low. A list with problems stops after its first ${formatNumber(FIRST_SEND.steps[0].min)} emails, before it reaches everyone, and resuming sends the rest in steps, each checked the same way.`,
+			answer: `The first time you email more than ${formatNumber(FIRST_SEND.steps[0].min)} contacts who never got an email from you, ${formatNumber(FIRST_SEND.steps[0].min)} of them go first, then ${formatPercent(FIRST_SEND.steps[1].share)} more once their results are in, then the rest, each step only if bounces, complaints, refusals and unsubscribes stay low. A list with problems stops after its first ${formatNumber(FIRST_SEND.steps[0].min)} emails, before it reaches everyone, and resuming sends the rest in steps, each checked the same way.`,
 			href: getHelpHref("sending", "first-send"),
 		},
 		sharedDomain && {

@@ -6,6 +6,12 @@ import { register } from "node:module";
 // stubs in tests/stubs.
 register("./hooks.mjs", import.meta.url);
 
+// Integration tests fire many API calls with one key in a second; keep the production caps for the burst suite alone.
+process.env.MAILCHEAP_TEST = "1";
+process.env.MAILCHEAP_API_RATE_LIMIT ??= "10000";
+process.env.MAILCHEAP_API_BURST_LIMIT ??= "10000";
+process.env.MAILCHEAP_API_IP_LIMIT ??= "10000";
+
 // Mongoose warns on stderr each time a query uses an option it deprecated, which Vercel logs as an error: a test that
 // sets one off fails.
 process.on("warning", (warning) => {

@@ -352,7 +352,8 @@ export default function WebsitePage() {
 			<p>
 				So that a script can&apos;t sign up strangers, the form has a field only bots fill in, waits a moment after the page loads
 				{hasBotCheck && ", checks that a real browser sent the script form"}, signs up one address each time it loads and takes{" "}
-				{perIp.limit} signups per visitor every 10 minutes and {perEmail.limit} per address a day, whichever newsletters ask. Past{" "}
+				{perIp.limit} signups per visitor every 10 minutes. One inbox can sign up {perEmail.limit} times in 24 hours across all
+				newsletter websites and embedded forms, including signups with different aliases for that inbox. Past{" "}
 				{formatNumber(perNewsletter.limit * getSignupScale(null))} signups in 10 minutes
 				{isCloud() && (
 					<>

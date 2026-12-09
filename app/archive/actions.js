@@ -14,7 +14,7 @@ import { getInbox } from "@/lib/inbox-links";
 import { findSignupNewsletterWithScale } from "@/lib/public-newsletters";
 import { getClientIp, isRateLimited } from "@/lib/rate-limit";
 import { queueSignupEmail } from "@/lib/signup-holds";
-import { markFormSignup } from "@/lib/signups";
+import { getSignupInboxProblem, markFormSignup } from "@/lib/signups";
 import { normalizeEmail } from "@/lib/validation";
 
 const PER_IP = { name: "subscribe-ip", limit: 5, window: "10 m" };
@@ -50,6 +50,8 @@ export async function subscribe(_state, formData) {
 	const found = await findSignupNewsletterWithScale({ slug, archiveEnabled: true });
 	if (!found) return { error: NOT_TAKING_SIGNUPS };
 	const { newsletter, signupScale } = found;
+	const inboxProblem = await getSignupInboxProblem(email);
+	if (inboxProblem) return { error: inboxProblem };
 
 	const perNewsletter = { ...PER_NEWSLETTER, limit: PER_NEWSLETTER.limit * signupScale };
 	if (await isRateLimited({ ...perNewsletter, key: newsletter.slug })) {

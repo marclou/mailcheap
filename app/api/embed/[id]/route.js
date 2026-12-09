@@ -1,8 +1,7 @@
-import crypto from "node:crypto";
 import { after } from "next/server";
 import { sendAlert } from "@/lib/alerts";
 import { readBotCheck } from "@/lib/bot-check";
-import { getAppSecret, getAppUrl } from "@/lib/config";
+import { getAppUrl } from "@/lib/config";
 import { cleanFirstName } from "@/lib/contact-fields";
 import { getSignupProblem } from "@/lib/contacts";
 import { readCountry } from "@/lib/countries";
@@ -19,7 +18,7 @@ import {
 	isAllowedHost,
 } from "@/lib/signup-form";
 import { MAX_FORM_AGE_MS, MIN_FILL_MS, createDoneToken, readFormToken } from "@/lib/signup-form-token";
-import { addSignup } from "@/lib/signups";
+import { addSignup, getSignupInboxProblem } from "@/lib/signups";
 import { isObjectIdString, isPlainObject, normalizeEmail } from "@/lib/validation";
 
 // Signups from the forms owners paste on their own sites (lib/signup-form.js). The framed form posts JSON from its own
@@ -31,7 +30,6 @@ import { isObjectIdString, isPlainObject, normalizeEmail } from "@/lib/validatio
 // pauses, so no script can flood strangers with confirmation emails.
 const {
 	perIp: PER_IP,
-	perEmail: PER_EMAIL,
 	perNewsletter: PER_NEWSLETTER,
 	perNewsletterPlain: PER_NEWSLETTER_PLAIN,
 	perNewsletterPlainDaily: PER_NEWSLETTER_PLAIN_DAILY,
@@ -98,9 +96,6 @@ export async function POST(request, { params }) {
 
 	const email = normalizeEmail(fields.email);
 	if (!email) return reply.error(400, "Enter a valid email");
-	if (await isRateLimited({ ...PER_EMAIL, key: hashEmail(email) })) {
-		return reply.error(429, "This address signed up too many times today. Try again tomorrow.");
-	}
 	const problem = await getSignupProblem(email);
 	if (problem) return reply.error(400, problem);
 
@@ -112,10 +107,12 @@ export async function POST(request, { params }) {
 		await alertFlood(newsletter, { limit, isPlain });
 		return reply.error(429, "This form is busy. Try again in a few minutes.");
 	}
-	// Last, so a typo doesn't use it up: the limiter counts atomically, so two posts of one token can't both get through.
+	// A typo doesn't use up the token, and two posts of the same token can't both get through.
 	if (formToken && (await isRateLimited({ ...PER_TOKEN, key: formToken.id }))) {
 		return reply.error(400, "This form was already used. Reload the page to sign up another address.");
 	}
+	const inboxProblem = await getSignupInboxProblem(email);
+	if (inboxProblem) return reply.error(429, inboxProblem);
 
 	const { isPending, inbox } = await addSignup({
 		newsletter,
@@ -199,9 +196,4 @@ async function readFields(request) {
 	} catch {
 		return null;
 	}
-}
-
-// The limiter keys addresses by a keyed hash, so the rate limit store never holds them.
-function hashEmail(email) {
-	return crypto.createHmac("sha256", getAppSecret()).update(`embed-email:${email}`).digest("base64url").slice(0, 32);
 }

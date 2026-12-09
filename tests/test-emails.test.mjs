@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
-import { MAX_TEST_RECIPIENTS, describeTestRecipients, readTestRecipients } from "../lib/test-email-rules.js";
+import { MAX_TEST_RECIPIENTS, OUTSIDE_TEST_ADDRESSES_PER_DAY, describeTestRecipients, readTestRecipients } from "../lib/test-email-rules.js";
 import { activate, addAuthor, as, callApi, catchRedirect, form, platformEmails, signIn, startTestApp } from "./helpers/app.mjs";
 import { state as ses, sent as sesEmails } from "./stubs/ses.mjs";
 
@@ -207,6 +207,38 @@ describe("sending tests", () => {
 		const refused = { error: "reader0@example.org got enough test emails today. Try again tomorrow." };
 		assert.deepEqual((await sendTest(sender, { to: ["reader0@example.org"] }, id)).result, refused);
 		assert.deepEqual((await sendTest(owner, { to: ["reader0@example.org"] })).result, refused, "from every account together");
+	});
+
+	test("overlapping tests share the last outside slots and release only their own reservation", async () => {
+		const { sendToTestRecipients } = await import("../lib/test-recipients.js");
+		const user = await customer("reservations@example.com");
+		const account = await m.Account.findById(user.accountId).lean();
+		const message = { kind: "test", accountId: account._id, newsletterId: user.newsletterId };
+		const cap = OUTSIDE_TEST_ADDRESSES_PER_DAY;
+		await m.Message.insertMany(Array.from({ length: cap - 2 }, (_, index) => ({ ...message, email: `prior${index}@example.org` })));
+		const run = (to, send) => sendToTestRecipients({ account, newsletterId: user.newsletterId, user, input: { to } }, send);
+		const sent = async () => [{ messageId: "test" }];
+		const refused = () => assert.fail("An over-limit batch reached delivery");
+		const full = /addresses outside your team a day/;
+		await assert.rejects(run(["test.reader+one@gmail.com", "reserved@example.org"], async () => {
+			// This batch holds the final two slots while other test actions are being checked.
+			await assert.rejects(run(["new@example.org", "prior0@example.org"], refused), full);
+			assert.equal((await run(["testreader@gmail.com"], sent)).messageId, "test", "aliases share one slot");
+			await assert.rejects(run(["another@example.org"], refused), full, "the nested send kept the first batch's reservation");
+			await m.Message.create({ ...message, email: "test.reader+one@gmail.com" });
+			throw new Error("Stopped before the second delivery");
+		}), /Stopped before the second delivery/);
+		await assert.rejects(run(["first@example.org", "second@example.org"], refused), full, "the attempted address still counts");
+		const lastSlot = await Promise.allSettled(["new@example.org", "other@example.org"].map((email) =>
+			run([email], async () => {
+				const delivered = await m.Message.create({ ...message, email });
+				return [{ messageId: String(delivered._id) }];
+			})
+		));
+		assert.equal(lastSlot.filter((result) => result.status === "fulfilled").length, 1, "the unattempted slot can be claimed once");
+		assert.match(lastSlot.find((result) => result.status === "rejected").reason.message, full);
+		const reservations = await m.Account.findById(account._id).select("+testRecipientReservations").lean();
+		assert.deepEqual(reservations.testRecipientReservations, []);
 	});
 
 	test("takes room in the plan's month before it goes out, for all its addresses or none", async () => {

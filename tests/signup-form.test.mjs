@@ -18,6 +18,7 @@ import {
 import { FRAME_COLOR_SCHEME, renderFormPage } from "../lib/signup-form-page.js";
 import { activate, as, callApi, catchRedirect, form, platformEmails, signIn, startTestApp, withEnv } from "./helpers/app.mjs";
 import { setBotIdVerdict } from "./stubs/botid-server.mjs";
+import { runWithRequest } from "./stubs/next-headers.mjs";
 import { flushAfter } from "./stubs/next-server.mjs";
 
 // The signup form owners paste on their own sites (lib/signup-form.js): the code it gives, its settings, the endpoint
@@ -540,6 +541,50 @@ describe("signups from forms on other sites", () => {
 			statuses.push((await framed(id, "popular@example.org", visitor())).status);
 		}
 		assert.deepEqual(statuses, [...Array(perEmail.limit).fill(200), 429]);
+	});
+
+	test("archive and embedded forms share one inbox allowance before adding contacts or queuing mail", async () => {
+		const { subscribe } = await import("../app/archive/actions.js");
+		const archive = await customer("archive-budget@example.com", { archiveEnabled: "on", requireConfirmation: "on" });
+		const embed = await customer("embed-budget@example.com", { requireConfirmation: "on" });
+		const onArchive = (email) => runWithRequest({ headers: { "x-forwarded-for": visitor() } }, () =>
+			subscribe(null, form({ newsletter: "archive-budget", email }))
+		);
+		const onEmbed = (email) => post(embed.newsletterId, { email }, { headers: { origin: "https://site.example" } });
+		const usedToken = token(embed.newsletterId, "https://site.example");
+		assert.equal((await post(embed.newsletterId, { email: "other-reader@example.org", token: usedToken })).status, 200);
+		assert.equal((await post(embed.newsletterId, { email: "testreader@gmail.com", token: usedToken })).status, 400);
+		const first = await onArchive("test.reader+archive@gmail.com");
+		assert.equal(first.ok, true, JSON.stringify(first));
+		assert.equal((await onEmbed("testreader+embedded@googlemail.com")).status, 200);
+		assert.equal((await onArchive("test.reader+second@gmail.com")).ok, true);
+		const denied = "This address signed up too many times today. Try again tomorrow.";
+		const blockedEmbed = "testreader+fourth@gmail.com";
+		const blockedArchive = "testreader+fifth@googlemail.com";
+		const response = await onEmbed(blockedEmbed);
+		assert.deepEqual([response.status, (await response.json()).error], [429, denied]);
+		assert.deepEqual(await onArchive(blockedArchive), { error: denied });
+		await flushAfter();
+		for (const [user, email] of [[archive, blockedArchive], [embed, blockedEmbed]]) {
+			assert.equal(await findContact(user, email), null);
+			assert.equal(await m.Message.countDocuments({ accountId: user.accountId, email }), 0);
+		}
+		assert.equal((await onArchive("different-inbox@example.org")).ok, true);
+	});
+
+	test("the shared signup budget expires each accepted signup separately", async () => {
+		const { createHmac } = await import("node:crypto");
+		const { getAppSecret } = await import("../lib/config.js");
+		const { getSignupInboxProblem } = await import("../lib/signups.js");
+		const { default: SignupInboxLimit } = await import("../models/SignupInboxLimit.js");
+		const email = "rolling-inbox@example.org";
+		const key = createHmac("sha256", getAppSecret()).update(`embed-email:${email}`).digest("base64url").slice(0, 32);
+		const hour = 60 * 60 * 1000;
+		const now = Date.now();
+		await SignupInboxLimit.create({ _id: key, signups: [25, 2, 1].map((hours) => new Date(now - hours * hour)), expiresAt: new Date(now + 23 * hour) });
+		const admissions = await Promise.all([getSignupInboxProblem(email), getSignupInboxProblem(email)]);
+		assert.equal(admissions.filter((problem) => problem === null).length, 1, "only the expired slot reopened");
+		assert.equal((await SignupInboxLimit.findById(key).lean()).signups.length, SIGNUP_FORM_RATE_LIMITS.perEmail.limit);
 	});
 
 	test("a form that's off, or an account without a plan, takes no signups", async () => {

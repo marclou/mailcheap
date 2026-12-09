@@ -431,7 +431,8 @@ export default function WritingPage() {
 				Your team&apos;s addresses, yours and those of the people who joined the newsletter&apos;s{" "}
 				<Link href={getHelpHref("team")}>team</Link>, get tests whenever you want. Members send tests to them, and admins to anyone
 				else too, up to {formatNumber(OUTSIDE_TEST_ADDRESSES_PER_DAY * getSignupScale(null))} addresses outside the team a day
-				{isCloud() && " on Starter, more on bigger plans"}, each getting {TESTS_PER_OUTSIDE_ADDRESS_PER_DAY} a day at most. An address
+				{isCloud() && " on Starter, more on bigger plans"}, each getting {TESTS_PER_OUTSIDE_ADDRESS_PER_DAY} a day at most.
+				Campaign, welcome and automation tests share that limit over the last 24 hours. An address
 				that unsubscribed from your newsletter, bounced or complained doesn&apos;t get tests. The review step reminds you when you
 				haven&apos;t sent one.{" "}
 				<Link href={getHelpHref("deliverability", "inbox")}>Reaching the inbox</Link>

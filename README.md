@@ -86,6 +86,7 @@ Plan for about an hour, most of it waiting for DNS and for your provider to appr
 | [Amazon SES](https://aws.amazon.com/ses/) or [PostShiba](https://postshiba.com) | Sending | SES: $0.10 to $0.16 per 1,000 emails, depending on its pricing plan. PostShiba: a fixed price per cluster, invite only for now |
 | [Upstash QStash](https://upstash.com/docs/qstash) | Background sending and scheduling | Free tier to start, then pay per message. One message sends 50 emails |
 | [Vercel](https://vercel.com) or any Node.js 22+ host | Hosting | Free tier works |
+| [Floo](https://getfloo.com) | Hosting, as an alternative to Vercel or a Node.js host | Usage-based pricing |
 | [Resend](https://resend.com) (optional) | Sign-in codes and alerts. Without it, they go through SES or PostShiba | Free plan works |
 | [Upstash Redis](https://upstash.com/docs/redis) (optional) | Rate limits shared by every server instance | Free tier |
 | [Amazon S3](https://aws.amazon.com/s3/) with [CloudFront](https://aws.amazon.com/cloudfront/), or [Vercel Blob](https://vercel.com/docs/vercel-blob) (optional) | Image uploads in the editor, the newsletter settings and the API | S3 and CloudFront: pay per use. Blob: free tier |
@@ -102,7 +103,7 @@ Without Redis, MailCheap counts the same rate limits in each server instance's m
 | `ADMIN_EMAILS` | Comma-separated emails that can sign in and open `/admin` |
 | `ALLOWED_EMAILS` | Who else can sign in: addresses and `@domain` entries, comma-separated |
 | `EMAIL_FROM` | From address of sign-in codes and alerts, on a domain your Resend account or email provider verified |
-| `APP_URL` | Public URL of the app, for email links and sign-in. On Vercel it defaults to the production domain |
+| `APP_URL` | Public URL of the app, for email links and sign-in. On Vercel it defaults to the production domain. On Floo, set it to the app's Floo URL |
 | `RESEND_API_KEY` | Optional: sign-in codes and alerts through Resend. Without it, they go through the email provider |
 | `SENDING_ENABLED` | Nothing goes to readers unless it's `true`. Sign-in codes and alerts don't wait for it |
 | `SES_*` or `POSTSHIBA_*` | The email provider, in step 4 |
@@ -125,6 +126,8 @@ Without Redis, MailCheap counts the same rate limits in each server instance's m
 4. Open `https://<your-project>.vercel.app/signin` and sign in with your email.
 
 Sending stays off until you finish the next steps, so nothing goes out to readers by mistake. On any other Node.js host: `npm ci && npm run build && npm start`, with the same variables, behind HTTPS. `/api/health` answers 200, or 503 with what to fix.
+
+On [Floo](https://getfloo.com): Floo runs production web apps built and managed by an AI agent, through its [MCP server](https://getfloo.com/docs/guides/mcp). Connect your agent to Floo, have it create an app from this repository with the same build and start commands (`npm run build`, `npm start`) and Node.js 22+, and set the same variables as secrets on the app: `MONGODB_URI`, `BETTER_AUTH_SECRET`, `SUPPRESSION_HASH_KEY`, `ADMIN_EMAILS` and `EMAIL_FROM`, plus `APP_URL` set to the app's Floo URL, and `RESEND_API_KEY` or the SES or PostShiba variables from steps 4 and 5 so sign-in codes can reach you. Then open `https://<your-app>/signin` and sign in with your email, and finish the steps below before setting `SENDING_ENABLED=true`.
 
 If you plan to use your own domain for the dashboard (like `mailcheap.example.com`), add it in Vercel now and set `APP_URL` to it. Links in your emails use `APP_URL`, so it should be final before your first send.
 

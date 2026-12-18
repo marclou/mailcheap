@@ -22,7 +22,7 @@
 
 <p align="center">
   <a href="LICENSE"><img alt="License: AGPL-3.0" src="https://img.shields.io/github/license/marclou/mailcheap?color=blue"></a>
-  <a href="#self-hosting"><img alt="Node.js 22 or later" src="https://img.shields.io/badge/node-22%2B-339933?logo=nodedotjs&logoColor=white"></a>
+  <a href="#self-hosting"><img alt="Node.js 22 or 24" src="https://img.shields.io/badge/node-22%20or%2024-339933?logo=nodedotjs&logoColor=white"></a>
   <a href="https://mailcheap.ai/docs/mcp"><img alt="MCP server" src="https://img.shields.io/badge/MCP-server-0a0a0a"></a>
 </p>
 
@@ -80,12 +80,14 @@ Plan for about an hour, most of it waiting for DNS and for your provider to appr
 
 ### What you need
 
+Use the latest patch of Node.js 22 or 24. If you already run MailCheap on Node.js 26 before 26.15.1, [update the runtime immediately](https://nodejs.org/en/blog/vulnerability/december-2026-json-parse-vulnerability) and restart every instance. On Vercel, redeploy with the updated package.json.
+
 | Service | For | Cost |
 | --- | --- | --- |
 | [MongoDB](https://www.mongodb.com/atlas) | Contacts, campaigns, stats | Free tier works |
 | [Amazon SES](https://aws.amazon.com/ses/) or [PostShiba](https://postshiba.com) | Sending | SES: $0.10 to $0.16 per 1,000 emails, depending on its pricing plan. PostShiba: a fixed price per cluster, invite only for now |
 | [Upstash QStash](https://upstash.com/docs/qstash) | Background sending and scheduling | Free tier to start, then pay per message. One message sends 50 emails |
-| [Vercel](https://vercel.com) or any Node.js 22+ host | Hosting | Free tier works |
+| [Vercel](https://vercel.com) or a host running Node.js 22 or 24 | Hosting | Free tier works |
 | [Resend](https://resend.com) (optional) | Sign-in codes and alerts. Without it, they go through SES or PostShiba | Free plan works |
 | [Upstash Redis](https://upstash.com/docs/redis) (optional) | Rate limits shared by every server instance | Free tier |
 | [Amazon S3](https://aws.amazon.com/s3/) with [CloudFront](https://aws.amazon.com/cloudfront/), or [Vercel Blob](https://vercel.com/docs/vercel-blob) (optional) | Image uploads in the editor, the newsletter settings and the API | S3 and CloudFront: pay per use. Blob: free tier |
@@ -323,7 +325,7 @@ ChatGPT, Claude and Grok Bot add `https://<your-app>/mcp` as a connector or cust
 
 Read [AGENTS.md](AGENTS.md) first, whether you're a person or an AI agent: how the app is organized, MailCheap Cloud and self-hosting, the rules (no secrets or personal data in code, tests or commits), code style and tests. [SECURITY.md](SECURITY.md) covers what's built in and the known gaps. Issues are off, and pull requests may not be reviewed.
 
-You need Node.js 22+ and MongoDB:
+Use the latest patch of Node.js 22 or 24 with MongoDB.
 
 ```bash
 git clone https://github.com/marclou/mailcheap.git && cd mailcheap

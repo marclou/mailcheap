@@ -16,6 +16,7 @@ import {
 	jsonRequest,
 	platformEmails,
 	signIn,
+	signupForm,
 	startTestApp,
 	telegramMessages,
 	withEnv,
@@ -105,6 +106,12 @@ async function runCheck(user, id, job) {
 	return post(m.checkRoute, job);
 }
 const emailsSince = (index, to) => platformEmails.slice(index).filter((email) => [email.to].flat().includes(to));
+// When its domain's Gmail days start (lib/sender-warmup.js), and the next one, where a restart begins.
+async function daysOf(user) {
+	const { sendingDomain } = await m.Newsletter.findOne({ accountId: user.accountId, _id: user.newsletterId }).lean();
+	const { dayStart } = await m.SenderDomain.findOne({ accountId: user.accountId, domain: sendingDomain }).lean();
+	return { dayStart, tomorrow: getDayStart(Date.now(), dayStart).getTime() + DAY_MS };
+}
 
 before(async () => {
 	app = await startTestApp({ QSTASH_CURRENT_SIGNING_KEY: "sig-current", QSTASH_NEXT_SIGNING_KEY: "sig-next", SEND_RATE_PER_SECOND: "1000" });
@@ -300,7 +307,7 @@ describe("a check during a send", () => {
 		const providerOf = async ({ body }) => (await m.Message.findOne({ accountId: user.accountId, _id: body.messageIds[0] }).lean()).provider;
 		await runBatches([batches[(await Promise.all(batches.map(providerOf))).indexOf("gmail")]]);
 		assert.deepEqual(await runCheck(user, id, check), { hold: "send", pauseGmail: false, checkAt: null });
-		const tomorrow = getDayStart(Date.now()).getTime() + DAY_MS;
+		const { tomorrow } = await daysOf(user);
 		const { sendingDomain } = await m.Newsletter.findOne({ accountId: user.accountId, _id: user.newsletterId }).lean();
 		const domain = await m.SenderDomain.findOne({ accountId: user.accountId, domain: sendingDomain }).lean();
 		assert.deepEqual([domain.restartAt.getTime(), domain.restartCap, domain.restartWhy], [tomorrow, 200, "check"], "half of its 50, at least 200");
@@ -358,7 +365,7 @@ describe("a check during a send", () => {
 		assert.ok(await m.Alert.exists({ accountId: null, key: `account-review:${user.accountId}` }), "on the admin page, not emailed");
 		const { sendingDomain } = await m.Newsletter.findOne({ accountId: user.accountId, _id: user.newsletterId }).lean();
 		const domain = await m.SenderDomain.findOne({ accountId: user.accountId, domain: sendingDomain }).lean();
-		assert.deepEqual([domain.restartAt.getTime(), domain.restartWhy], [getDayStart(Date.now()).getTime() + DAY_MS, "check"], "its Gmail readers wait for the next day");
+		assert.deepEqual([domain.restartAt.getTime(), domain.restartWhy], [(await daysOf(user)).tomorrow, "check"], "its Gmail readers wait for the next day");
 		assert.deepEqual(await runCheck(user, second, other.check), { skipped: "the account can't send" });
 
 		const third = await draft(user, "Third");
@@ -473,7 +480,7 @@ describe("a check during a send", () => {
 		assert.ok(lastChance.every(({ email }) => /cold/.test(email)), "only the ones who never opened");
 		assert.ok((await m.Newsletter.findOne({ accountId: user.accountId, _id: user.newsletterId }).lean()).readersOnlyAt);
 
-		const tomorrow = getDayStart(Date.now()).getTime() + DAY_MS;
+		const { tomorrow } = await daysOf(user);
 		const providerOf = async ({ body }) => (await m.Message.findOne({ accountId: user.accountId, _id: body.messageIds[0] }).lean()).provider;
 		const republished = jobsTo(published.slice(before.jobs), "send-batch");
 		const providers = await Promise.all(republished.map(providerOf));
@@ -703,7 +710,7 @@ describe("a check during a send", () => {
 		const emailsBefore = platformEmails.length;
 		const from = published.length;
 		assert.deepEqual(await runCheck(user, id, check), { hold: null, pauseGmail: true, checkAt: next.toISOString() });
-		const tomorrow = getDayStart(Date.now()).getTime() + DAY_MS;
+		const { tomorrow } = await daysOf(user);
 		const newsletter = await m.Newsletter.findOne({ accountId: user.accountId, _id: user.newsletterId }).lean();
 		const domain = await m.SenderDomain.findOne({ accountId: user.accountId, domain: newsletter.sendingDomain }).lean();
 		assert.deepEqual([domain.restartAt.getTime(), domain.restartCap, domain.restartWhy], [tomorrow, 200, "check"], "half of its 50, at least 200");
@@ -717,6 +724,57 @@ describe("a check during a send", () => {
 		near(again.notBefore * 1000, next.getTime(), "and it reads the send again");
 		const early = await post(m.sendBatchRoute, { ...batches[1], notBefore: undefined });
 		assert.equal(early.sent, 0, "a batch published before waits for its day");
+	});
+
+	test("that sends Gmail readers the next day starts them at its restart, at the day's cap, and says when the last goes", async () => {
+		standIn({ pauseGmail: true, reason: "Its latest Gmail readers opened far fewer" });
+		const user = await customer("gmail-restart-pace@example.com", { gmail: 500 });
+		const id = await draft(user);
+		const { batches, check } = await send(user, id);
+		await runBatches(batches.slice(0, 1));
+		const from = published.length;
+		assert.equal((await runCheck(user, id, check)).pauseGmail, true);
+
+		const { dayStart, tomorrow } = await daysOf(user);
+		const republished = jobsTo(published.slice(from), "send-batch");
+		near(Math.min(...republished.map(({ notBefore }) => notBefore * 1000)), tomorrow, "its own emails don't wait behind themselves");
+		const waiting = await m.Message.find({ accountId: user.accountId, campaignId: id, provider: "gmail", status: "queued" }).lean();
+		const onDay = (day) => waiting.filter(({ sendAfter }) => getDayStart(sendAfter, dayStart).getTime() === tomorrow + day * DAY_MS).length;
+		assert.deepEqual([waiting.length, onDay(0), onDay(1)], [450, 200, 250], "200 the first day, twice that the next");
+		// The 450th at the 250th place of the second day, 1,000 an hour.
+		near((await loadCampaign(user, id)).sendingUntil?.getTime(), tomorrow + DAY_MS + 249 * 3600, "when its last Gmail email goes");
+	});
+
+	test("that sends Gmail readers the next day has the account's other sends from the domain wait for the restart too", async () => {
+		standIn({ pauseGmail: true, reason: "Its latest Gmail readers opened far fewer" });
+		const user = await customer("gmail-restart-line@example.com", { gmail: 100 });
+		const first = await draft(user, "First");
+		await send(user, first);
+		const second = await draft(user, "Second");
+		const { check } = await send(user, second);
+		assert.equal((await runCheck(user, second, check)).pauseGmail, true);
+
+		const { tomorrow } = await daysOf(user);
+		const waiting = await m.Message.find({ accountId: user.accountId, provider: "gmail", status: "queued" }).lean();
+		const timesOf = (id) => waiting.filter(({ campaignId }) => String(campaignId) === id).map(({ sendAfter }) => sendAfter?.getTime() ?? 0);
+		assert.deepEqual([timesOf(first).length, timesOf(second).length], [100, 100]);
+		near(Math.min(...timesOf(first)), tomorrow, "the other send's Gmail emails wait for the restart");
+		assert.ok(Math.max(...timesOf(first)) <= Math.min(...timesOf(second)), "and keep their place before this one's");
+		assert.ok(Math.max(...timesOf(second)) < tomorrow + DAY_MS, "both within the restart's 200");
+	});
+
+	test("that goes on to its readers only starts their Gmail emails at the next day's restart", async () => {
+		standIn({ hold: "send", reason: "Its first Gmail readers opened few of its emails" });
+		const user = await customer("readers-only-pace@example.com", { gmail: 60, cold: { gmail: 40 } });
+		const id = await draft(user);
+		const { check } = await send(user, id);
+		const from = published.length;
+		assert.equal((await runCheck(user, id, check)).readersOnly, true);
+
+		const { tomorrow } = await daysOf(user);
+		const republished = jobsTo(published.slice(from), "send-batch");
+		assert.equal(republished.length, 2, "its 100 Gmail emails");
+		near(Math.min(...republished.map(({ notBefore }) => notBefore * 1000)), tomorrow, "its own emails don't wait behind themselves");
 	});
 
 	test("runs again until there's nothing left to read, and only the latest one published runs", async () => {
@@ -847,7 +905,7 @@ describe("new contacts", () => {
 		const user = await customer("form-signups@example.com");
 		const { slug } = await m.Newsletter.findOneAndUpdate({ accountId: user.accountId, _id: user.newsletterId }, { $set: { archiveEnabled: true } }).lean();
 		const visitor = "visitor@form-signups.example.org";
-		assert.equal((await anonymous(() => m.archive.subscribe(null, form({ newsletter: slug, email: visitor })))).ok, true);
+		assert.equal((await anonymous(() => m.archive.subscribe(null, signupForm({ newsletter: slug, email: visitor })))).ok, true);
 		const { key } = await as(user, () => m.apiKeys.createApiKey(null, form({ name: "Agent" })));
 		const added = await callApi("POST", "/api/v1/contacts", { key, body: { email: "api@form-signups.example.org", newsletterId: user.newsletterId, consent: true } });
 		assert.equal(added.status, 201, JSON.stringify(added.body));

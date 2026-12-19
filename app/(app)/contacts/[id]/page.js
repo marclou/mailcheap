@@ -42,6 +42,7 @@ import { scoped } from "@/lib/account-scope";
 import { countContactEmails, listContactEmails } from "@/lib/contact-emails";
 import { MAX_CONTACT_FIELDS, contactFieldValues } from "@/lib/contact-fields";
 import { getContactHistory } from "@/lib/contact-history";
+import { getReturnLockText } from "@/lib/block-cleanup-rules";
 import { UNDELIVERABLE_LABELS } from "@/lib/contact-status";
 import { EXIT_LABELS, getEmailNumber } from "@/lib/automation-rules";
 import { listContactAutomations, listManualAutomations } from "@/lib/automations";
@@ -140,6 +141,8 @@ export default async function ContactPage({ params, searchParams }) {
 						status={contact.status}
 						label={contact.undeliverableAt && (UNDELIVERABLE_LABELS[contact.undeliverableReason] ?? "Undeliverable")}
 						undeliverableReason={contact.undeliverableReason}
+						isOwnerDormant={Boolean(contact.ownerDormantAt)}
+						returnLock={getReturnLockText(contact, account)}
 					/>
 				</div>
 				{/* On a phone, next to the name, above their status. */}

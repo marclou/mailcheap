@@ -1,12 +1,15 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 
 // A request for the code that runs inside it: its headers, and a cookie jar that cookies().set() writes
-// to, the way a browser keeps the session cookie between requests.
+// to, the way a browser keeps the session cookie between requests. Like a browser's, it comes from a page on the host it's
+// sent to (its Origin), unless headers set origin to undefined, as a script's does.
 const storage = new AsyncLocalStorage();
 
 export function runWithRequest({ jar = new Map(), headers = {} } = {}, run) {
 	const cookie = [...jar].map(([name, value]) => `${name}=${value}`).join("; ");
-	const requestHeaders = new Headers({ "x-forwarded-for": "203.0.113.10", "user-agent": "node-test", ...headers });
+	const host = headers.host ?? "localhost:3000";
+	const all = { "x-forwarded-for": "203.0.113.10", "user-agent": "node-test", host, origin: `http://${host}`, ...headers };
+	const requestHeaders = new Headers(Object.entries(all).filter(([, value]) => value !== undefined));
 	if (cookie) requestHeaders.set("cookie", cookie);
 	return storage.run({ jar, headers: requestHeaders }, run);
 }

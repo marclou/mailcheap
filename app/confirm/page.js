@@ -6,6 +6,7 @@ import { hasPublishedIssue } from "@/lib/archive-data";
 import { getArchiveUrls } from "@/lib/archive-hosts";
 import { verifyConfirmToken } from "@/lib/confirmation";
 import { connectDb } from "@/lib/db";
+import { getTextDirection, getTexts, readLanguage } from "@/lib/languages";
 import { findOpenNewsletter } from "@/lib/public-newsletters";
 
 // The URL carries the confirmation token: keep it out of search results and referrer headers.
@@ -20,9 +21,14 @@ export default async function ConfirmPage({ searchParams }) {
 	const validToken = typeof token === "string" ? token : null;
 	const reference = verifyConfirmToken(validToken);
 	const newsletter = reference ? await getNewsletter(reference.newsletterId) : null;
+	const texts = getTexts(newsletter?.language);
 
 	return (
-		<main className="flex min-h-dvh items-center justify-center bg-background px-4 py-16">
+		<main
+			lang={readLanguage(newsletter?.language)}
+			dir={getTextDirection(newsletter)}
+			className="flex min-h-dvh items-center justify-center bg-background px-4 py-16"
+		>
 			<StyleTheme theme={newsletter?.theme} />
 			{newsletter ? (
 				<FormConfirm
@@ -31,10 +37,11 @@ export default async function ConfirmPage({ searchParams }) {
 					fromName={newsletter.fromName}
 					fromEmail={newsletter.fromEmail}
 					archiveUrl={newsletter.isArchiveLive ? getArchiveUrls(newsletter).siteIndex : null}
+					texts={texts}
 				/>
 			) : (
-				<CardNotice icon={Link2Off} title="This link doesn't work">
-					It may be older than 30 days. Sign up again and use the newest confirmation email.
+				<CardNotice icon={Link2Off} title={texts.linkBroken}>
+					{texts.confirmExpired}
 				</CardNotice>
 			)}
 		</main>

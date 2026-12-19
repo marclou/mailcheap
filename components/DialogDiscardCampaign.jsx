@@ -20,7 +20,7 @@ import { toast } from "@/lib/toast";
 
 // Opened from a menu, so the caller owns the open state. timeZone: the one whose clock its time shows on
 // (getScheduleTimeZone), else the browser's.
-export default function DialogDiscardCampaign({ id, subject, scheduledAt, timeZone = null, isOpen, onOpenChange, redirectTo }) {
+export default function DialogDiscardCampaign({ id, subject, scheduledAt, timeZone = null, isHeld = false, isOpen, onOpenChange, redirectTo }) {
 	const router = useRouter();
 	const [isDiscarding, startDiscarding] = useTransition();
 	const isScheduled = Boolean(scheduledAt);
@@ -30,7 +30,7 @@ export default function DialogDiscardCampaign({ id, subject, scheduledAt, timeZo
 			const result = await discardCampaign(id);
 			if (result?.error) return void toast.error(result.error);
 			onOpenChange(false);
-			toast.success(isScheduled ? "Campaign discarded, it won't go out" : "Draft discarded");
+			toast.success(isScheduled || isHeld ? "Campaign discarded, it won't go out" : "Draft discarded");
 			if (redirectTo) router.replace(redirectTo);
 		});
 	}
@@ -39,12 +39,14 @@ export default function DialogDiscardCampaign({ id, subject, scheduledAt, timeZo
 		<Dialog open={isOpen} onOpenChange={onOpenChange}>
 			<DialogContent className="sm:max-w-sm">
 				<DialogHeader>
-					<DialogTitle>{isScheduled ? "Discard this scheduled campaign?" : "Discard this draft?"}</DialogTitle>
+					<DialogTitle>{isHeld ? "Discard this issue?" : isScheduled ? "Discard this scheduled campaign?" : "Discard this draft?"}</DialogTitle>
 					<DialogDescription>
 						<span className="font-medium text-foreground">{subject || "Untitled"}</span>{" "}
-						{isScheduled
-							? `won't go out on ${formatScheduledTime(scheduledAt, readTimeZone(timeZone) ?? undefined)} and leaves your campaigns.`
-							: "leaves your campaigns. Nothing is sent."}
+						{isHeld
+							? "will leave your campaigns and won’t go out, even after approval. Your newsletter’s review stays the same."
+							: isScheduled
+								? `won't go out on ${formatScheduledTime(scheduledAt, readTimeZone(timeZone) ?? undefined)} and leaves your campaigns.`
+								: "leaves your campaigns. Nothing is sent."}
 					</DialogDescription>
 				</DialogHeader>
 				<DialogFooter>

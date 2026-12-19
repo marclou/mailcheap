@@ -69,7 +69,7 @@ function describeBlocked(account) {
 		id: account.id,
 		icon: "blocked",
 		title: account.ownerEmail ?? "Unknown owner",
-		detail: `${account.plan ? `${account.plan} plan · ` : ""}Blocked by ${describeBlocker(account.by)}${account.reason ? `: ${account.reason}` : ""}`,
+		detail: `${account.reviewAskedAt ? "Asks for a review · " : ""}${account.plan ? `${account.plan} plan · ` : ""}Blocked by ${describeBlocker(account.by)}${account.reason ? `: ${account.reason}` : ""}`,
 		at: account.at,
 		isUrgent: Boolean(account.hasPlan),
 	};

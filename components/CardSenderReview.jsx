@@ -57,14 +57,14 @@ function describe({ status, name, note }, canAnswer) {
 			title: `A few questions about ${newsletter}`,
 			text: canAnswer
 				? `To finish its review, we'd like to know a bit more. Your answers go straight to a person at MailCheap${aside}, and ${reply} once you've sent them.`
-				: "To finish its review, we'd like to know a bit more from its owner, who answers on their overview. Its latest issue goes out as soon as it's approved.",
+				: "To finish its review, we'd like to know a bit more from its owner, who answers on their overview.",
 		};
 	}
 	if (status === "answered") {
 		return {
 			icon: Hourglass,
 			title: "Thanks, we're reading your answers",
-			text: `A person at MailCheap${aside} reads them, and ${reply}. ${newsletter}'s latest issue goes out as soon as it's approved.`,
+			text: `A person at MailCheap${aside} reads them, and ${reply}.`,
 		};
 	}
 	if (status === "checking") {

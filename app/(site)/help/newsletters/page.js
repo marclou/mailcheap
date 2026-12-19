@@ -7,11 +7,14 @@ import { getArchiveCnameTarget, getSharedDomain, isCloud } from "@/lib/config";
 import { formatWindow } from "@/lib/format";
 import { getHelpHref, getHelpPageMetadata } from "@/lib/help";
 import { INBOX_CHECK_LIMIT } from "@/lib/inbox-check";
+import { LANGUAGES } from "@/lib/languages";
 import { MAX_NEWSLETTERS_PER_ACCOUNT, SLUG_CHANGES } from "@/lib/newsletters";
 import { SUMMARY_BARS, SUMMARY_HOUR } from "@/lib/summary";
 import { MAX_TEAM_MEMBERS } from "@/lib/team-rules";
 
 export const metadata = getHelpPageMetadata("newsletters");
+
+const RTL_NAMES = new Intl.ListFormat("en", { type: "disjunction" }).format(LANGUAGES.filter(({ dir }) => dir === "rtl").map(({ name }) => name));
 
 export default function NewslettersPage() {
 	const sharedDomain = getSharedDomain();
@@ -55,6 +58,16 @@ export default function NewslettersPage() {
 				</li>
 				<li>
 					<strong>Image</strong>: a square logo, 128×128 pixels or larger, for your website and the pictures it shows when shared.
+				</li>
+				<li>
+					<strong>Language</strong>: the language of the words MailCheap adds for your readers. That&apos;s the footer of every
+					email with its Unsubscribe link, Read online and the byline, the built-in confirmation and last-chance emails, and the
+					pages their links open, like the one that confirms they unsubscribed. What you write stays as you wrote it. A new
+					newsletter starts in your browser&apos;s language, else English. Pick another by typing its name, in English or in its
+					own words. Picking {RTL_NAMES} turns your{" "}
+					<Link href={getHelpHref("design", "customize")}>text direction</Link> to right to left, and another language back to left
+					to right: change it after on <LinkApp href="/newsletters/design">Design</LinkApp>. MailCheap has {LANGUAGES.length} languages:{" "}
+					{LANGUAGES.map(({ name }) => name).join(", ")}.
 				</li>
 			</ul>
 
@@ -105,7 +118,7 @@ export default function NewslettersPage() {
 				list.
 			</p>
 			<p>
-				The built-in confirmation email follows your newsletter&apos;s name and description. On the{" "}
+				The built-in confirmation email follows your newsletter&apos;s name, description and language. On the{" "}
 				<LinkApp href="/newsletters/signups">Confirm signups page</LinkApp>, you can write your own subject, preview text and content,
 				in your words or your readers&apos; language, in the same <Link href={getHelpHref("writing", "editor")}>editor</Link> as
 				your issues. Keep its button: each new subscriber gets their own link in it, and its toolbar says Confirms their

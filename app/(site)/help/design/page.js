@@ -67,6 +67,11 @@ export default function DesignPage() {
 					<strong>Spacing</strong>: the line height and the space between paragraphs.
 				</li>
 				<li>
+					<strong>Text direction</strong>: left to right, or right to left for Hebrew, Arabic and Persian. It applies to your
+					emails, your website and the editor, so you write as readers will see it. Picking a newsletter&apos;s{" "}
+					<Link href={getHelpHref("newsletters", "general")}>language</Link> sets it to that language&apos;s.
+				</li>
+				<li>
 					<strong>Alignment</strong>, for emails only: where they sit on a screen wider than them, like a computer&apos;s. In the
 					middle, or on the left like a personal email. Picking one shows the email as a computer does. Phones show emails full
 					width either way, and your website stays as it is.

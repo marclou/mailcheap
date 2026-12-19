@@ -8,13 +8,14 @@ import { Button } from "@/components/ui/button";
 import { DialogClose, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { guessLanguage } from "@/lib/languages";
 import { MAX_DESCRIPTION_LENGTH, NEWSLETTER_LIMIT_MESSAGE } from "@/lib/newsletters";
 import { getSharedAddress } from "@/lib/sender-rules";
 import { slugify } from "@/lib/slug";
 
 // A name and a line about it, like /welcome; the rest is in its settings, which open next. Without a shared
 // domain, a newsletter needs an address on one of the account's domains from the start. Only a link opens the
-// dialog at the limit, and then it says so.
+// dialog at the limit, and then it says so. Its readers get MailCheap's words in the browser's language.
 export default function FormAddNewsletter({ sharedDomain, domains, startsFrom, isAtLimit }) {
 	const id = useId();
 	const [state, action, isPending] = useActionState(createNewsletter, null);
@@ -23,6 +24,11 @@ export default function FormAddNewsletter({ sharedDomain, domains, startsFrom, i
 	const [localPart, setLocalPart] = useState("hi");
 	const [domain, setDomain] = useState(domains[0] ?? "");
 	const canCreate = Boolean(sharedDomain || domain);
+
+	function create(formData) {
+		formData.set("language", guessLanguage(navigator.languages));
+		action(formData);
+	}
 
 	if (isAtLimit) {
 		return (
@@ -37,7 +43,7 @@ export default function FormAddNewsletter({ sharedDomain, domains, startsFrom, i
 	}
 
 	return (
-		<form action={action} className="flex flex-col gap-5">
+		<form action={create} className="flex flex-col gap-5">
 			<DialogHeader>
 				<DialogTitle>Add a newsletter</DialogTitle>
 				<DialogDescription className="text-pretty">

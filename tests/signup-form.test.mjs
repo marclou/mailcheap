@@ -16,7 +16,7 @@ import {
 	toSignupFormSettings,
 } from "../lib/signup-form.js";
 import { FRAME_COLOR_SCHEME, renderFormPage } from "../lib/signup-form-page.js";
-import { activate, as, callApi, catchRedirect, form, platformEmails, signIn, startTestApp, withEnv } from "./helpers/app.mjs";
+import { activate, as, callApi, catchRedirect, form, platformEmails, signIn, signupForm, startTestApp, withEnv } from "./helpers/app.mjs";
 import { setBotIdVerdict } from "./stubs/botid-server.mjs";
 import { runWithRequest } from "./stubs/next-headers.mjs";
 import { flushAfter } from "./stubs/next-server.mjs";
@@ -548,7 +548,7 @@ describe("signups from forms on other sites", () => {
 		const archive = await customer("archive-budget@example.com", { archiveEnabled: "on", requireConfirmation: "on" });
 		const embed = await customer("embed-budget@example.com", { requireConfirmation: "on" });
 		const onArchive = (email) => runWithRequest({ headers: { "x-forwarded-for": visitor() } }, () =>
-			subscribe(null, form({ newsletter: "archive-budget", email }))
+			subscribe(null, signupForm({ newsletter: "archive-budget", email }))
 		);
 		const onEmbed = (email) => post(embed.newsletterId, { email }, { headers: { origin: "https://site.example" } });
 		const usedToken = token(embed.newsletterId, "https://site.example");

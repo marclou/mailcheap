@@ -36,16 +36,28 @@ const AFTER_DELETE = {
 };
 
 // Its fields and tags, the status changes lib/contact-status.js allows for this contact, then delete. firstName, fields,
-// tags: what their dialogs edit. undeliverableReason: why the list hygiene stopped it, if it did.
-export default function MenuContact({ id, email, status, undeliverableReason, firstName = "", tags = [], fields = {} }) {
+// tags: what their dialogs edit. undeliverableReason: why the list hygiene stopped it, if it did. isOwnerDormant: the
+// team made it dormant. returnLock: why it can't come back yet, after a block (lib/block-cleanup-rules.js).
+export default function MenuContact({
+	id,
+	email,
+	status,
+	undeliverableReason,
+	isOwnerDormant = false,
+	returnLock = null,
+	firstName = "",
+	tags = [],
+	fields = {},
+}) {
 	const [dialog, setDialog] = useState(null);
 	const [isPending, startTransition] = useTransition();
 	// Status changes and deleting are for the newsletter's admins.
 	const isAdmin = useHasRole("admin");
-	const lock = getStatusLock(status, undeliverableReason);
+	const lock = getStatusLock(status, undeliverableReason) ?? returnLock;
+	const changes = getStatusChanges(status).filter((next) => !(returnLock && next === "active"));
 
 	function change(nextStatus) {
-		if (needsConsent(status, nextStatus)) return void setDialog("consent");
+		if (needsConsent(status, nextStatus, { isOwnerDormant })) return void setDialog("consent");
 		startTransition(async () => {
 			const result = await setContactStatus(id, nextStatus);
 			if (result?.error) toast.error(result.error);
@@ -83,8 +95,8 @@ export default function MenuContact({ id, email, status, undeliverableReason, fi
 						<>
 							<DropdownMenuSeparator />
 							{lock && <DropdownMenuLabel className="max-w-56 font-normal">{lock}.</DropdownMenuLabel>}
-							{getStatusChanges(status).map((nextStatus) => {
-								const { label, icon: Icon } = getChangeItem(status, nextStatus);
+							{changes.map((nextStatus) => {
+								const { label, icon: Icon } = getChangeItem(status, nextStatus, { isOwnerDormant });
 								return (
 									<DropdownMenuItem
 										key={nextStatus}
@@ -117,14 +129,36 @@ export default function MenuContact({ id, email, status, undeliverableReason, fi
 	);
 }
 
-export function getChangeItem(from, to) {
+export function getChangeItem(from, to, { isOwnerDormant = false } = {}) {
 	if (to === "unsubscribed") return { label: "Unsubscribe", icon: UserX };
 	if (to === "dormant") return { label: "Mark as dormant", icon: Moon };
 	if (from === "unsubscribed") return { label: "Resubscribe…", icon: UserPlus };
-	return { label: needsConsent(from, to) ? "Mark as active…" : "Mark as active", icon: UserCheck };
+	return { label: needsConsent(from, to, { isOwnerDormant }) ? "Mark as active…" : "Mark as active", icon: UserCheck };
 }
 
-// Before resubscribing someone, or making active someone who never clicked the confirmation email.
+const CONSENT_COPY = {
+	unsubscribed: {
+		title: "Resubscribe this contact?",
+		description: "unsubscribed. Once resubscribed, they get your next issues.",
+		box: "They asked to get my emails again",
+		button: "Resubscribe",
+	},
+	pending: {
+		title: "Mark this contact as active?",
+		description: "hasn't clicked your confirmation email. Once active, they get your next issues.",
+		box: "They asked to get my emails",
+		button: "Mark as active",
+	},
+	dormant: {
+		title: "Mark this contact as active?",
+		description: "went dormant without opening your emails. Once active, they get your next issues.",
+		box: "They asked to get my emails",
+		button: "Mark as active",
+	},
+};
+
+// Before resubscribing someone, making active someone who never clicked the confirmation email, or bringing back
+// someone MailCheap made dormant.
 export function DialogConsentContact({ id, email, status, isOpen, onOpenChange }) {
 	const [formKey, setFormKey] = useState(0);
 
@@ -145,7 +179,7 @@ export function DialogConsentContact({ id, email, status, isOpen, onOpenChange }
 function FormConsent({ id, email, status, onDone }) {
 	const [hasConsent, setHasConsent] = useState(false);
 	const [isSaving, startSaving] = useTransition();
-	const isResubscribe = status === "unsubscribed";
+	const copy = CONSENT_COPY[status] ?? CONSENT_COPY.pending;
 
 	function save(event) {
 		event.preventDefault();
@@ -153,20 +187,16 @@ function FormConsent({ id, email, status, onDone }) {
 			const result = await setContactStatus(id, "active", true);
 			if (result?.error) return void toast.error(result.error);
 			onDone();
-			toast.success(isResubscribe ? `${email} resubscribed` : `${email} is active`);
+			toast.success(status === "unsubscribed" ? `${email} resubscribed` : `${email} is active`);
 		});
 	}
 
 	return (
 		<form onSubmit={save} className="flex flex-col gap-4">
 			<DialogHeader>
-				<DialogTitle>{isResubscribe ? "Resubscribe this contact?" : "Mark this contact as active?"}</DialogTitle>
+				<DialogTitle>{copy.title}</DialogTitle>
 				<DialogDescription>
-					<span className="font-medium wrap-anywhere text-foreground">{email}</span>{" "}
-					{isResubscribe
-						? "unsubscribed. Once resubscribed, they get your next issues."
-						: "hasn't clicked your confirmation email. Once active, they get your next issues."}{" "}
-					No email goes out now.
+					<span className="font-medium wrap-anywhere text-foreground">{email}</span> {copy.description} No email goes out now.
 				</DialogDescription>
 			</DialogHeader>
 			<label className="flex items-start gap-2.5 text-sm">
@@ -177,7 +207,7 @@ function FormConsent({ id, email, status, onDone }) {
 					required
 					className="mt-0.5 size-4 shrink-0 accent-foreground"
 				/>
-				{isResubscribe ? "They asked to get my emails again" : "They asked to get my emails"}
+				{copy.box}
 			</label>
 			<DialogFooter>
 				<DialogClose asChild>
@@ -186,7 +216,7 @@ function FormConsent({ id, email, status, onDone }) {
 					</Button>
 				</DialogClose>
 				<Button type="submit" disabled={!hasConsent || isSaving} className="min-w-28">
-					{isSaving ? <Loader2 className="animate-spin" /> : isResubscribe ? "Resubscribe" : "Mark as active"}
+					{isSaving ? <Loader2 className="animate-spin" /> : copy.button}
 				</Button>
 			</DialogFooter>
 		</form>

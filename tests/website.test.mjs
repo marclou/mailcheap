@@ -3,12 +3,13 @@ import { after, before, describe, test } from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createConfirmToken } from "../lib/confirmation.js";
+import { INDEXED_WEBSITE } from "../lib/archive-seo.js";
 import { getNewsletterDraft } from "../lib/newsletter-form.js";
 import { READER_TEXT_DEFAULTS, READER_TEXT_LIMITS, fillReaders, getReaderTexts, joinSentences } from "../lib/reader-texts.js";
 import { getSignupForm } from "../lib/signup-form.js";
 import { renderDonePage, renderFormPage } from "../lib/signup-form-page.js";
 import { createUnsubscribeToken } from "../lib/unsubscribe.js";
-import { activate, addAuthor, anonymous, as, callApi, catchNotFound, catchRedirect, confirmFromPage, form, signIn, startTestApp } from "./helpers/app.mjs";
+import { activate, addAuthor, anonymous, as, callApi, catchNotFound, catchRedirect, confirmFromPage, form, signIn, signupForm, startTestApp } from "./helpers/app.mjs";
 import { revalidatedPaths } from "./stubs/next-cache.mjs";
 import { runWithRequest } from "./stubs/next-headers.mjs";
 import { flushAfter } from "./stubs/next-server.mjs";
@@ -54,6 +55,25 @@ async function callTool(key, name, args) {
 	});
 	const text = await (await anonymous(() => m.mcpRoute.POST(request))).text();
 	return JSON.parse(text.split("\n").find((line) => line.startsWith("data: ")).slice(6)).result;
+}
+
+// What search engines read of the website: whether its home, an issue's and the author's page ask to be indexed, the
+// sitemap, and whether robots.txt points to it.
+const OUT_OF_SEARCH = { home: false, issue: false, author: false, sitemap: "", sitemapLine: false };
+async function readSearch(slug, post) {
+	const params = (more = {}) => ({ params: Promise.resolve({ slug, ...more }) });
+	const newsletter = await m.Newsletter.findOne({ slug }).setOptions({ crossAccount: true }).lean();
+	const author = await m.loadArchiveAuthor(newsletter);
+	const isIndexed = async (page) => (await page).robots.index;
+	const sitemap = await (await m.sitemapRoute.GET(new Request(`http://localhost:3000/archive/${slug}/sitemap`), params())).text();
+	const robots = await (await m.robotsRoute.GET(new Request(`http://localhost:3000/archive/${slug}/robots`), params())).text();
+	return {
+		home: await isIndexed(m.archivePageModule.generateMetadata(params())),
+		issue: await isIndexed(m.issuePageModule.generateMetadata(params({ post }))),
+		author: await isIndexed(m.authorPageModule.generateMetadata(params({ author: author.slug }))),
+		sitemap: sitemap.match(/<url>.*<\/url>/g)?.join("\n") ?? "",
+		sitemapLine: /^Sitemap: /m.test(robots),
+	};
 }
 
 // What a visitor gets from the website: whether its home and an issue's page render, and what its files answer.
@@ -136,7 +156,12 @@ before(async () => {
 		PitchSubscribe: (await import("../components/PitchSubscribe.jsx")).default,
 		ScriptWebsiteCode: (await import("../components/ScriptWebsiteCode.jsx")).default,
 		websiteCodeRoute: await import("../app/api/website-code/route.js"),
+		archivePageModule: await import("../app/archive/[slug]/page.js"),
 		archivePage: (await import("../app/archive/[slug]/page.js")).default,
+		issuePageModule: await import("../app/archive/[slug]/p/[post]/page.js"),
+		authorPageModule: await import("../app/archive/[slug]/authors/[author]/page.js"),
+		loadArchiveAuthor: (await import("../lib/archive-author.js")).loadArchiveAuthor,
+		Account: (await import("../models/Account.js")).default,
 		archiveData: await import("../lib/archive-data.js"),
 		issuePage: (await import("../app/archive/[slug]/p/[post]/page.js")).default,
 		sitemapRoute: await import("../app/archive/[slug]/sitemap/route.js"),
@@ -185,7 +210,7 @@ describe("before the first issue", () => {
 			assert.equal((await visitHost(waiting.slug, path)).headers.get("x-middleware-next"), "1", path);
 		}
 
-		const signup = await anonymous(() => m.archive.subscribe(null, form({ newsletter: waiting.slug, email: "early@example.org" })));
+		const signup = await anonymous(() => m.archive.subscribe(null, signupForm({ newsletter: waiting.slug, email: "early@example.org" })));
 		assert.deepEqual([signup.ok, signup.pending], [true, true], "the signup form's action takes signups, as it did");
 		await flushAfter();
 		const reader = await m.Contact.findOne({ accountId: user.accountId, email: "early@example.org" }).lean();
@@ -229,8 +254,7 @@ describe("the first issue", () => {
 		const { status, archiveSlug } = await m.Campaign.findOne({ accountId: user.accountId, _id: id }).lean();
 		assert.equal(status, "sending");
 		assert.deepEqual(await visitWebsite(newsletter.slug, archiveSlug), LIVE);
-		const sitemap = await m.sitemapRoute.GET(new Request(`${address}/sitemap.xml`), { params: Promise.resolve({ slug: newsletter.slug }) });
-		assert.match(await sitemap.text(), new RegExp(`<loc>${address}/p/${archiveSlug}</loc>`));
+		assert.deepEqual(await readSearch(newsletter.slug, archiveSlug), OUT_OF_SEARCH, "online, but not in search engines yet");
 
 		const live = await renderSettings(user);
 		assert.doesNotMatch(live, /Goes live after your first issue/);
@@ -260,6 +284,55 @@ describe("the issues on it", () => {
 		const subjects = (issues) => issues.map(({ subject }) => subject);
 		assert.deepEqual(subjects(await m.archiveData.listArchiveIssues(newsletter)), ["Second issue", "First issue"], "the website's latest issue");
 		assert.deepEqual(subjects(await m.archiveData.listPublishedIssues(newsletter)), ["Second issue", "First issue"], "the API's");
+	});
+});
+
+describe("search engines", () => {
+	async function sendIssue(user, newsletter, subject, sent) {
+		const id = (await as(user, () => catchRedirect(m.campaigns.createCampaign(newsletter.id)))).split("/").at(-1);
+		await as(user, () => m.campaigns.saveCampaign(id, { subject, previewText: subject, body: `<p>${subject}</p>` }));
+		assert.deepEqual(await as(user, () => m.campaigns.sendCampaign(id, {})), { ok: true });
+		await m.Campaign.updateOne({ accountId: user.accountId, _id: id }, { $set: { status: "sent", "stats.sent": sent } });
+		return (await m.Campaign.findOne({ accountId: user.accountId, _id: id }).lean()).archiveSlug;
+	}
+
+	test("index the website on MailCheap's domain once a paying account has sent enough issues to enough people", async () => {
+		const { issues, readers } = INDEXED_WEBSITE;
+		const user = await customer("website-search@example.com");
+		const newsletter = await createNewsletter(user, { name: "Search notes" });
+		const address = `https://search-notes.${SHARED_DOMAIN}`;
+		const rows = [{ email: "reader@search-notes.example.org", status: "active" }];
+		await as(user, () => m.contacts.importContacts({ newsletterId: newsletter.id, consent: true, rows }));
+		const first = await sendIssue(user, newsletter, "Test send", 1);
+		assert.deepEqual(await readSearch(newsletter.slug, first), OUT_OF_SEARCH, "an issue to one person");
+		const slugs = [first];
+		for (let index = 1; index < issues; index++) slugs.push(await sendIssue(user, newsletter, `Issue ${index + 1}`, readers));
+		assert.deepEqual(await readSearch(newsletter.slug, first), OUT_OF_SEARCH, `${issues - 1} issue${issues > 2 ? "s" : ""} to ${readers} people`);
+
+		await m.Campaign.updateOne({ accountId: user.accountId, archiveSlug: first }, { $set: { "stats.sent": readers } });
+		const search = await readSearch(newsletter.slug, first);
+		assert.deepEqual([search.home, search.issue, search.author, search.sitemapLine], [true, true, true, true]);
+		for (const slug of slugs) assert.ok(search.sitemap.includes(`<loc>${address}/p/${slug}</loc>`), slug);
+		assert.ok(search.sitemap.includes(`<loc>${address}/</loc>`), "its home page");
+
+		const newsletterOf = { accountId: user.accountId, _id: newsletter.id };
+		await m.Newsletter.updateOne(newsletterOf, { $set: { senderReview: { status: "rejected" } } });
+		assert.deepEqual(await readSearch(newsletter.slug, first), OUT_OF_SEARCH, "a newsletter MailCheap rejected");
+		await m.Newsletter.updateOne(newsletterOf, { $set: { senderReview: { status: "approved" } } });
+		assert.equal((await readSearch(newsletter.slug, first)).home, true, "approved");
+		const last = { accountId: user.accountId, archiveSlug: slugs.at(-1) };
+		await m.Campaign.updateOne(last, { $set: { status: "paused", pauseCode: "content_rejected" } });
+		assert.deepEqual(await readSearch(newsletter.slug, first), OUT_OF_SEARCH, "an issue the content check stopped doesn't count");
+		await m.Campaign.updateOne(last, { $set: { status: "sent" }, $unset: { pauseCode: 1 } });
+
+		await m.Account.updateOne({ _id: user.accountId }, { $set: { status: "paused" } });
+		assert.deepEqual(await readSearch(newsletter.slug, first), OUT_OF_SEARCH, "a blocked account's");
+		await m.Account.updateOne(
+			{ _id: user.accountId },
+			{ $unset: { status: 1, subscriptionStatus: 1 }, $set: { comp: { plan: "starter", grantedAt: new Date() } } }
+		);
+		assert.deepEqual(await visitWebsite(newsletter.slug, first), LIVE, "an admin's free plan keeps it online");
+		assert.deepEqual(await readSearch(newsletter.slug, first), OUT_OF_SEARCH, "but out of search engines");
 	});
 });
 
@@ -462,7 +535,7 @@ describe("custom code", () => {
 		const own = await createNewsletter(user, { name: "Host notes" });
 		const other = await createNewsletter(user, { name: "Other notes" });
 		const subscribeOn = (host, slug, email) =>
-			runWithRequest({ headers: { host, "x-forwarded-for": "198.51.100.210" } }, () => m.archive.subscribe(null, form({ newsletter: slug, email })));
+			runWithRequest({ headers: { host, "x-forwarded-for": "198.51.100.210" } }, () => m.archive.subscribe(null, signupForm({ newsletter: slug, email })));
 
 		assert.deepEqual(await subscribeOn(`${own.slug}.${SHARED_DOMAIN}`, other.slug, "stranger@example.org"), {
 			error: "This newsletter is not taking signups",
@@ -535,6 +608,10 @@ describe("signup texts", () => {
 		const user = await customer("website-texts-live@example.com");
 		const newsletter = await createNewsletter(user, { name: "Notas vivas", texts: SPANISH, requireConfirmation: true });
 		await sendFirstIssue(user, newsletter);
+
+		const home = renderToStaticMarkup(await anonymous(() => m.archivePage({ params: Promise.resolve({ slug: newsletter.slug }) })));
+		assert.ok(home.includes(`>${SPANISH.free}</p>`), "a small list shows the line under the form on its own");
+		assert.doesNotMatch(home, /lectores/);
 
 		const pitch = (await findInLayout(newsletter.slug, m.ProviderSubscribe)).newsletter;
 		assert.deepEqual(pitch.texts, SPANISH, "every page's subscribe button and popup");

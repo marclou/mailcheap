@@ -48,3 +48,26 @@ function readForcedMode() {
 	const mode = document.documentElement.dataset.forcedMode;
 	return mode === "light" || mode === "dark" ? mode : undefined;
 }
+
+// A newsletter whose text direction is rtl marks the document so its website and the pages its emails link to read
+// right to left. Same before-paint script pattern as ModeForced.
+export function DirForced() {
+	useEffect(() => {
+		const root = document.documentElement;
+		const previous = root.getAttribute("dir");
+		root.setAttribute("dir", "rtl");
+		return () => {
+			if (previous) root.setAttribute("dir", previous);
+			else root.removeAttribute("dir");
+		};
+	}, []);
+	return (
+		<script
+			type={typeof window === "undefined" ? "text/javascript" : "text/plain"}
+			suppressHydrationWarning
+			dangerouslySetInnerHTML={{
+				__html: `(function(root){root.setAttribute("dir","rtl")})(document.documentElement)`,
+			}}
+		/>
+	);
+}

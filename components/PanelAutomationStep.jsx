@@ -3,12 +3,13 @@
 import { useId, useRef, useState } from "react";
 import Link from "next/link";
 import { CircleAlert, FlaskConical, Trash2, X } from "lucide-react";
+import { searchTags } from "@/app/(app)/automations/actions";
 import ButtonAddField from "@/components/ButtonAddField";
 import DialogSendTest from "@/components/DialogSendTest";
 import EditorEmail from "@/components/EditorEmail";
-import InputTags from "@/components/InputTags";
 import LinkHelp from "@/components/LinkHelp";
 import { ACTION_ICONS, IconStep, PROBLEM_TONES, STEP_LOOKS, TRIGGER_ICONS } from "@/components/NodesAutomation";
+import PickerTag from "@/components/PickerTag";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -105,21 +106,6 @@ function CardsChoice({ legend, name, value, options, onChange }) {
 	);
 }
 
-// One tag, picked from the ones the newsletter's contacts have or typed.
-function PickerTag({ value, onChange, tags }) {
-	return (
-		<InputTags
-			value={value ? [value] : []}
-			onChange={(picked) => onChange(picked[0] ?? "")}
-			suggestions={tags}
-			max={1}
-			label="Tag"
-			placeholder="Pick a tag below, or type one"
-			suggestionsLabel="Your tags"
-		/>
-	);
-}
-
 function SelectSegment({ value, onChange, segments, placeholder = "Pick a segment" }) {
 	if (segments.length === 0) {
 		return (
@@ -159,7 +145,7 @@ const TRIGGER_HINTS = {
 	added: () => "You add them from their page, or an app adds them through the API",
 };
 
-function EditTrigger({ trigger, onTriggerChange, segments, tags, confirms }) {
+function EditTrigger({ trigger, onTriggerChange, segments, tags, newsletter, confirms }) {
 	const linkId = useId();
 	const [isNarrowed, setIsNarrowed] = useState(Boolean(trigger.segment));
 
@@ -179,7 +165,7 @@ function EditTrigger({ trigger, onTriggerChange, segments, tags, confirms }) {
 			{trigger.type === "tagged" && (
 				<div className="flex flex-col gap-2">
 					<span className="text-sm font-medium">The tag</span>
-					<PickerTag value={trigger.tag} onChange={(tag) => onTriggerChange({ tag })} tags={tags} />
+					<PickerTag value={trigger.tag} onChange={(tag) => onTriggerChange({ tag })} tags={tags} onSearch={(search) => searchTags(newsletter._id, search)} />
 					<p className="text-xs text-pretty text-muted-foreground">
 						Give one contact the tag on their page, or through the API, like your site does when someone asks for a guide. Tagging many contacts at
 						once, or an import, never starts it.
@@ -302,7 +288,7 @@ function EditWait({ selection, onStepChange }) {
 	);
 }
 
-function EditCondition({ selection, onStepChange, onRemove, segments, tags }) {
+function EditCondition({ selection, onStepChange, onRemove, segments, tags, newsletter }) {
 	const { step, problem, branches, waiting } = selection;
 	const check = step.check ?? {};
 	const total = (branches?.yes ?? 0) + (branches?.no ?? 0);
@@ -333,7 +319,7 @@ function EditCondition({ selection, onStepChange, onRemove, segments, tags }) {
 			{check.type === "tagged" && (
 				<div className="flex flex-col gap-2">
 					<span className="text-sm font-medium">The tag</span>
-					<PickerTag value={check.tag} onChange={(tag) => changeCheck({ tag })} tags={tags} />
+					<PickerTag value={check.tag} onChange={(tag) => changeCheck({ tag })} tags={tags} onSearch={(search) => searchTags(newsletter._id, search)} />
 				</div>
 			)}
 			{check.type === "segment" && (
@@ -356,7 +342,7 @@ function EditCondition({ selection, onStepChange, onRemove, segments, tags }) {
 	);
 }
 
-function EditAction({ selection, onStepChange, onRemove, tags, contactFields }) {
+function EditAction({ selection, onStepChange, onRemove, tags, newsletter, contactFields }) {
 	const { step, problem, done, waiting } = selection;
 	const action = step.action ?? {};
 	const field = contactFields.find(({ key }) => key === action.field) ?? null;
@@ -387,7 +373,7 @@ function EditAction({ selection, onStepChange, onRemove, tags, contactFields }) 
 			{(action.type === "add_tag" || action.type === "remove_tag") && (
 				<div className="flex flex-col gap-2">
 					<span className="text-sm font-medium">The tag</span>
-					<PickerTag value={action.tag} onChange={(tag) => changeAction({ tag })} tags={tags} />
+					<PickerTag value={action.tag} onChange={(tag) => changeAction({ tag })} tags={tags} onSearch={(search) => searchTags(newsletter._id, search)} />
 				</div>
 			)}
 			{action.type === "set_field" &&

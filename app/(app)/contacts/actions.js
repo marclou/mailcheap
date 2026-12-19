@@ -124,6 +124,27 @@ export async function setSelectedStatus(selection, status) {
 	return failure ? toFormError(failure) : { changed: output.changed, remaining: output.remaining };
 }
 
+// A blocked account's cleanup: the newsletter's active contacts who never engaged and signed up before signedUpBefore
+// (YYYY-MM-DD) become dormant, a batch at a time: the card calls again while some remain.
+export async function makeNeverEngagedDormant(newsletterId, signedUpBefore) {
+	const { output, failure } = await runDashboardAction("update_contacts_status", {
+		newsletter: String(newsletterId ?? ""),
+		filter: { status: "active", engaged: false, signedUpBefore: String(signedUpBefore ?? "") },
+		status: "dormant",
+	});
+	if (failure || output.remaining === 0 || output.changed === 0) revalidateContacts();
+	return failure ? toFormError(failure) : { changed: output.changed, remaining: output.remaining };
+}
+
+// Once the list of a blocked account is clean: a person at MailCheap reviews the block. note: what the owner changed.
+export async function requestBlockReview(note) {
+	const text = String(note ?? "").trim();
+	const { output, failure } = await runDashboardAction("request_block_review", { ...(text && { note: text }) });
+	if (failure) return toFormError(failure);
+	revalidatePath("/", "layout");
+	return { requestedAt: output.requestedAt };
+}
+
 // And for tags, which the newsletter's whole team can change.
 export async function tagSelectedContacts(selection, tags) {
 	const { output, failure } = await runDashboardAction("tag_contacts", { ...selectionTarget(selection), tags: readTags(tags) });

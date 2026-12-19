@@ -14,8 +14,8 @@ import { formatNumber } from "@/lib/format";
 import { toast } from "@/lib/toast";
 
 // The account's sending domains and their Gmail pace (lib/sender-warmup.js listSenderDomains), for admins only: today's
-// Gmail emails and cap, the best day it grows from, and an admin's start. Start at: a domain moving from another platform
-// begins higher. Start over: its days are forgotten.
+// Gmail emails and cap, the best day it grows from, when its days start, and an admin's start. Start at: a domain moving
+// from another platform begins higher. Start over: its days are forgotten.
 export default function ListSenderDomainsAdmin({ accountId, domains, stagger = 6 }) {
 	if (domains.length === 0) return null;
 	return (
@@ -49,7 +49,8 @@ function RowDomain({ accountId, domain }) {
 					<span className="truncate">{domain.domain}</span>
 				</span>
 				<span className="text-xs text-pretty text-muted-foreground tabular-nums">
-					Gmail today {formatNumber(domain.sentToday)} of {formatNumber(domain.cap)}, best day {formatNumber(domain.best)}
+					Gmail today {formatNumber(domain.sentToday)} of {formatNumber(domain.cap)}, best day {formatNumber(domain.best)}, days
+					start {formatDayStart(domain.dayStart)} UTC
 					{domain.restartWhy && ` · starting again after ${domain.restartWhy === "backoff" ? "a back-off" : "a check"}`}
 					{domain.startAt && ` · started at ${formatNumber(domain.startAt)}: ${domain.startNote}`}
 				</span>
@@ -63,6 +64,10 @@ function RowDomain({ accountId, domain }) {
 			</div>
 		</li>
 	);
+}
+
+function formatDayStart(minutes = 0) {
+	return `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
 }
 
 function DialogStartAt({ accountId, domain }) {

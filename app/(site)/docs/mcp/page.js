@@ -1,5 +1,6 @@
 import Link from "next/link";
 import BlockCode from "@/components/BlockCode";
+import ButtonAssistantListing from "@/components/ButtonAssistantListing";
 import HeaderDocs from "@/components/HeaderDocs";
 import LinkApp from "@/components/LinkApp";
 import { ACTION_GROUPS, ACTIONS } from "@/lib/actions/registry";
@@ -35,9 +36,10 @@ export default function McpPage() {
 			<div className="flex max-w-3xl flex-col gap-10">
 				<BlockCode title="Connector URL" code={mcpUrl} className="animate-enter" />
 
-				{connectors.map(({ id, name, steps, note }, index) => (
+				{connectors.map(({ id, name, listing, steps, note }, index) => (
 					<section key={id} id={id} style={{ "--stagger": index + 1 }} className="scroll-mt-20 animate-enter">
 						<h2 className="mb-3 text-xl font-semibold tracking-tight">{name}</h2>
+						{listing && <ButtonAssistantListing listing={listing} className="mb-4" />}
 						<ol className="flex flex-col gap-2.5">
 							{steps.map((step, stepIndex) => (
 								<li key={step} className="flex gap-3 text-[15px] leading-7 text-pretty text-foreground/80">

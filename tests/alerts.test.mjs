@@ -4,7 +4,7 @@ import { ADMIN_ALERTS, CRITICAL_ADMIN_EMAIL_KINDS, isCriticalAdminEmail, isDashb
 import { getTeamStatusAlerts } from "../lib/email-provider/postshiba-rules.js";
 import { escapeTelegramHtml, formatTelegramAlert, isTelegramConfigured } from "../lib/telegram.js";
 import { findAlertCalls, isAdminAlert, kindsOf } from "./helpers/alert-calls.mjs";
-import { activate, answerTelegram, as, catchRedirect, form, platformEmails, signIn, startTestApp, telegramMessages, withEnv } from "./helpers/app.mjs";
+import { activate, answerTelegram, as, catchRedirect, form, mockService, platformEmails, signIn, startTestApp, telegramMessages, withEnv } from "./helpers/app.mjs";
 import { POSTSHIBA_ENV, createFakePostshiba } from "./helpers/postshiba.mjs";
 import { failNextPublish } from "./stubs/dns-broker.mjs";
 import { flushAfter } from "./stubs/next-server.mjs";
@@ -56,6 +56,7 @@ before(async () => {
 		signin: await import("../app/signin/actions.js"),
 		newsletters: await import("../app/(app)/newsletters/actions.js"),
 		cronRoute: await import("../app/api/cron/hourly/route.js"),
+		tatami: await import("../lib/tatami.js"),
 		Account: (await import("../models/Account.js")).default,
 		Alert: (await import("../models/Alert.js")).default,
 	};
@@ -212,7 +213,7 @@ describe("the message", () => {
 		const text = formatTelegramAlert({ title: "Shared addresses paused", lines: ["The DNS helper is at its daily cap.", "", "They wait for room.", "https://mailcheap.ai/admin"] });
 		assert.equal(text, "<b>MailCheap</b> · Shared addresses paused\n\nThe DNS helper is at its daily cap.\nThey wait for room.\nhttps://mailcheap.ai/admin");
 		assert.equal(formatTelegramAlert({ title: "Only a title" }), "<b>MailCheap</b> · Only a title");
-		assert.equal(formatTelegramAlert({ title: "Long", lines: ["x".repeat(2000)] }), `<b>MailCheap</b> · Long\n\n${"x".repeat(500)}`, "under Telegram's 4,096 characters");
+		assert.equal(formatTelegramAlert({ title: "Long", lines: ["x".repeat(2000)] }), `<b>MailCheap</b> · Long\n\n${"x".repeat(1000)}`, "under Telegram's 4,096 characters");
 	});
 
 	test("what anyone else wrote is escaped, so it can't add tags or break Telegram's HTML", () => {
@@ -453,7 +454,7 @@ describe("what alerts", () => {
 				assert.equal((await call(authorization)).status, 401, String(authorization));
 			}
 			const { summaries, domains, imports, billing, refunds, legacyPlans, renewals, automations, ...checks } = await (await call(`Bearer ${CRON_SECRET}`)).json();
-			assert.deepEqual(checks, { postshiba: { alerts: [] }, telegram: { skipped: "already announced" } });
+			assert.deepEqual(checks, { postshiba: { alerts: [] }, telegram: { skipped: "already announced" }, tatami: { skipped: "not configured" } });
 			assert.equal(typeof automations.late, "number", "and the automations whose job didn't come");
 			assert.equal(typeof summaries.queued, "number", "and the summary emails due this hour");
 			assert.equal(typeof domains.checked, "number", "and the verified domains due for their daily look at DNS");
@@ -553,6 +554,46 @@ describe("what alerts", () => {
 			} finally {
 				for (const item of added) fake.state.domains.delete(item.id);
 			}
+		});
+	});
+
+	test("each hour, the warnings and errors Tatami opened lately reach Telegram once each, with no full address, and nothing without its key", async () => {
+		const TATAMI = { TATAMI_API_KEY: "tatami-test-key-0123456789", TATAMI_TEAM_ID: "880" };
+		const now = new Date();
+		const ago = (hours) => new Date(now.getTime() - hours * HOUR).toISOString();
+		let answer = () => ({
+			alerts: [
+				{ id: 9001, title: "Yahoo deferrals over 10%", message: "Yahoo deferred 412 emails, like reader.one@example.org's", severity: "error", created_at: ago(0.5) },
+				{ id: 9002, title: "Spamhaus listing", message: "203.0.113.9 is listed", severity: "warning", created_at: ago(1.5) },
+				{ id: 9003, title: "Weekly digest", message: "All good", severity: "info", created_at: ago(0.2) },
+				{ id: 9004, title: "Old alert", message: "Seen before", severity: "error", created_at: ago(30) },
+			],
+			next_before_id: null,
+		});
+		const requests = [];
+		mockService("https://tatamimonitor.com/api/v1/", (url, init) => {
+			requests.push({ url: String(url), authorization: new Headers(init.headers).get("authorization") });
+			return answer();
+		});
+
+		assert.deepEqual(await m.tatami.relayTatamiAlerts({ env: { TATAMI_API_KEY: "", TATAMI_TEAM_ID: "880" } }), { skipped: "not configured" });
+		assert.deepEqual(await m.tatami.relayTatamiAlerts({ env: { ...TATAMI, TATAMI_TEAM_ID: "../880" } }), { skipped: "not configured" });
+		assert.equal(requests.length, 0);
+
+		await withEnv({ ...TELEGRAM, ...TATAMI }, async () => {
+			const before = telegramMessages.length;
+			assert.deepEqual(await m.tatami.relayTatamiAlerts({ now }), { relayed: 2 });
+			assert.deepEqual(requests.at(-1), { url: "https://tatamimonitor.com/api/v1/teams/880/alerts?status=active&limit=200", authorization: `Bearer ${TATAMI.TATAMI_API_KEY}` });
+			const sent = telegramMessages.slice(before);
+			assert.deepEqual(firstLines(sent).sort(), ["<b>MailCheap</b> · Tatami: Spamhaus listing", "<b>MailCheap</b> · Tatami: Yahoo deferrals over 10%"]);
+			assert.ok(sent.every(({ text }) => !text.includes("reader.one@")), "no full address leaves");
+			assert.ok(await m.Alert.exists({ accountId: null, key: "tatami:9001" }), "on the admin page too");
+
+			assert.deepEqual(await m.tatami.relayTatamiAlerts({ now }), { relayed: 2 });
+			assert.equal(telegramMessages.length, before + 2, "an hour later, once each still");
+
+			answer = () => new Response("Unauthorized", { status: 401 });
+			assert.deepEqual(await m.tatami.relayTatamiAlerts({ now }), { error: "Tatami answered 401" });
 		});
 	});
 

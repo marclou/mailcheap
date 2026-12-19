@@ -170,8 +170,9 @@ test("only admins give or end a free plan: anyone else gets a 404 and nothing ch
 
 test("a free plan opens what a paid one does: its limits, a tenant, the shared address, and the API and MCP report it", async () => {
 	const user = await customer("free@example.com", "free-news");
-	assert.equal((await load(user)).ses?.provisionedAt, undefined);
-	assert.equal((await m.Newsletter.findOne({ accountId: user.accountId }).lean()).sharedSender, undefined, "nothing before a plan");
+	const before = await m.Newsletter.findOne({ accountId: user.accountId }).lean();
+	assert.equal(before.sharedSender.domain, "free-news.mailcheapmail.com", "the shared address is ready for tests before a plan");
+	assert.ok((await load(user)).ses?.provisionedAt, "and so is the tenant");
 	assert.equal((await createKey(user)).code, "subscription_required");
 
 	assert.equal((await give(user, { plan: "scale" })).ok, true);
@@ -185,7 +186,7 @@ test("a free plan opens what a paid one does: its limits, a tenant, the shared a
 	assert.equal(account.ses.tenantName, `mc-${user.accountId}`);
 	assert.ok(state.tenants.has(`mc-${user.accountId}`), "the tenant is at the email provider");
 	const newsletter = await m.Newsletter.findOne({ accountId: user.accountId }).lean();
-	assert.equal(newsletter.sharedSender.domain, "free-news.mailcheapmail.com", "the newsletter set up before gets its shared address");
+	assert.equal(newsletter.sharedSender.domain, "free-news.mailcheapmail.com", "the shared address stays");
 
 	const { key } = await createKey(user);
 	const billing = await callApi("GET", "/api/v1/billing", { key });
@@ -273,7 +274,8 @@ test("ending a free plan stops sending at once and keeps the data; ending it aga
 	assert.ok(account.comp.until <= new Date(), "it ends now");
 	assert.deepEqual([account.comp.plan, account.comp.by], ["pro", "admin@example.com"], "the record of it stays");
 	assert.equal(m.state.hasActiveSubscription(account), false);
-	assert.equal((await as(user, () => m.campaigns.sendTestCampaign(id))).code, "subscription_required");
+	assert.equal((await as(user, () => m.campaigns.sendCampaign(id, {}))).code, "subscription_required", "issues still need a plan");
+	assert.deepEqual(await as(user, () => m.campaigns.sendTestCampaign(id)), { ok: true }, "a few tests still go out without one");
 	assert.equal(await m.Contact.countDocuments({ accountId: user.accountId }), 1);
 	assert.equal(await m.Campaign.countDocuments({ accountId: user.accountId }), 1);
 	const newsletter = await m.Newsletter.findOne({ accountId: user.accountId }).lean();

@@ -319,7 +319,7 @@ describe("PostShiba domains", () => {
 			return output.setup.find(({ key }) => key === "dmarc").status;
 		}
 
-		assert.equal(await check(), "Recommended");
+		assert.equal(await check(), "Waiting for DNS");
 		txts.set("_dmarc.dmarc-parent.dev", [["v=DMARC1; p=quarantine; ", "rua=mailto:reports@dmarc-parent.dev"]]);
 		assert.equal(await check(), "Found on dmarc-parent.dev", "the parent's record covers its subdomains");
 		txts.set("_dmarc.mail.dmarc-parent.dev", [["v=DMARC1; p=none;"], ["v=DMARC1; p=reject;"]]);
@@ -330,7 +330,7 @@ describe("PostShiba domains", () => {
 		assert.equal(await check(), "Found", "the resolver failed: nothing changes");
 		txts.delete("_dmarc.mail.dmarc-parent.dev");
 		txts.delete("_dmarc.dmarc-parent.dev");
-		assert.equal(await check(), "Recommended");
+		assert.equal(await check(), "Waiting for DNS", "not verified yet");
 		assert.deepEqual((await m.Domain.findOne({ accountId: user.accountId, _id }).lean()).dmarc, { status: "missing" });
 	});
 
@@ -352,6 +352,7 @@ describe("PostShiba domains", () => {
 
 		// PostShiba sends once DKIM is in: the return path can verify at a later round of its own checks.
 		Object.assign(atPostshiba, { dkim_status: "verified", sending_allowed: true });
+		txts.set("_dmarc.refresh.dev", [["v=DMARC1; p=none;"]]);
 		await checkedLongAgo();
 		assert.deepEqual(await as(user, () => m.domains.checkDomainAction(String(_id))), { ok: true, verified: true });
 		assert.equal(await returnPathStatus(), "Waiting for DNS");
@@ -450,7 +451,13 @@ describe("PostShiba sending", () => {
 		assert.match(body.headers["List-Unsubscribe"], /\/api\/unsubscribe\?token=/);
 		assert.equal(body.headers["List-Unsubscribe-Post"], "List-Unsubscribe=One-Click");
 		assert.equal(body.headers["Feedback-ID"], `${id}:mc-${user.accountId}:test:mailcheap`, "PostShiba writes its own in its place, led by the same mc-<accountId>");
-		assert.deepEqual(body.unique_args, { account_id: String(user.accountId), message_id: String(message._id), kind: "test", campaign_id: id });
+		assert.deepEqual(body.unique_args, {
+			account_id: String(user.accountId),
+			message_id: String(message._id),
+			kind: "test",
+			campaign_id: id,
+			category: "test",
+		});
 		assert.ok(response.message_id);
 		assert.equal(message.providerMessageId, undefined, "the Message-ID /sends answers with isn't the id PostShiba's events carry");
 		assert.equal(message.status, "sent");
@@ -501,7 +508,7 @@ describe("PostShiba sending", () => {
 		assert.equal(body.template_dialect, "Static");
 		assert.match(body.content.html_body, /Hello \{\{ name \}\}/, "a {{ stays as written");
 		const args = JSON.parse(body.content.headers["X-Capsule-Unique-Args"]);
-		assert.deepEqual(Object.keys(args).sort(), ["account_id", "campaign_id", "kind", "message_id"]);
+		assert.deepEqual(Object.keys(args).sort(), ["account_id", "campaign_id", "category", "kind", "message_id"]);
 		assert.equal(args.account_id, String(user.accountId));
 		assert.equal(args.kind, "campaign");
 		assert.ok(await m.Message.exists({ accountId: user.accountId, _id: args.message_id, status: "sent" }));
@@ -920,20 +927,22 @@ describe("the shared address on PostShiba", () => {
 		assert.equal((await m.Newsletter.findOne({ accountId: user.accountId }).lean()).sharedSender.verified, true);
 	});
 
-	test("a newsletter set up before the plan gets nothing at PostShiba or in DNS, then its subdomain when the plan starts", async () => {
+	test("a newsletter set up before the plan already has its subdomain at PostShiba, so tests can go out", async () => {
 		const user = await signIn("ps-early@example.com");
 		const before = { tenants: fake.state.tenants.size, domains: fake.state.domains.size, records: dnsRecords.size };
 		await createNewsletter(user, "ps-early");
 		let newsletter = await m.Newsletter.findOne({ accountId: user.accountId }).lean();
 		assert.equal(newsletter.fromEmail, "hello@ps-early.mailcheapmail.com");
-		assert.equal(newsletter.sharedSender?.domain, undefined);
-		assert.deepEqual({ tenants: fake.state.tenants.size, domains: fake.state.domains.size, records: dnsRecords.size }, before);
+		assert.equal(newsletter.sharedSender.domain, "ps-early.mailcheapmail.com", "ready without a plan");
+		assert.equal(newsletter.sharedSender.dnsRecordIds.length, 3);
+		assert.ok(fake.state.tenants.size > before.tenants);
+		assert.ok(fake.state.domains.size > before.domains);
+		assert.ok(dnsRecords.size > before.records);
+		assert.equal(fake.state.domains.get(newsletter.sharedSender.providerDomainId).tenant_id, (await loadAccount(user)).postshiba.tenantId);
 
 		await m.billing.applySubscription(await loadAccount(user), subscription("ps-early"));
 		newsletter = await m.Newsletter.findOne({ accountId: user.accountId }).lean();
-		assert.equal(newsletter.sharedSender.domain, "ps-early.mailcheapmail.com");
-		assert.equal(fake.state.domains.get(newsletter.sharedSender.providerDomainId).tenant_id, (await loadAccount(user)).postshiba.tenantId);
-		assert.equal(newsletter.sharedSender.dnsRecordIds.length, 3);
+		assert.equal(newsletter.sharedSender.domain, "ps-early.mailcheapmail.com", "the plan keeps the same address");
 	});
 
 	test("a setup that failed is done again by the next send, which waits until PostShiba finds the records", async () => {

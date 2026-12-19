@@ -65,6 +65,14 @@ test("complaints from new form signups only pause, past the block level too, and
 	assert.match(getAccountRateProblem({ sent: 100, complained: 4, signupComplained: 4 }).reason, /, from contacts who signed up through your form in the last 3 days\. Nothing is paused/);
 });
 
+test("bounced signup emails to new form signups only pause, past the block level too; other bounces still block", () => {
+	assert.deepEqual(judgeRates({ sent: 20, bounced: 12, signupBounced: 12 }), { level: "pause", metric: "bounce", rate: 0.6, limit: 0.05, isFromSignups: true });
+	assert.equal(level({ sent: 100, bounced: 12, signupBounced: 2 }), "block", "10 from anyone else");
+	assert.equal(level({ sent: 100, bounced: 12, signupBounced: 3, complained: 4, signupComplained: 4 }), "pause", "neither blocks");
+	assert.equal(level({ sent: 100, bounced: 12, signupBounced: 12, complained: 4 }), "block", "the complaints still do");
+	assert.match(getAccountRateProblem({ sent: 20, bounced: 12, signupBounced: 12 }).reason, /^Bounce rate of 60\.00% .*, from contacts who signed up through your form in the last 3 days\. Nothing is paused/);
+});
+
 test("unsubscribes: 20 at least to pause over 2%, and never more than a pause", () => {
 	assert.equal(level({ sent: 500, unsubscribed: 19 }), null, "19 unsubscribes, at 3.8%");
 	assert.equal(level({ sent: 900, unsubscribed: 20 }), "pause", "20 unsubscribes at 2.22%");

@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import { after, afterEach, before, test } from "node:test";
+import mongoose from "mongoose";
 import { createConfirmToken } from "../lib/confirmation.js";
 import { LIMITS } from "../lib/config.js";
-import { activate, anonymous, as, callApi, catchRedirect, confirmFromPage, form, platformEmails, signIn, startTestApp, withEnv } from "./helpers/app.mjs";
+import { getAccountRateProblem } from "../lib/sending-rules.js";
+import { activate, anonymous, as, callApi, catchRedirect, confirmFromPage, form, platformEmails, signIn, signupForm, startTestApp, withEnv } from "./helpers/app.mjs";
 import { runWithRequest } from "./stubs/next-headers.mjs";
 import { flushAfter } from "./stubs/next-server.mjs";
 import { published } from "./stubs/qstash.mjs";
@@ -92,7 +94,7 @@ const SIGNUPS = {
 	},
 	"website form": async (user, email) => {
 		const done = await runWithRequest({ headers: { "x-forwarded-for": `192.0.2.${++visitor}` } }, () =>
-			m.archive.subscribe(null, form({ newsletter: user.slug, email }))
+			m.archive.subscribe(null, signupForm({ newsletter: user.slug, email }))
 		);
 		assert.equal(done.ok, true, JSON.stringify(done));
 	},
@@ -117,6 +119,7 @@ const loadReview = async (user) => (await m.Newsletter.findOne({ accountId: user
 const loadContact = (user, email) => m.Contact.findOne({ accountId: user.accountId, newsletterId: user.newsletterId, email }).lean();
 const countEmails = (user, kind, email) => m.Message.countDocuments({ accountId: user.accountId, kind, email });
 const emailsTo = (to, since) => platformEmails.slice(since).filter((email) => [email.to].flat().includes(to) && email.subject.startsWith("[MailCheap]"));
+const loadHold = async (user) => (await m.Newsletter.findOne({ accountId: user.accountId, _id: user.newsletterId }).lean()).signupHold;
 const releaseJobs = (user) => published.filter(({ url, body }) => url.endsWith("/api/jobs/release-signups") && body?.newsletterId === user.newsletterId);
 
 // The latest run of the job that sends what waited.
@@ -136,6 +139,11 @@ before(async () => {
 		admin: await import("../app/admin/actions.js"),
 		mcpRoute: await import("../app/mcp/route.js"),
 		holds: await import("../lib/signup-holds.js"),
+		bounces: await import("../lib/signup-bounces.js"),
+		events: await import("../lib/email-events.js"),
+		health: await import("../lib/account-health.js"),
+		sendingHolds: await import("../lib/sending-holds.js"),
+		Account: (await import("../models/Account.js")).default,
 		siteExtensions: (await import("@/lib/site-extensions")).siteExtensions,
 		Alert: (await import("../models/Alert.js")).default,
 		Contact: (await import("../models/Contact.js")).default,
@@ -296,14 +304,14 @@ test("get_newsletter shows the plan's signup email limits and what's left of the
 		(await callApi("GET", `/api/v1/newsletters/${user.slug}`, { key: user.key })).body.signupEmails,
 		(await callTool(user.key, "list_newsletters")).structuredContent.newsletters[0].signupEmails,
 	];
-	assert.deepEqual(await read(), Array(2).fill({ limit: 5, left: 5, confirmationsPerDay: 3, confirmationsLeft: 3 }));
+	assert.deepEqual(await read(), Array(2).fill({ limit: 5, left: 5, confirmationsPerDay: 3, confirmationsLeft: 3, held: null }));
 
 	for (const index of [1, 2]) await signUp("REST API", user, `room${index}@example.org`);
-	assert.deepEqual(await read(), Array(2).fill({ limit: 5, left: 3, confirmationsPerDay: 3, confirmationsLeft: 1 }), "reading takes none");
+	assert.deepEqual(await read(), Array(2).fill({ limit: 5, left: 3, confirmationsPerDay: 3, confirmationsLeft: 1, held: null }), "reading takes none");
 	await signUp("REST API", user, "room3@example.org");
 	await signUp("REST API", user, "room4@example.org");
 	assert.equal(await countEmails(user, "confirmation", "room4@example.org"), 0);
-	assert.deepEqual(await read(), Array(2).fill({ limit: 5, left: 2, confirmationsPerDay: 3, confirmationsLeft: 0 }));
+	assert.deepEqual(await read(), Array(2).fill({ limit: 5, left: 2, confirmationsPerDay: 3, confirmationsLeft: 0, held: null }));
 });
 
 test("without the review, or with it switched off, signup emails go out as before", async () => {
@@ -317,4 +325,137 @@ test("without the review, or with it switched off, signup emails go out as befor
 	await signUp("REST API", switchedOff, "api@example.org");
 	assert.equal(await countEmails(switchedOff, "welcome", "api@example.org"), 1);
 	assert.deepEqual([calls.length, releaseJobs(switchedOff).length], [0, 0], "nothing to look at");
+});
+
+// Signups a bot typed into a form: their emails bounce, which never blocks the account, and past LIMITS.signupBounces the
+// next ones wait for an admin (lib/signup-bounces.js).
+async function bounce(user, email) {
+	const message = await m.Message.findOne({ accountId: user.accountId, email, kind: { $in: ["confirmation", "welcome"] } }).lean();
+	await m.events.handleEmailEvent({
+		accountId: String(user.accountId),
+		messageId: String(message._id),
+		email,
+		emails: [email],
+		type: "bounce",
+		bounce: "hard",
+		reason: "550 5.1.1 No such user",
+	});
+}
+
+test("once many confirmation emails to a newsletter's form signups bounce, the next ones wait for an admin, who deletes them; the account goes on", async () => {
+	m.siteExtensions.senderReview = null;
+	const user = await customer("bot-signups@example.com", { requireConfirmation: true });
+	await signUp("website form", user, "earlier@example.org");
+	const bots = Array.from({ length: 6 }, (_, index) => `made-up${index}@example.org`);
+	for (const email of bots) await signUp("website form", user, email);
+	assert.equal(await m.Message.countDocuments({ accountId: user.accountId, kind: "confirmation", recentSignup: true }), 7);
+
+	for (const email of bots.slice(0, 4)) await bounce(user, email);
+	assert.equal(await loadHold(user), undefined, "4 bounces are too few");
+	const before = platformEmails.length;
+	await bounce(user, bots[4]);
+	const hold = await loadHold(user);
+	assert.deepEqual([hold.sent, hold.bounced], [7, 5]);
+	assert.equal((await m.Account.findById(user.accountId).lean()).status, "active");
+	const [held] = emailsTo(user.email, before);
+	assert.match(held.subject, /Signup emails in review/);
+	assert.match(held.text ?? held.html, /5 of the last 7 confirmation and welcome emails to people who signed up on bot-signups news's forms bounced/);
+	assert.ok(await m.Alert.exists({ accountId: null, key: `signup-bounces:${user.newsletterId}` }), "the admins hear of it");
+
+	await signUp("website form", user, "next-bot@example.org");
+	assert.equal(await countEmails(user, "confirmation", "next-bot@example.org"), 0, "a form signup's email waits");
+	assert.ok((await loadContact(user, "next-bot@example.org")).signupHeldAt);
+	await signUp("website form", user, "earlier@example.org");
+	assert.ok((await loadContact(user, "earlier@example.org")).signupHeldAt, "a script typing an earlier signup's address again");
+	await signUp("REST API", user, "api@example.org");
+	assert.equal(await countEmails(user, "confirmation", "api@example.org"), 1, "what the API adds is the account's own doing");
+	const reader = await m.Contact.create({
+		accountId: user.accountId,
+		newsletterId: user.newsletterId,
+		email: "confirmed@example.org",
+		status: "pending",
+		formSignupAt: new Date(),
+	});
+	assert.deepEqual((await confirmFromPage(createConfirmToken({ contactId: reader._id, newsletterId: user.newsletterId }))).body, { ok: true });
+	await flushAfter();
+	assert.equal((await loadContact(user, "confirmed@example.org")).signupHeldAt, undefined, "a confirmed address isn't made up");
+	assert.deepEqual(await m.holds.releaseSignupEmails({ accountId: user.accountId, newsletterId: user.newsletterId }), {
+		released: 0,
+		isWaiting: true,
+		held: "bounces",
+	});
+
+	const { since, ...shown } = (await callApi("GET", `/api/v1/newsletters/${user.slug}`, { key: user.key })).body.signupEmails.held;
+	assert.deepEqual(shown, { reason: "bounces", from: "form", sent: 7, bounced: 5, confirmed: 0, provider: null, waiting: 2 });
+	assert.equal(since, hold.at.toISOString());
+	const holds = await m.sendingHolds.findSendingHolds({ _id: user.accountId }, { _id: new mongoose.Types.ObjectId(user.newsletterId) });
+	assert.deepEqual(
+		{ ...holds.signups, since: undefined },
+		{ since: undefined, reason: "bounces", from: "form", sent: 7, bounced: 5, confirmed: 0, provider: null, waiting: 2 },
+		"the overview's card"
+	);
+
+	await assert.rejects(as(user, () => m.admin.endSignupHoldAction(user.newsletterId, { send: true })), "only an admin decides");
+	const beforeDecision = platformEmails.length;
+	assert.deepEqual(await as(admin, () => m.admin.endSignupHoldAction(user.newsletterId)), { ok: true, deleted: 1 });
+	assert.equal(await loadHold(user), undefined);
+	assert.equal(await loadContact(user, "next-bot@example.org"), null, "a made-up address left on the list would bounce the next issue");
+	const earlier = await loadContact(user, "earlier@example.org");
+	assert.deepEqual([earlier.status, earlier.signupHeldAt], ["pending", undefined], "a contact from before stays, without the email");
+	assert.equal(await countEmails(user, "confirmation", "earlier@example.org"), 1);
+	assert.match(emailsTo(user.email, beforeDecision)[0].subject, /Signup emails are back on/);
+
+	await signUp("website form", user, "reader@example.org");
+	assert.equal(await countEmails(user, "confirmation", "reader@example.org"), 1, "the next ones go as usual");
+	await bounce(user, bots[5]);
+	assert.equal(await loadHold(user), undefined, "bounces from before the decision don't count again");
+	assert.deepEqual(await as(admin, () => m.admin.endSignupHoldAction(user.newsletterId)), { error: "Nothing waits for a review here" });
+});
+
+test("an admin who sends the held signups' emails sends them all", async () => {
+	m.siteExtensions.senderReview = null;
+	const user = await customer("held-signups-sent@example.com", { requireConfirmation: true });
+	await m.Newsletter.updateOne({ accountId: user.accountId, _id: user.newsletterId }, { $set: { signupHold: { at: new Date(), sent: 6, bounced: 5 } } });
+	await signUp("website form", user, "person@example.org");
+	assert.equal(await countEmails(user, "confirmation", "person@example.org"), 0);
+	assert.deepEqual(await as(admin, () => m.admin.endSignupHoldAction(user.newsletterId, { send: true })), { ok: true, deleted: 0 });
+	await runRelease(user);
+	assert.equal(await countEmails(user, "confirmation", "person@example.org"), 1);
+});
+
+test("the hold counts form signups' bounced emails over the last day, past 20% and 5 bounces, on MailCheap Cloud only", async () => {
+	const user = await customer("signup-bounce-levels@example.com", { requireConfirmation: true });
+	const accountId = new mongoose.Types.ObjectId(String(user.accountId));
+	const newsletterId = new mongoose.Types.ObjectId(user.newsletterId);
+	let index = 0;
+	const add = (count, fields) =>
+		m.Message.insertMany(
+			Array.from({ length: count }, () => ({
+				accountId,
+				newsletterId,
+				contactId: new mongoose.Types.ObjectId(),
+				email: `level${++index}@example.org`,
+				kind: "confirmation",
+				status: "sent",
+				sentAt: new Date(),
+				recentSignup: true,
+				...fields,
+			}))
+		);
+	const check = () => m.bounces.checkSignupBounces({ accountId, newsletterId });
+	await add(5, { status: "bounced", bouncedAt: new Date() });
+	await add(20);
+	await add(10, { status: "bounced", bouncedAt: new Date(), recentSignup: undefined });
+	await add(10, { status: "bounced", bouncedAt: new Date(), sentAt: new Date(Date.now() - 25 * 60 * 60 * 1000) });
+	await add(10, { status: "bounced", bouncedAt: new Date(), kind: "campaign" });
+	assert.equal(await check(), null, "5 of 25 is exactly 20%: the API's, older ones and campaigns' don't count");
+	await add(1, { status: "bounced", bouncedAt: new Date() });
+	assert.equal(await withEnv({ MAILCHEAP_CLOUD: "" }, check), null, "a self-hosted server's admins are its senders");
+	assert.deepEqual(await check(), { sent: 26, bounced: 6 });
+	assert.equal(await check(), null, "once");
+
+	const counts = await m.health.countRecentSends(accountId, new Date(Date.now() - 60 * 60 * 1000));
+	assert.deepEqual([counts.bounced, counts.signupBounced], [26, 6], "the account's check excuses only form signups' signup emails");
+	assert.equal(getAccountRateProblem(counts).level, "block", "20 others still block");
+	assert.equal(getAccountRateProblem({ ...counts, bounced: 6 }).level, "pause");
 });

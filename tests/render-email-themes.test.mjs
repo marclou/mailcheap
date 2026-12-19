@@ -78,6 +78,27 @@ test("an email on the left sits there on a wider screen, and nothing else about 
 	assert.match(render({ preset: "garden", emailAlign: '" onclick="alert(1)' }).html, /<tr><td align="center" style="padding:40px 24px;">/);
 });
 
+test("an rtl newsletter writes its emails right to left, with quotes and the top row flipped", () => {
+	const ltr = render(null);
+	assert.match(ltr.html, /<html lang="en">/);
+	assert.doesNotMatch(ltr.html, /\sdir=/);
+	assert.doesNotMatch(ltr.html, /text-align:right/);
+	const rtl = render(
+		{ preset: "mailcheap", textDirection: "rtl" },
+		{ author: { name: "Dana", imageUrl: "https://cdn.example.com/dana.jpg" } }
+	);
+	assert.match(rtl.html, /<html lang="en" dir="rtl">/);
+	assert.match(rtl.html, /<body class="email-page"[^>]*dir="rtl"/);
+	assert.match(rtl.html, /class="body" dir="rtl" style="text-align:right;"/);
+	assert.match(rtl.html, /\.body blockquote \{ margin: 0 0 16px; padding-right: 16px; border-right: 3px solid/);
+	assert.match(rtl.html, /align="right" valign="middle" style="font-size:14px;line-height:24px;">[\s\S]*By Dana/);
+	assert.match(rtl.html, /align="left" valign="middle"[\s\S]*Read online/);
+	assert.match(rtl.html, /margin-left:8px/);
+	assert.match(rtl.html, /Unsubscribe/);
+	assert.equal(rtl.text, render(null, { author: { name: "Dana", imageUrl: "https://cdn.example.com/dana.jpg" } }).text);
+	assert.doesNotMatch(render({ preset: "garden", textDirection: 'rtl" onclick="alert(1)' }).html, /\sdir=/);
+});
+
 test("web fonts load from the app on screens only, and Outlook gets fonts it has", () => {
 	const { html } = render({ preset: "broadsheet" }, { fontBaseUrl: "https://mail.example.com" });
 	assert.match(html, /<style>\n@media screen \{ @font-face\{font-family:'MC Instrument Serif'/);

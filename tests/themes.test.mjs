@@ -132,6 +132,7 @@ test("the API gives the values in effect and what was changed", () => {
 		shadow: "lifted",
 		spacing: "comfortable",
 		emailAlign: "center",
+		textDirection: "ltr",
 	});
 	assert.deepEqual(getThemeSummary({ theme: { preset: "swiss", radius: "large" } }), {
 		id: "swiss",
@@ -229,6 +230,21 @@ test("emails can sit on the left, a choice like the others that the website neve
 	assert.equal(getThemeStyleSheet(resolveTheme(left)), getThemeStyleSheet(resolveTheme({ preset: "garden" })));
 });
 
+test("text direction is a theme choice: rtl reaches emails and the website, ltr stays the default", () => {
+	const rtl = { preset: "mailcheap", textDirection: "rtl" };
+	assert.deepEqual(normalizeTheme(rtl), rtl);
+	assert.deepEqual(normalizeTheme({ preset: "mailcheap", textDirection: "ltr" }), { preset: "mailcheap" }, "the preset's own");
+	assert.deepEqual(normalizeTheme({ preset: "garden", textDirection: "sideways" }), { preset: "garden" });
+	assert.deepEqual(mergeTheme(rtl, { textDirection: null }), { preset: "mailcheap" });
+	assert.deepEqual(mergeTheme(rtl, { preset: "swiss" }), { preset: "swiss" }, "another preset starts over");
+	assert.deepEqual(getThemeOutput(rtl).customized, ["textDirection"]);
+	assert.equal(getThemeOutput(rtl).textDirection, "rtl");
+	assert.equal(getEmailTheme(resolveTheme(null)).dir, "ltr");
+	assert.equal(getEmailTheme(resolveTheme(rtl)).dir, "rtl");
+	assert.match(getThemeStyleSheet(resolveTheme(rtl)), /body\{direction:rtl\}/);
+	assert.doesNotMatch(getThemeStyleSheet(resolveTheme({ preset: "garden" })), /direction/);
+});
+
 test("colors saved before themes had a dark palette, or sent as the API takes them, are the mode the theme is made for", () => {
 	assert.deepEqual(normalizeTheme({ preset: "garden", colors: { accent: "#ff0000" } }), { preset: "garden", lightColors: { accent: "#ff0000" } });
 	assert.deepEqual(normalizeTheme({ preset: "midnight", colors: { background: "#000000" } }), { preset: "midnight", darkColors: { background: "#000000" } });
@@ -286,6 +302,7 @@ test("a stored theme can't put CSS or markup of its own in a page: only hex colo
 		radius: "none;}",
 		shadow: "</style>",
 		emailAlign: 'left" onclick="alert(1)',
+		textDirection: 'rtl" onclick="alert(1)',
 		appearance: 'dark";alert(1);"',
 	};
 	assert.deepEqual(normalizeTheme(hostile), { preset: "garden" });

@@ -20,6 +20,7 @@ import {
 	jsonRequest,
 	platformEmails,
 	signIn,
+	signupForm,
 	startTestApp,
 } from "./helpers/app.mjs";
 import { flushAfter } from "./stubs/next-server.mjs";
@@ -29,27 +30,27 @@ import { sent as sesEmails } from "./stubs/ses.mjs";
 test("a blocked account's owner alert says what to fix for each source, except an admin's", () => {
 	assert.equal(
 		getFixHint("gmail"),
-		"To fix it: remove contacts who didn't sign up recently or never open, keep only people who agreed to get your emails, then we'll review. "
+		"To fix it: make dormant or remove contacts who didn't sign up recently or never open, keep only people who agreed to get your emails, then ask for a review on your contacts page."
 	);
 	assert.equal(
 		getFixHint("rates"),
-		"To fix it: remove contacts who bounce or complain, keep only people who agreed to get your emails, then we'll review. "
+		"To fix it: remove contacts who bounce or complain, keep only people who agreed to get your emails, then ask for a review on your contacts page."
 	);
 	assert.equal(
 		getFixHint("campaign"),
-		"To fix it: remove contacts from that send who didn't agree to get your emails or never open, keep only people who did, then we'll review. "
+		"To fix it: make dormant or remove contacts from that send who didn't agree to get your emails or never open, then ask for a review on your contacts page."
 	);
 	assert.equal(
 		getFixHint("automation"),
-		"To fix it: remove contacts from that automation who didn't agree to get your emails or never open, keep only people who did, then we'll review. "
+		"To fix it: make dormant or remove contacts from that automation who didn't agree to get your emails or never open, then ask for a review on your contacts page."
 	);
 	assert.equal(
 		getFixHint("slice"),
-		"To fix it: take out the new contacts you can't vouch for, keep only people who agreed to get your emails, then we'll review. "
+		"To fix it: take out the new contacts you can't vouch for, keep only people who agreed to get your emails, then ask for a review on your contacts page."
 	);
 	assert.equal(
 		getFixHint("trap"),
-		"To fix it: remove bought, scraped or old contacts, keep only people who agreed to get your emails, then we'll review. "
+		"To fix it: remove bought, scraped or old contacts, keep only people who agreed to get your emails, then ask for a review on your contacts page."
 	);
 	assert.equal(getFixHint("ses"), "We'll sort it out with the email provider. ");
 	assert.equal(getFixHint("postshiba"), "We'll sort it out with the email provider. ");
@@ -257,12 +258,12 @@ describe("what blocks an account", () => {
 		assert.ok(!toOwner.text.includes(hard.email), "the trap's address stays with the admins");
 		const planEnds = formatDate(getBlockedPlanEnd(account.billingPausedAt));
 		assert.ok(
-			toOwner.text.endsWith(
-				`Sending and imports are off, but you can still remove or unsubscribe contacts. Your plan isn't billed while it's blocked, and ends on ${planEnds} if it's still blocked then. To fix it: remove bought, scraped or old contacts, keep only people who agreed to get your emails, then we'll review. Chat with us to unblock it.\nhttp://localhost:3000${m.siteExtensions.supportChatPath ?? "/"}`
+			toOwner.text.includes(
+				`Sending and imports are off, but you can still clean your list: make contacts dormant, unsubscribe or remove them. Your plan isn't billed while it's blocked, and ends on ${planEnds} if it's still blocked then. To fix it: remove bought, scraped or old contacts, keep only people who agreed to get your emails, then ask for a review on your contacts page.\nhttp://localhost:3000/contacts`
 			),
 			toOwner.text
 		);
-		assert.ok(!toOwner.text.includes("hello@mailcheap.ai"), "the chat, not email");
+		assert.ok(!toOwner.text.includes("hello@mailcheap.ai"), "the contacts page, not email");
 	});
 
 	test("a spam trap a form signed up in the last days pauses its send instead, which its owner resumes, and the admin page shows it", async () => {
@@ -315,7 +316,7 @@ describe("what blocks an account", () => {
 
 	test("a contact a form signs up is a recent signup for 3 days; one an import or the API adds never is", async () => {
 		const user = await customer("recent-signups@example.com", { contacts: 1 });
-		assert.equal((await anonymous(() => m.archive.subscribe(null, form({ newsletter: user.slug, email: "visitor@recent-signups.example.org" })))).ok, true);
+		assert.equal((await anonymous(() => m.archive.subscribe(null, signupForm({ newsletter: user.slug, email: "visitor@recent-signups.example.org" })))).ok, true);
 		await flushAfter();
 		assert.equal((await callApi("POST", "/api/v1/contacts", { key: user.key, body: { newsletter: user.slug, email: "api@recent-signups.example.org" } })).status, 201);
 		await flushAfter();
@@ -446,7 +447,7 @@ describe("a blocked account", () => {
 		assert.equal(sesEmails.length, emailsBefore, "nothing reached the provider");
 	});
 
-	test("refuses imports, new contacts, schedules and other writes; reads, pausing, revoking, deletes and unsubscribes still work", async () => {
+	test("refuses imports, new contacts, schedules, bringing contacts back and other writes; reads, pausing, revoking and cleaning the list still work", async () => {
 		const user = await customer("blocked-writes@example.com", { contacts: 2 });
 		const signupsKey = (await as(user, () => m.apiKeys.createApiKey(null, form({ name: "Site", level: "signups" })))).key;
 		const id = await draft(user);
@@ -462,9 +463,10 @@ describe("a blocked account", () => {
 		const tomorrow = new Date(Date.now() + 86_400_000).toISOString();
 		assert.deepEqual(await as(user, () => m.campaigns.scheduleCampaign(id, { scheduledAt: tomorrow })), refused);
 		assert.deepEqual(await as(user, () => m.campaigns.saveCampaign(id, { subject: "Edited", body: "<p>Edited</p>" })), refused);
-		assert.deepEqual(await as(user, () => m.contacts.setContactStatus(String(keep._id), "dormant")), refused);
+		assert.deepEqual(await as(user, () => m.contacts.setContactStatus(String(keep._id), "dormant")), { ok: true });
+		assert.ok((await m.Contact.findOne({ accountId: user.accountId, _id: keep._id }).lean()).blockCleanupAt, "taken off during the block");
 		assert.deepEqual(await as(user, () => m.contacts.setContactStatus(String(keep._id), "active", true)), refused);
-		const formResult = await anonymous(() => m.archive.subscribe(null, form({ newsletter: user.slug, email: "visitor@example.org" })));
+		const formResult = await anonymous(() => m.archive.subscribe(null, signupForm({ newsletter: user.slug, email: "visitor@example.org" })));
 		assert.deepEqual(formResult, { error: "This newsletter is not taking signups" });
 
 		const signup = await callApi("POST", "/api/v1/contacts", { key: signupsKey, body: { newsletter: user.slug, email: "visitor@example.org" } });
@@ -494,7 +496,7 @@ describe("a blocked account", () => {
 		assert.equal(await m.Contact.countDocuments({ accountId: user.accountId }), 1);
 		const bulk = await callApi("POST", "/api/v1/contacts/status", {
 			key: user.key,
-			body: { newsletter: user.slug, contacts: [String(keep._id)], status: "dormant" },
+			body: { newsletter: user.slug, contacts: [String(keep._id)], status: "active" },
 		});
 		assertError(bulk, 403, "account_blocked");
 	});

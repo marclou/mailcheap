@@ -112,9 +112,14 @@ export default async function SegmentPage({ params, searchParams }) {
 							filters={{ ...filters, segmentId: id }}
 							total={total}
 							counts={counts}
-							contacts={contacts.map(({ _id, status, tags: contactTags }) => ({ id: String(_id), status, tags: contactTags ?? [] }))}
+							contacts={contacts.map(({ _id, status, ownerDormantAt, tags: contactTags }) => ({
+							id: String(_id),
+							status,
+							isOwnerDormant: Boolean(ownerDormantAt),
+							tags: contactTags ?? [],
+						}))}
 						>
-							<TableContacts contacts={contacts} fields={fields} />
+							<TableContacts contacts={contacts} fields={fields} account={account} />
 							<NavPages page={page} pageCount={pageCount} total={total} hrefFor={hrefFor} />
 						</ProviderContactSelection>
 					)}

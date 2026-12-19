@@ -1,8 +1,9 @@
 "use client";
 
 import { useRef, useState, useTransition } from "react";
-import { Copy, ExternalLink, Eye, GlobeOff, Loader2, MoreHorizontal, Pin, PinOff } from "lucide-react";
+import { Copy, ExternalLink, Eye, GlobeOff, Loader2, MoreHorizontal, Pin, PinOff, Trash2 } from "lucide-react";
 import { duplicateCampaign, toggleArchivePin } from "@/app/(app)/campaigns/actions";
+import DialogDiscardCampaign from "@/components/DialogDiscardCampaign";
 import DialogPreviewEmail from "@/components/DialogPreviewEmail";
 import DialogUnpublishCampaign from "@/components/DialogUnpublishCampaign";
 import { Button } from "@/components/ui/button";
@@ -18,8 +19,9 @@ import { useToastError } from "@/lib/use-toast-error";
 // A sent campaign's other actions: its page on the newsletter's website and its place there, the email as it went out,
 // and a copy to edit. pageUrl: only for an issue on the website. preview: the email for DialogPreviewEmail, only for an
 // issue that went out by email.
-export default function MenuReport({ id, subject, pageUrl, isPinned, isWebOnly, preview }) {
+export default function MenuReport({ id, subject, pageUrl, isPinned, isWebOnly, preview, canDiscardHold = false }) {
 	const [isPending, startTransition] = useTransition();
+	const [isDiscardOpen, setIsDiscardOpen] = useState(false);
 	const [isUnpublishOpen, setIsUnpublishOpen] = useState(false);
 	const [isPreviewOpen, setIsPreviewOpen] = useState(false);
 	const moreRef = useRef(null);
@@ -85,6 +87,15 @@ export default function MenuReport({ id, subject, pageUrl, isPinned, isWebOnly, 
 						<Copy />
 						Duplicate
 					</DropdownMenuItem>
+					{canDiscardHold && (
+						<>
+							<DropdownMenuSeparator />
+							<DropdownMenuItem variant="destructive" onSelect={() => setIsDiscardOpen(true)}>
+								<Trash2 />
+								Discard
+							</DropdownMenuItem>
+						</>
+					)}
 					{pageUrl && (
 						<>
 							<DropdownMenuSeparator />
@@ -96,6 +107,9 @@ export default function MenuReport({ id, subject, pageUrl, isPinned, isWebOnly, 
 					)}
 				</DropdownMenuContent>
 			</DropdownMenu>
+			{canDiscardHold && (
+				<DialogDiscardCampaign id={id} subject={subject} isHeld isOpen={isDiscardOpen} onOpenChange={setIsDiscardOpen} redirectTo="/campaigns" />
+			)}
 			{preview && (
 				<DialogPreviewEmail isOpen={isPreviewOpen} onOpenChange={setIsPreviewOpen} onCloseAutoFocus={returnFocus} {...preview} />
 			)}

@@ -5,10 +5,10 @@ import FormSubscribe from "@/components/FormSubscribe";
 import LinksSocial from "@/components/LinksSocial";
 import ScriptJsonLd from "@/components/ScriptJsonLd";
 import { loadArchiveAuthor } from "@/lib/archive-author";
-import { countReaders, getArchiveNewsletter, listArchiveIssues, toSubscribePitch } from "@/lib/archive-data";
+import { countReaders, getArchiveNewsletter, listArchiveIssues, toSubscribePitch, withIndexing } from "@/lib/archive-data";
 import { getArchiveUrls } from "@/lib/archive-hosts";
 import { getHomeSeo } from "@/lib/archive-seo";
-import { MIN_READERS_SHOWN, fillReaders, joinSentences } from "@/lib/reader-texts";
+import { getTextUnderForm } from "@/lib/reader-texts";
 import { cn } from "@/lib/utils";
 
 export const revalidate = 3600;
@@ -20,8 +20,8 @@ export function generateStaticParams() {
 export async function generateMetadata({ params }) {
 	const newsletter = await getArchiveNewsletter((await params).slug);
 	if (!newsletter) return {};
-	const author = await loadArchiveAuthor(newsletter);
-	return getHomeSeo(newsletter, undefined, author).metadata;
+	const [indexed, author] = await Promise.all([withIndexing(newsletter), loadArchiveAuthor(newsletter)]);
+	return getHomeSeo(indexed, undefined, author).metadata;
 }
 
 export default async function ArchivePage({ params }) {
@@ -69,11 +69,7 @@ export default async function ArchivePage({ params }) {
 						<FormSubscribe newsletter={pitch} />
 					</div>
 					<div style={{ "--stagger": 4 }} className="mt-4 flex flex-col items-center gap-4 animate-enter">
-						{readers >= MIN_READERS_SHOWN && (
-							<p className="text-sm text-muted-foreground tabular-nums">
-								{joinSentences(fillReaders(pitch.texts.join, readers), pitch.texts.free)}
-							</p>
-						)}
+						<p className="text-sm text-muted-foreground tabular-nums">{getTextUnderForm(pitch.texts, readers)}</p>
 						<LinksSocial links={newsletter.socialLinks} />
 					</div>
 				</div>

@@ -91,8 +91,8 @@ export default function AutomationsPage() {
 					<Link href={getHelpHref("newsletters", "confirm-signups")}>double opt-in</Link> on, when they confirm.
 				</li>
 				<li>
-					<strong>Gets a tag:</strong> when one contact gets the tag you pick, from the tags your contacts have or a new one, as you
-					add them or tag them on their page, or through the API. Imports and tagging many contacts at once never start it, so an
+					<strong>Gets a tag:</strong> when one contact gets the tag you pick: type part of its name to find it among the tags your
+					contacts have, or type a new one. It starts as you add them or tag them on their page, or through the API. Imports and tagging many contacts at once never start it, so an
 					automation never emails a whole list in one go.
 				</li>
 				<li>
@@ -121,7 +121,7 @@ export default function AutomationsPage() {
 					their path. Put a wait between them, like 2 days, to give people time to read it.
 				</li>
 				<li>
-					<strong>Has a tag</strong>, picked from your tags.
+					<strong>Has a tag</strong>, found by typing part of its name.
 				</li>
 				<li>
 					<strong>Is in a segment</strong>, one of yours.
@@ -138,7 +138,7 @@ export default function AutomationsPage() {
 			<p>An action changes the contact of each person who reaches it, then they go on to the next step. It does one of these:</p>
 			<ul>
 				<li>
-					<strong>Add a tag</strong>, picked from your tags or a new one. It starts the automations that start when someone gets
+					<strong>Add a tag</strong>, found by typing part of its name, or a new one. It starts the automations that start when someone gets
 					that tag: at the end of an onboarding series, a tag like &ldquo;onboarded&rdquo; can move people on to the next one.
 				</li>
 				<li>

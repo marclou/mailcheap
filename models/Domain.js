@@ -21,9 +21,10 @@ const domainSchema = new mongoose.Schema(
 		// The DMARC record found on the domain, or on the closest parent with one (lib/dmarc-rules.js).
 		dmarc: { status: { type: String }, host: { type: String } },
 		// MailCheap's own last look at the records (lib/domain-dns.js): each one proxied, different or missing. Any of
-		// them stops a verified domain from sending, whatever the provider says.
+		// them stops a verified domain from sending, whatever the provider says. stoppedAt: since when they do.
 		dns: {
 			checkedAt: { type: Date },
+			stoppedAt: { type: Date },
 			problems: { type: [{ _id: false, purpose: String, type: { type: String }, name: String, state: String }], default: undefined },
 		},
 		// The last check, which PostShiba's verification budget counts from, and the Domains page's last read, which doesn't.

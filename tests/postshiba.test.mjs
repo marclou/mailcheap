@@ -83,8 +83,19 @@ const message = { _id: "74f1a2b3c4d5e6f7a8b9c0d2", accountId: "64f1a2b3c4d5e6f7a
 
 test("campaigns are injected with the account and message in unique args, our unsubscribe headers and no templating", () => {
 	const uniqueArgs = getUniqueArgs(message);
-	assert.deepEqual(uniqueArgs, { account_id: message.accountId, message_id: message._id, kind: "campaign", campaign_id: message.campaignId });
-	assert.deepEqual(getUniqueArgs({ ...message, kind: "welcome", campaignId: undefined }), { account_id: message.accountId, message_id: message._id, kind: "welcome" });
+	assert.deepEqual(uniqueArgs, {
+		account_id: message.accountId,
+		message_id: message._id,
+		kind: "campaign",
+		campaign_id: message.campaignId,
+		category: "campaign",
+	});
+	assert.deepEqual(getUniqueArgs({ ...message, kind: "welcome", campaignId: undefined }), {
+		account_id: message.accountId,
+		message_id: message._id,
+		kind: "welcome",
+		category: "welcome",
+	});
 
 	const injected = buildInjectMessage({ email, uniqueArgs });
 	assert.equal(injected.envelope_sender, "hello@field-notes.mailcheapmail.com");
@@ -141,7 +152,13 @@ test("transactional emails go to POST /sends for the tenant", () => {
 		html: email.html,
 		text: email.text,
 		headers: email.headers,
-		unique_args: { account_id: message.accountId, message_id: message._id, kind: "test", campaign_id: message.campaignId },
+		unique_args: {
+			account_id: message.accountId,
+			message_id: message._id,
+			kind: "test",
+			campaign_id: message.campaignId,
+				category: "test",
+		},
 	});
 });
 

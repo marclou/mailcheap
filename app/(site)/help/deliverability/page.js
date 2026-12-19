@@ -2,7 +2,9 @@ import Link from "next/link";
 import ArticleHelp from "@/components/ArticleHelp";
 import LinkApp from "@/components/LinkApp";
 import { BLOCKED_PLAN_DAYS } from "@/lib/account-state";
-import { LIMITS, getEmailProviderId, isCloud } from "@/lib/config";
+import { BLOCK_CLEANUP_LOCK_DAYS, REACTIVATION_REVIEW } from "@/lib/block-cleanup-rules";
+import { NEVER_ENGAGED } from "@/lib/cleanup";
+import { FULL_MAILBOX, LIMITS, POSTMASTER, getEmailProviderId, isCloud } from "@/lib/config";
 import { formatCount, formatPercent } from "@/lib/format";
 import { getHelpHref, getHelpPageMetadata } from "@/lib/help";
 import { REVIEW_REPLY_HOURS } from "@/lib/review-reply";
@@ -18,8 +20,11 @@ export default function DeliverabilityPage() {
 			<h2 id="bounces">Bounces</h2>
 			<p>
 				A hard bounce means the address doesn&apos;t exist or can&apos;t receive email. The contact becomes bounced and never gets
-				another email, and MailCheap remembers the address for every sender for 180 days. A soft bounce, like a full mailbox, is
-				temporary and changes nothing.
+				another email, and MailCheap remembers the address for every sender for 180 days. An inbox its provider calls inactive or
+				disabled counts as a hard bounce too, and so does an address at a Microsoft 365 domain with no mailboxes left, once its
+				retries end. A soft bounce, like a full mailbox, is temporary and changes nothing, unless the
+				mailbox stays full: still full {FULL_MAILBOX.days} days after its first full bounce, with no email reaching it in between,
+				the contact becomes bounced.
 			</p>
 
 			<h2 id="complaints">Spam complaints</h2>
@@ -28,6 +33,14 @@ export default function DeliverabilityPage() {
 				Gmail only reports a spam rate for each sending domain, without naming anyone. Inboxes count complaints against you: Google asks
 				senders to stay under 0.1% and never reach 0.3%.
 			</p>
+			{isCloud() && (
+				<p>
+					Gmail reports a spam rate for each day of your emails, and {formatPercent(POSTMASTER.blockRate)} or more blocks your
+					account. Under {formatPercent(POSTMASTER.spareUnder)}, when at least {formatPercent(POSTMASTER.spareOpenRate)} of that
+					day&apos;s Gmail emails were opened, you get a warning instead, once every {formatCount(POSTMASTER.spareDays, "day")}:
+					another day at {formatPercent(POSTMASTER.blockRate)} or more in that time blocks it.
+				</p>
+			)}
 
 			<h2 id="refusals">Inbox refusals</h2>
 			<p>
@@ -100,15 +113,37 @@ export default function DeliverabilityPage() {
 				A form on a website takes whatever address someone types in, and a script can fill it in with strangers&apos; addresses. So
 				complaints and spam traps from people who signed up through your form in the last {formatCount(LIMITS.signupDays, "day")} only
 				pause your send, never block your account: check your form&apos;s latest signups, then resume. If many more come after
-				that, a person at MailCheap takes a look before the rest of it goes out.
+				that, a person at MailCheap takes a look before the rest of it goes out. Their bounced confirmation and welcome emails never
+				block your account either
+				{isCloud() && (
+					<>
+						: past a level, the next ones wait for a person at MailCheap instead (
+						<Link href={getHelpHref("website", "bot-signups")}>Signups from bots</Link>)
+					</>
+				)}
+				.
 			</p>
 			<p>
 				A blocked account stops every newsletter&apos;s sends, welcome and confirmation emails, imports, new contacts and its tracked
-				links. Your website stays online, and you can still pause and unschedule campaigns, and remove or unsubscribe contacts. Before
-				you ask to unblock it, remove contacts who didn&apos;t agree to get your emails, who bounce or who never open.{" "}
+				links. Your website stays online, and you can still pause and unschedule campaigns, and clean your list: mark contacts
+				dormant, unsubscribe or delete them, from the dashboard, the API or an AI assistant. Before you ask to unblock it, take off
+				contacts who didn&apos;t agree to get your emails, who bounce or who never open.
+			</p>
+			<p>
+				When bounces, complaints, a spam trap or Gmail&apos;s spam rate blocked it, the top of your{" "}
+				<LinkApp href="/contacts">contacts</LinkApp> page counts your active contacts who never opened, clicked or confirmed
+				anything and joined over {formatCount(NEVER_ENGAGED.days, "day")} ago. <strong>Mark them dormant</strong> stops issues to
+				them all at once. Then <strong>Ask for a review</strong>, with a note on what you changed if you like:{" "}
 				{isCloud()
-					? "Chat with us from the dashboard's banner: we review it and unblock it when it's safe."
-					: "An admin of this server unblocks it from the admin page."}
+					? "a person at MailCheap looks at what you cleaned and unblocks it when it's safe. Any other block is sorted out in the chat from the dashboard's banner."
+					: "an admin of this server looks at what you cleaned. Only an admin unblocks it, from the admin page."}
+			</p>
+			<p>
+				Contacts you take off your list while it&apos;s blocked stay off until {formatCount(BLOCK_CLEANUP_LOCK_DAYS, "day")} after
+				it&apos;s unblocked, even if you delete them and add them again. Before then, they only come back by signing up again and
+				confirming by email. After that, bring them back one at a time, with their word.{" "}
+				{isCloud() &&
+					`Within ${formatCount(REACTIVATION_REVIEW.days, "day")} of an unblock, bringing ${REACTIVATION_REVIEW.contacts} or more contacts back to active puts your sends in review before they go out.`}
 			</p>
 			{isCloud() && (
 				<p>

@@ -296,6 +296,12 @@ describe("own domains", () => {
 
 		state.identities.get("owner-mail.com").verified = true;
 		cnames.set("news.owner-mail.com", ["cname.mailcheap.ai"]);
+		assert.deepEqual(await as(user, () => m.domains.checkDomainAction(String(domain._id))), {
+			ok: true,
+			verified: false,
+			problem: "owner-mail.com has no DMARC record, which Gmail, Yahoo and Outlook require. Add the one on the Domains page.",
+		});
+		txts.set("_dmarc.owner-mail.com", [["v=DMARC1; p=none;"]]);
 		assert.deepEqual(await as(user, () => m.domains.checkDomainAction(String(domain._id))), { ok: true, verified: true });
 		assert.equal((await m.Newsletter.findOne({ accountId: user.accountId }).lean()).archiveHost, undefined, "a CNAME to MailCheap moves nothing");
 
@@ -369,6 +375,7 @@ describe("own domains", () => {
 		const user = await customer("folded-records@example.com", "folded-records");
 		txts.set("_dmarc.folded-records.com", [["v=DMARC1; p=none;"]]);
 		await addVerifiedDomain(user, "folded-records.com");
+		txts.set("_dmarc.open-records.com", [["v=DMARC1; p=none;"], ["v=DMARC1; p=reject;"]]);
 		await addVerifiedDomain(user, "open-records.com");
 		const cards = findAll(renderPage(await as(user, () => m.domainsPage.default())), ({ type }) => type === "section");
 		const card = (domain) => cards.find((section) => textOf(section).startsWith(domain));
@@ -380,7 +387,7 @@ describe("own domains", () => {
 		assert.equal(findAll(folded, ({ type }) => type === "table").length, 3, "each record is still there, with its Copy buttons");
 
 		const open = card("open-records.com");
-		assert.equal(findAll(open, ({ type }) => type === "details").length, 0, "without DMARC, its records stay out");
+		assert.equal(findAll(open, ({ type }) => type === "details").length, 0, "with two DMARC records, its records stay out");
 		assert.equal(findAll(open, ({ type }) => type === "table").length, 3);
 	});
 
@@ -529,7 +536,7 @@ describe("DNS records MailCheap looks at itself", () => {
 		const id = await draft(user);
 		answerDns("proxied-mail.com", "proxied");
 		// Its last look is over an hour old, so the test looks again.
-		await m.Domain.updateOne({ accountId: user.accountId, _id: domain._id }, { $set: { "dns.checkedAt": new Date(Date.now() - 2 * 3_600_000) } });
+		await m.Domain.updateOne({ accountId: user.accountId, _id: domain._id }, { $set: { verifiedAt: new Date(Date.now() - 3 * 3_600_000), "dns.checkedAt": new Date(Date.now() - 2 * 3_600_000) } });
 
 		const problem =
 			"proxied-mail.com's signature (DKIM) records are behind a proxy, which hides them from inboxes. On Cloudflare, set them to DNS only.";
@@ -544,7 +551,7 @@ describe("DNS records MailCheap looks at itself", () => {
 		const [card] = findAll(renderPage(await as(user, () => m.domainsPage.default())), ({ type }) => type === "section");
 		assert.deepEqual(
 			findAll(card, ({ type }) => type?.name === "TextStatus").map(({ props }) => props.label),
-			["Records need a fix", "Behind a proxy, set it to DNS only", "Found", "Recommended"],
+			["Records need a fix", "Behind a proxy, set it to DNS only", "Found", "Found"],
 			"the domain, then its signature, return path and DMARC"
 		);
 		assert.ok(textOf(card).includes("On Cloudflare, set each CNAME to DNS only (grey cloud)."));
@@ -578,7 +585,7 @@ describe("DNS records MailCheap looks at itself", () => {
 
 		answerDns("gone-mail.com", "missing");
 		answerDns("fresh-mail.com", "missing");
-		await m.Domain.updateOne({ accountId: user.accountId, _id: gone._id }, { $set: { "dns.checkedAt": new Date(Date.now() - 25 * 3_600_000) } });
+		await m.Domain.updateOne({ accountId: user.accountId, _id: gone._id }, { $set: { verifiedAt: new Date(Date.now() - 26 * 3_600_000), "dns.checkedAt": new Date(Date.now() - 25 * 3_600_000) } });
 		const result = await m.domainsLib.recheckDomains();
 		assert.ok(result.checked >= 1 && result.withProblems >= 1);
 		const problems = async (domain) => (await m.Domain.findOne({ accountId: user.accountId, domain }).lean()).dns.problems;
@@ -595,6 +602,71 @@ describe("DNS records MailCheap looks at itself", () => {
 			campaign.pauseReason,
 			"gone-mail.com's signature (DKIM) and return path records aren't in its DNS anymore. Add them back. Then click Check now on the Domains page."
 		);
+	});
+
+	test("a second DMARC record added after verification stops the domain at its daily look: the campaign pauses, its owner hears, and it sends once one is left", async () => {
+		const user = await customer("two-dmarc@example.com", "two-dmarc");
+		answerDns("two-dmarc.com", "found");
+		const domain = await addVerifiedDomain(user, "two-dmarc.com");
+		await saveFrom(user, "two-dmarc", "hi@two-dmarc.com");
+		await as(user, () => m.contacts.importContacts({ newsletterId: user.newsletterId, consent: true, rows: [{ email: "reader@example.org", status: "active" }] }));
+		const id = await draft(user);
+		assert.deepEqual(await as(user, () => m.campaigns.sendCampaign(id, {})), { ok: true });
+
+		// Another email service's setup adds its own record next to the one MailCheap asked for.
+		txts.set("_dmarc.two-dmarc.com", [["v=DMARC1; p=none;"], ["v=DMARC1; p=none; rua=mailto:rua@reports.example.net"]]);
+		await m.Domain.updateOne({ accountId: user.accountId, _id: domain._id }, { $set: { verifiedAt: new Date(Date.now() - 26 * 3_600_000), "dns.checkedAt": new Date(Date.now() - 25 * 3_600_000) } });
+		await m.domainsLib.recheckDomains();
+		assert.deepEqual((await m.Domain.findOne({ accountId: user.accountId, _id: domain._id }).lean()).dmarc, { status: "multiple", host: "two-dmarc.com" });
+		const problem = "two-dmarc.com has more than one DMARC record, so inboxes read none of them. Delete all but one.";
+		const [alert] = stoppedAlerts("two-dmarc.com");
+		assert.ok(alert.text.includes(problem));
+
+		const before = sent.length;
+		await runJobs();
+		assert.equal(sent.slice(before).filter(({ from }) => from === "hi@two-dmarc.com").length, 0, "nothing went out");
+		const campaign = await m.Campaign.findOne({ accountId: user.accountId, _id: id }).lean();
+		assert.deepEqual([campaign.status, campaign.pauseReason], ["paused", `${problem} Then click Check now on the Domains page.`]);
+
+		txts.set("_dmarc.two-dmarc.com", [["v=DMARC1; p=none;"]]);
+		assert.deepEqual(await as(user, () => m.domains.checkDomainAction(String(domain._id))), { ok: true, verified: true });
+		assert.equal(stoppedAlerts("two-dmarc.com").length, 1, "its owner heard once");
+	});
+
+	test("a domain in use whose broken DMARC record was found before it stopped sends: its owner hears at its next daily look, once, and again only after it sent in between", async () => {
+		const user = await customer("kept-dmarc@example.com", "kept-dmarc");
+		answerDns("kept-dmarc.com", "found");
+		const domain = await addVerifiedDomain(user, "kept-dmarc.com");
+		txts.set("_dmarc.kept-dmarc.com", [["v=DMARC1; p=none;"], ["v=DMARC1; p=reject;"]]);
+		const lookedAgo = async (hours) =>
+			m.Domain.updateOne(
+				{ accountId: user.accountId, _id: domain._id },
+				{ $set: { verifiedAt: new Date(Date.now() - 50 * 3_600_000), "dns.checkedAt": new Date(Date.now() - hours * 3_600_000) } }
+			);
+		// As it was kept before a broken DMARC record stopped a domain: already found, nobody told.
+		await m.Domain.updateOne({ accountId: user.accountId, _id: domain._id }, { $set: { dmarc: { status: "multiple", host: "kept-dmarc.com" } }, $unset: { "dns.stoppedAt": 1 } });
+		await lookedAgo(25);
+		await m.domainsLib.recheckDomains();
+		assert.equal(stoppedAlerts("kept-dmarc.com").length, 1);
+		const stoppedAt = (await m.Domain.findOne({ accountId: user.accountId, _id: domain._id }).lean()).dns.stoppedAt;
+		assert.ok(stoppedAt);
+
+		await lookedAgo(25);
+		await m.domainsLib.recheckDomains();
+		assert.equal(stoppedAlerts("kept-dmarc.com").length, 1, "still stopped: told once");
+		assert.equal((await m.Domain.findOne({ accountId: user.accountId, _id: domain._id }).lean()).dns.stoppedAt.getTime(), stoppedAt.getTime());
+
+		txts.set("_dmarc.kept-dmarc.com", [["v=DMARC1; p=none;"]]);
+		await lookedAgo(25);
+		await m.domainsLib.recheckDomains();
+		assert.equal((await m.Domain.findOne({ accountId: user.accountId, _id: domain._id }).lean()).dns.stoppedAt, undefined, "fixed");
+		txts.set("_dmarc.kept-dmarc.com", []);
+		await m.Alert.updateMany({ accountId: user.accountId }, { $set: { lastSentAt: new Date(Date.now() - 48 * 3_600_000) } });
+		await lookedAgo(25);
+		await m.domainsLib.recheckDomains();
+		const told = stoppedAlerts("kept-dmarc.com");
+		assert.equal(told.length, 2, "broken again after it could send");
+		assert.ok(told[1].text.includes("kept-dmarc.com has no DMARC record, which Gmail, Yahoo and Outlook require."));
 	});
 
 	test("a domain being set up says when a record is behind a proxy, and leaves the ones not there yet to its provider's status", async () => {

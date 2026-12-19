@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
 import { getEventPlan } from "../lib/email-event-rules.js";
 import { normalizePostshibaEvent } from "../lib/email-provider/postshiba-events.js";
-import { getDayStart, getGmailBatchStarts, getSenderPace } from "../lib/send-spread.js";
+import { getDayStart, getGmailBatchStarts, getMinuteOfDay, getSenderPace } from "../lib/send-spread.js";
 import { normalizeSesEvent } from "../lib/ses-event-mapping.js";
 import {
 	activate,
@@ -29,6 +29,10 @@ const TELEGRAM = { TELEGRAM_BOT_TOKEN: "123456:test-bot-token-never-logged", TEL
 const GMAIL_LIMIT =
 	"Gmail has detected an unusual rate of mail originating from your SPF domain [rp.why-readers-do-that.example.org      35]. To protect our users from spam, mail sent from your domain has been temporarily rate limited. For more information, go to  https://support.google.com/mail/?p=UnsolicitedRateLimitError to review our Bulk Email Senders Guidelines. abc123 - gsmtp";
 
+// Yahoo's and AOL's, as PostShiba's deferrals carry them.
+const YAHOO_LIMIT =
+	"421 4.7.0 [TSS04] Messages from 203.0.113.9 temporarily deferred due to unexpected volume or user complaints - 4.16.55.1; see https://postmaster.yahooinc.com/error-codes";
+
 const near = (actual, expected, why, tolerance = 60_000) => assert.ok(Math.abs(actual - expected) < tolerance, `${why ?? ""} ${actual} vs ${expected}`);
 
 test("only Gmail rate limiting a deferral backs a newsletter off, from PostShiba or SES", () => {
@@ -52,6 +56,24 @@ test("only Gmail rate limiting a deferral backs a newsletter off, from PostShiba
 		deliveryDelay: { delayType: "General", delayedRecipients: [{ emailAddress: "reader@example.org", diagnosticCode: `smtp; ${GMAIL_LIMIT}` }] },
 	});
 	assert.match(getEventPlan(ses).rateLimit, /Gmail has detected an unusual rate/);
+});
+
+test("Yahoo and AOL deferring for volume or complaints back a newsletter off too; Yahoo closing the connection or deferring the IP for good doesn't", () => {
+	const deferred = (reason, fields = {}) =>
+		getEventPlan(normalizePostshibaEvent({ event: "deferred", email: "reader@example.org", reason, sg_message_id: "abc", ...fields }));
+	const yahoo = deferred(YAHOO_LIMIT);
+	assert.deepEqual([yahoo.rateLimiter, yahoo.rateLimit.includes("[TSS04]")], ["yahoo", true]);
+	assert.equal(deferred("421 4.7.0 [TS01] Messages from 203.0.113.9 temporarily deferred due to user complaints").rateLimiter, "yahoo");
+	assert.equal(deferred("Gmail has detected an unusual rate of mail originating from your SPF domain. - gsmtp").rateLimiter, "gmail");
+	for (const reason of [
+		"421 4.7.0 [TSS09] All messages from 203.0.113.9 will be permanently deferred; Retrying will NOT succeed.",
+		"Recipient server: aol.com's mail server closed the connection while resetting the session. Retrying.",
+		"421 4.7.0 [TS03] Messages from 203.0.113.9 permanently deferred",
+	]) {
+		const plan = deferred(reason);
+		assert.deepEqual([plan.rateLimit, plan.rateLimiter], [null, null], reason);
+	}
+	assert.equal(getEventPlan(normalizePostshibaEvent({ event: "bounce", type: "blocked", email: "reader@example.org", reason: YAHOO_LIMIT })).rateLimit, null);
 });
 
 describe("a domain Gmail rate limits", () => {
@@ -210,14 +232,38 @@ describe("a domain Gmail rate limits", () => {
 		const batches = jobsTo(published.slice(resumedFrom), "send-batch");
 		assert.equal(batches.length, 16, "the 800 left");
 		assert.ok(batches.every(({ notBefore }) => notBefore * 1000 >= limitedAt + 6 * HOUR_MS - 60_000), "nothing goes before the 6 hours");
-		const pace = getSenderPace({ cap: 200, floor: 200, resumeAt: domain.restartAt }, { now: new Date(resumedAt), env: { MAILCHEAP_CLOUD: "true" } });
+		const pace = getSenderPace({ cap: 200, floor: 200, resumeAt: domain.restartAt, dayStart: domain.dayStart }, { now: new Date(resumedAt), env: { MAILCHEAP_CLOUD: "true" } });
 		const expected = getGmailBatchStarts(16, pace);
 		batches.forEach((batch, index) => near(batch.notBefore * 1000, expected[index] * 1000, `batch ${index}`));
-		const restartDay = getDayStart(domain.restartAt).getTime();
+		const restartDay = getDayStart(domain.restartAt, domain.dayStart).getTime();
 		const onDay = (day) => batches.filter(({ notBefore }) => Math.floor((notBefore * 1000 - restartDay) / DAY_MS) === day).length;
 		assert.ok(onDay(0) <= 4 && onDay(1) <= 8, "200 at most its first day, then twice its best");
 
 		assert.deepEqual(await resume(jobs[0]), { skipped: "campaign is sending" }, "a job late or twice does nothing");
+	});
+
+	test("a back-off ending more than 12 hours into its domain's day starts Gmail again at the next day's start, its other inboxes after the 6 hours", async () => {
+		const send = await setup("late-backoff@example.com", 1000);
+		await runBatches(send.batches.slice(0, 4));
+		const limitedAt = Date.now();
+		// Its day started 10 hours ago, so the 6 hours end 16 hours into it.
+		const dayStart = getMinuteOfDay(limitedAt - 10 * HOUR_MS);
+		await m.SenderDomain.updateOne({ accountId: send.accountId, domain: (await domainOf(send)).domain }, { $set: { dayStart } });
+		const from = published.length;
+		await defer(send, GMAIL_LIMIT);
+		const nextDay = getDayStart(limitedAt, dayStart).getTime() + DAY_MS;
+		const domain = await domainOf(send);
+		near(domain.restartAt.getTime(), nextDay, "its next day's start");
+		assert.deepEqual([domain.restartCap, domain.restartWhy], [200, "backoff"]);
+		const [job] = jobsTo(published.slice(from), "resume-send");
+		near(job.notBefore * 1000, limitedAt + 6 * HOUR_MS, "its sends go on after the 6 hours");
+		assert.match((await backoffAlert(send)).occurrences.at(-1).action, /then Gmail gets 200 of its emails from its next day's start, .+ UTC, and twice as many/);
+
+		const resumedFrom = published.length;
+		assert.equal((await resume(job)).resumed, true);
+		const batches = jobsTo(published.slice(resumedFrom), "send-batch");
+		assert.equal(batches.length, 16, "the 800 left, all at Gmail");
+		assert.ok(batches.every(({ notBefore }) => notBefore * 1000 >= nextDay - 60_000), "from its next day's start");
 	});
 
 	test("a send resumed early waits for the back-off, and pauses again if Gmail says it again, without a new alert", async () => {
@@ -259,6 +305,25 @@ describe("a domain Gmail rate limits", () => {
 		assert.deepEqual([moved.restartCap, moved.restartWhy], [200, "backoff"], "the back-off's day, under a new domain's 2,000");
 	});
 
+	test("a newsletter that moves to another domain after the hours, while its back-off waits for its next day's start, still waits for it", async () => {
+		const send = await setup("moved-before-restart@example.com", 1000);
+		await runBatches(send.batches.slice(0, 4));
+		const { domain } = await domainOf(send);
+		await m.SenderDomain.updateOne({ accountId: send.accountId, domain }, { $set: { dayStart: getMinuteOfDay(Date.now() - 10 * HOUR_MS) } });
+		await defer(send, GMAIL_LIMIT);
+		const { restartAt } = await domainOf(send, domain);
+		await m.SenderDomain.updateOne({ accountId: send.accountId, domain }, { $set: { backoffAt: new Date(Date.now() - 7 * HOUR_MS) } });
+		await addVerifiedDomain(send.user, "moved-before-restart.example.org");
+		await m.Newsletter.updateOne({ accountId: send.accountId, _id: send.newsletterId }, { $set: { fromEmail: "news@moved-before-restart.example.org" } });
+
+		const from = published.length;
+		assert.deepEqual(await as(send.user, () => m.campaigns.resumeCampaign(send.campaignId)), { ok: true });
+		const moved = await domainOf(send, "moved-before-restart.example.org");
+		near(moved.restartAt.getTime(), restartAt.getTime(), "its back-off's restart");
+		assert.deepEqual([moved.restartCap, moved.restartWhy], [200, "backoff"]);
+		assert.ok(jobsTo(published.slice(from), "send-batch").every(({ notBefore }) => notBefore * 1000 >= restartAt.getTime() - 60_000));
+	});
+
 	test("newsletters on one new domain share its Gmail pace and its back-off", async () => {
 		const user = await account("two-lists@example.com");
 		await addVerifiedDomain(user, "two-lists.example.org");
@@ -267,7 +332,8 @@ describe("a domain Gmail rate limits", () => {
 		const second = await sending(user, "second-list", 1200, { fromEmail: "second@two-lists.example.org", isWarm: false });
 		const startOf = ({ notBefore }) => (notBefore === undefined ? start : notBefore * 1000);
 		assert.ok(second.batches.every((batch) => startOf(batch) >= startOf(first.batches.at(-1))), "the second after the first one's emails");
-		const tomorrow = getDayStart(start).getTime() + DAY_MS;
+		const { dayStart } = await m.SenderDomain.findOne({ accountId: user.accountId }).lean();
+		const tomorrow = getDayStart(start, dayStart).getTime() + DAY_MS;
 		assert.ok([...first.batches, ...second.batches].filter((batch) => startOf(batch) < tomorrow).length <= 40, "2,000 between them today");
 		assert.equal(await m.SenderDomain.countDocuments({ accountId: user.accountId }), 1, "one pace for the domain");
 
@@ -304,6 +370,49 @@ describe("a domain Gmail rate limits", () => {
 		const from = published.length;
 		await defer(send, GMAIL_LIMIT);
 		assert.equal((await campaignOf(send)).status, "sending");
+		assert.equal(published.length, from);
+	});
+
+	test("Yahoo rate limiting a domain pauses its sends for 6 hours, then they go on at their pace; Yahoo's words from Gmail change nothing", async () => {
+		const send = await sending(await account("yahoo-limited@example.com"), "yahoo-limited", 1000, { readersAt: "yahoo.com" });
+		await runBatches(send.batches.slice(0, 4));
+		const before = { emails: platformEmails.length, telegram: telegramMessages.length, jobs: published.length };
+		const limitedAt = Date.now();
+		await defer(send, YAHOO_LIMIT, 19);
+		assert.equal((await campaignOf(send)).status, "sending", "19 of its 200 is Yahoo's queue");
+		await withEnv(TELEGRAM, () => defer(send, YAHOO_LIMIT, 1));
+
+		const paused = await campaignOf(send);
+		assert.deepEqual([paused.status, paused.pauseCode], ["paused", "rate_limited"]);
+		assert.match(paused.pauseReason, /^Yahoo asked to slow down, so this newsletter's sends wait 6 hours, then go on by themselves$/);
+		const domain = await domainOf(send);
+		near(domain.yahooBackoffAt.getTime(), limitedAt);
+		assert.deepEqual([domain.backoffAt, domain.restartAt, domain.restartCap], [undefined, undefined, undefined], "its Gmail pace stays as it was");
+		const jobs = published.slice(before.jobs);
+		assert.deepEqual(jobs.map(({ url }) => new URL(url).pathname), ["/api/jobs/resume-send"]);
+		near(jobs[0].notBefore * 1000, limitedAt + 6 * HOUR_MS);
+		assert.deepEqual(
+			platformEmails.slice(before.emails).map(({ to, subject }) => [to[0], subject]),
+			[["yahoo-limited@example.com", "[MailCheap] Campaign paused"]]
+		);
+		assert.equal(telegramMessages.length, before.telegram);
+		const alert = await m.Alert.findOne({ accountId: null, key: `yahoo-backoff:${send.newsletterId}` }).lean();
+		assert.match(alert.occurrences[0].detail, /Yahoo answered: .*\[TSS04\]/);
+
+		const resumedFrom = published.length;
+		assert.deepEqual(await as(send.user, () => m.campaigns.resumeCampaign(send.campaignId)), { ok: true });
+		await defer(send, YAHOO_LIMIT, 1);
+		const again = await campaignOf(send);
+		assert.deepEqual([again.status, again.pauseCode], ["paused", "rate_limited"], "Yahoo saying it again pauses a send resumed early");
+		const [job] = jobsTo(published.slice(resumedFrom), "resume-send");
+		near(job.notBefore * 1000, limitedAt + 6 * HOUR_MS, "until the back-off ends");
+		assert.equal((await m.Alert.findOne({ accountId: null, key: `yahoo-backoff:${send.newsletterId}` }).lean()).count, 1);
+
+		const atGmail = await setup("yahoo-words-at-gmail@example.com", 400);
+		await runBatches(atGmail.batches.slice(0, 2));
+		const from = published.length;
+		await defer(atGmail, YAHOO_LIMIT);
+		assert.equal((await campaignOf(atGmail)).status, "sending");
 		assert.equal(published.length, from);
 	});
 

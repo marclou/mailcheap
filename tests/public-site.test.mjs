@@ -197,6 +197,26 @@ describe("public pages", () => {
 		assert.equal(api.status, 401);
 	});
 
+	test("a path that's no page answers 404 without a session, while every page of the app leads to sign-in or opens", async () => {
+		for (const path of ["/this-does-not-exist", "/compare-4", "/docs-4", "/open-4", "/pricing/marketing", "/schedule", "/compare/nobody"]) {
+			assert.deepEqual(outcome(await visit(path)), { rewrite: "/_not-on-this-server" }, path);
+		}
+		const files = (await readdir(join(ROOT, "app"), { recursive: true })).filter((file) => /(^|\/)(page|route)\.js$/.test(file) && !file.startsWith("(site)/"));
+		const paths = files.map((file) => `/${file}`.replace(/\/(page|route)\.js$/, "").replace(/\/\([^)]+\)/g, "").replace(/\[[^\]]+\]/g, "x") || "/");
+		for (const path of paths) {
+			const result = outcome(await visit(path));
+			assert.ok(!result.rewrite?.startsWith("/_"), `${path} is a page of the app, not a 404`);
+			if (result.location) assert.match(result.location, /\/signin(\?|$)/, path);
+		}
+		const payout = "/affiliates/dashboard/payout";
+		assert.deepEqual(
+			outcome(await visit(payout)),
+			(await exists("app/affiliates/dashboard/page.js"))
+				? { status: 307, location: `http://localhost:3000/signin?next=${encodeURIComponent(payout)}` }
+				: { rewrite: "/_not-on-this-server" }
+		);
+	});
+
 	test("every docs page exists in app/(site)", async () => {
 		for (const { href } of m.docs.DOC_PAGES) assert.ok(await exists(`app/(site)${href}/page.js`), href);
 	});

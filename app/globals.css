@@ -772,7 +772,7 @@ html:has([data-campaign-steps], [data-automation-canvas], [data-website-editor])
     text-decoration-color: currentColor;
   }
   & :where(ul, ol) {
-    padding-left: 1.4em;
+    padding-inline-start: 1.4em;
   }
   & ul {
     list-style: disc;
@@ -782,7 +782,7 @@ html:has([data-campaign-steps], [data-automation-canvas], [data-website-editor])
   }
   & li {
     margin: 0.4em 0;
-    padding-left: 0.2em;
+    padding-inline-start: 0.2em;
   }
   & li::marker {
     color: var(--muted-foreground);
@@ -825,8 +825,8 @@ html:has([data-campaign-steps], [data-automation-canvas], [data-website-editor])
     margin: 0;
   }
   & blockquote {
-    padding-left: 1em;
-    border-left: 2px solid var(--border);
+    padding-inline-start: 1em;
+    border-inline-start: 2px solid var(--border);
     color: var(--muted-foreground);
   }
   /* Browsers paint marks bright yellow. */

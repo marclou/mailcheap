@@ -3,6 +3,7 @@
 import { isValidObjectId } from "mongoose";
 import { revalidatePath } from "next/cache";
 import { blockAccount, unblockAccount } from "@/lib/account-blocks";
+import { makeNeverEngagedDormant, releaseBlockCleanup } from "@/lib/block-cleanup";
 import { setLimitOverrides } from "@/lib/accounts";
 import { dismissAlertType, dismissAttention, getAttentionDetails } from "@/lib/admin-alerts";
 import { requireAdmin } from "@/lib/auth";
@@ -26,6 +27,7 @@ import { setDomainStart, startDomainOver } from "@/lib/sender-warmup";
 import { queueCampaign } from "@/lib/sending";
 import { endSendHold, releaseAccountHold, releaseSendHold, stopTrustingAccount, trustAccount } from "@/lib/sending-checks";
 import { serialize } from "@/lib/serialize";
+import { endSignupHold } from "@/lib/signup-bounces";
 import { siteExtensions } from "@/lib/site-extensions";
 import { normalizeEmail } from "@/lib/validation";
 
@@ -237,6 +239,17 @@ export async function releaseAccountHoldAction(accountId) {
 	return result;
 }
 
+// A newsletter's form signups' emails held after many bounced (lib/signup-bounces.js): sent (send), or the signups deleted
+// as a script's.
+export async function endSignupHoldAction(newsletterId, { send = false } = {}) {
+	const admin = await requireAdmin();
+	if (!isValidObjectId(newsletterId)) return { error: "Newsletter not found" };
+	const result = await endSignupHold({ newsletterId: String(newsletterId), admin, send: send === true });
+	revalidatePath("/admin");
+	revalidatePath(`/admin/newsletters/${newsletterId}`);
+	return result;
+}
+
 // An account whose sends no check or review holds for an admin again (lib/sending-checks.js): the ones waiting go on.
 export async function trustAccountAction(accountId) {
 	const admin = await requireAdmin();
@@ -286,6 +299,27 @@ export async function unblockAccountAction(accountId) {
 	}
 	console.info(`[admin] ${admin.email} unblocked account ${accountId}`);
 	revalidatePath("/admin");
+	return { ok: true };
+}
+
+// A blocked account's list cleaned for its owner: a newsletter's active contacts who never engaged become dormant.
+export async function cleanBlockedListAction(accountId, newsletterId) {
+	const admin = await requireAdmin();
+	if (!isValidObjectId(accountId) || !isValidObjectId(newsletterId)) return { error: "Account not found" };
+	const result = await makeNeverEngagedDormant({ accountId: String(accountId), newsletterId: String(newsletterId), admin });
+	if (result.error) return result;
+	console.info(`[admin] ${admin.email} made ${result.changed} contacts of account ${accountId} dormant`);
+	revalidatePath("/admin", "layout");
+	return result;
+}
+
+// The contacts an account's blocks took off its list can come back before their wait ends.
+export async function releaseBlockCleanupAction(accountId) {
+	const admin = await requireAdmin();
+	if (!isValidObjectId(accountId)) return { error: "Account not found" };
+	if (!(await releaseBlockCleanup(String(accountId)))) return { error: "Unblock it first" };
+	console.info(`[admin] ${admin.email} let account ${accountId}'s cleaned contacts come back`);
+	revalidatePath("/admin", "layout");
 	return { ok: true };
 }
 

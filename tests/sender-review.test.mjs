@@ -395,6 +395,75 @@ describe("before a newsletter's first issues", () => {
 		assert.deepEqual(emailsTo("approved-holds@example.com", emailsBefore).map(({ subject }) => subject), ["[MailCheap] Your newsletter is approved"]);
 	});
 
+	test("discarding the latest hold keeps the review and never promotes an older issue on approval", async () => {
+		const { user, id: older } = await hold("withdraw-latest@example.com");
+		const latest = await draft(user, "Instead");
+		await as(user, () => m.campaigns.sendCampaign(latest, {}));
+		const review = await loadReview(user);
+		assert.deepEqual(await as(user, () => m.campaigns.discardCampaign(latest)), { ok: true });
+		assert.deepEqual(await loadReview(user), review);
+		const discarded = await loadCampaign(user, latest);
+		assert.equal(discarded.status, "canceled");
+		assert.equal(discarded.pauseCode, "sender_review");
+		assert.equal(String(discarded.discarded.userId), String(user.userId));
+		assert.ok(discarded.discarded.at && discarded.heldAt);
+		const page = renderToStaticMarkup(await as(admin, () => m.adminPage({ params: Promise.resolve({ id: user.newsletterId }) })));
+		assert.doesNotMatch(page, /Goes out if you approve|Approve and send/);
+		assert.match(page, /Goes back to drafts if you approve/);
+		assert.match(page, /Canceled/);
+		assert.deepEqual(await as(admin, () => m.admin.approveSenderReviewAction(user.newsletterId)), { ok: true, released: 0, older: 1 });
+		assert.equal((await loadCampaign(user, older)).status, "draft");
+		assert.equal((await loadCampaign(user, latest)).status, "canceled");
+	});
+
+	test("a rejected sender can withdraw an unsent issue without undoing rejection or resuming an earlier send", async () => {
+		const { user, started, held } = await rejectWithIssues("withdraw-rejected@example.com");
+		const review = await loadReview(user);
+		assert.ok((await as(user, () => m.campaigns.discardCampaign(started))).error);
+		const campaign = await loadCampaign(user, held);
+		assert.deepEqual(await as(user, () => m.campaigns.discardCampaign(held)), { ok: true });
+		const canceled = (await m.adminStats.getCampaignForAdmin(held)).campaign;
+		assert.equal(canceled.status, "canceled");
+		assert.equal(canceled.pauseCode, "sender_rejected");
+		assert.equal(canceled.pauseReason, campaign.pauseReason);
+		assert.equal(canceled.html, campaign.html);
+		assert.deepEqual(await loadReview(user), review);
+		assert.deepEqual(await as(admin, () => m.admin.approveSenderReviewAction(user.newsletterId)), { ok: true, released: 0, older: 1 });
+		const previous = await loadCampaign(user, started);
+		assert.equal(previous.status, "paused");
+		assert.match(previous.pauseReason, /discarded/);
+	});
+
+	test("a web-only issue with a custom address stays private during sender review and after discard", async () => {
+		standIn(HELD);
+		const user = await customer("withdraw-web@example.com");
+		await m.Newsletter.updateOne({ accountId: user.accountId, _id: user.newsletterId }, { $set: { archiveEnabled: true } });
+		const id = await draft(user, "Website notes");
+		await as(user, () => m.campaigns.setCampaignPublishTo(id, "web"));
+		await as(user, () => m.campaigns.updateArchiveSlug(id, "held-web-notes"));
+		assert.deepEqual(await as(user, () => m.campaigns.sendCampaign(id, {})), { ok: true, held: true });
+		const newsletter = await loadNewsletter(user);
+		const archive = await import("../lib/archive-data.js");
+		assert.equal((await loadCampaign(user, id)).archiveSlug, "held-web-notes");
+		assert.equal(archive.getIssuePageUrl({ campaign: await loadCampaign(user, id), newsletter }), null);
+		assert.equal(await archive.getArchiveIssue(newsletter, "held-web-notes"), null);
+		assert.ok((await as(user, () => m.campaigns.unpublishCampaign(id))).error);
+		assert.deepEqual(await as(user, () => m.campaigns.discardCampaign(id)), { ok: true });
+		assert.deepEqual(await as(admin, () => m.admin.approveSenderReviewAction(user.newsletterId)), { ok: true, released: 0 });
+		assert.equal(await archive.hasPublishedIssue(newsletter), false);
+	});
+
+	test("a discard doesn't stop an explicitly requested later issue or bypass the rejection", async () => {
+		const { user, id } = await hold("withdraw-earlier@example.com");
+		await as(admin, () => m.admin.rejectSenderReviewAction(user.newsletterId, {}));
+		assert.deepEqual(await as(user, () => m.campaigns.discardCampaign(id)), { ok: true });
+		const latest = await draft(user, "Fresh issue");
+		assert.deepEqual(await as(user, () => m.campaigns.sendCampaign(latest, {})), { ok: true, held: true });
+		assert.equal((await loadCampaign(user, latest)).pauseCode, "sender_rejected");
+		assert.deepEqual(await as(admin, () => m.admin.approveSenderReviewAction(user.newsletterId)), { ok: true, released: 1 });
+		assert.equal((await loadCampaign(user, latest)).status, "sending");
+	});
+
 	test("approving a newsletter sends the latest issue it held, and its older ones go back to drafts, its owner told", async () => {
 		const { user, id: older } = await hold("latest-sender@example.com");
 		const latest = await draft(user, "Next week");
@@ -600,6 +669,22 @@ describe("before a newsletter's first issues", () => {
 		assert.equal(calls.length, 2, "read again first");
 		assert.equal(await m.review.getSenderReviewNotice(await loadAccount(user), await loadNewsletter(user)), null);
 		assert.deepEqual(await runJob(job), { skipped: "not waiting for its check anymore" }, "a job delivered twice does nothing");
+	});
+
+	test("automatic retries skip the discarded issue and return an older one to drafts", async () => {
+		checkingThen({ status: "checking" }, { status: "checking" });
+		const user = await customer("withdraw-check@example.com");
+		const before = published.length;
+		const older = await draft(user, "Last month");
+		await as(user, () => m.campaigns.sendCampaign(older, {}));
+		const id = await draft(user);
+		await as(user, () => m.campaigns.sendCampaign(id, {}));
+		const [earlier, job] = checkJobs(before);
+		assert.deepEqual(await as(user, () => m.campaigns.discardCampaign(id)), { ok: true });
+		assert.deepEqual(await runJob(job), { skipped: "not waiting for its check anymore" });
+		assert.match((await runJob(earlier)).skipped, /later issue was discarded/);
+		assert.equal((await loadCampaign(user, older)).status, "draft");
+		assert.equal((await loadCampaign(user, id)).status, "canceled");
 	});
 
 	test("a send that waited for its check and can't go on after it goes back to its owner, who hears why", async () => {

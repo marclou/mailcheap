@@ -36,8 +36,10 @@ test("a DMARC record is read as receivers read it: its strings joined, other TXT
 test("the DMARC row says what the last check found, and names the parent domain whose record covers it", () => {
 	const domain = { domain: "news.example.com", mailFromDomain: "rp.news.example.com", records: [] };
 	const dmarc = (fields) => getDomainSetup({ ...domain, ...fields }).find(({ key }) => key === "dmarc").status;
-	assert.deepEqual(dmarc({}), { label: "Recommended", tone: "none" }, "never looked up");
-	assert.deepEqual(dmarc({ dmarc: { status: "missing" } }), { label: "Recommended", tone: "none" });
+	assert.deepEqual(dmarc({}), { label: "Waiting for DNS", tone: "wait" }, "never looked up");
+	assert.deepEqual(dmarc({ dmarc: { status: "missing" } }), { label: "Waiting for DNS", tone: "wait" }, "while the domain is set up");
+	const missing = { purpose: "dmarc", type: "TXT", name: "_dmarc.news.example.com", state: "missing" };
+	assert.deepEqual(dmarc({ dmarc: { status: "missing" }, dnsProblems: [missing] }), { label: "Not found, add it", tone: "bad" }, "once it's verified");
 	assert.deepEqual(dmarc({ dmarc: { status: "found", host: "news.example.com" } }), { label: "Found", tone: "good" });
 	assert.deepEqual(dmarc({ dmarc: { status: "found", host: "example.com" } }), { label: "Found on example.com", tone: "good" });
 	assert.deepEqual(dmarc({ dmarc: { status: "multiple", host: "example.com" } }), { label: "More than one record, keep one", tone: "bad" });

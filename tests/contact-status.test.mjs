@@ -21,17 +21,24 @@ test("bounced and complained never change, and unsubscribed only comes back as a
 	assert.deepEqual(UNSUBSCRIBABLE_STATUSES, ["active", "dormant", "pending"], "an unsubscribe link moves who the owner can unsubscribe");
 });
 
-test("resubscribing and making a pending contact active need consent; the rest don't", () => {
+test("resubscribing, making a pending contact active and waking one MailCheap made dormant need consent; the rest don't", () => {
 	assert.equal(needsConsent("unsubscribed", "active"), true);
 	assert.equal(needsConsent("pending", "active"), true);
-	assert.equal(needsConsent("dormant", "active"), false);
+	assert.equal(needsConsent("dormant", "active"), true, "the list cleanup, an import or a block made it dormant");
+	assert.equal(needsConsent("dormant", "active", { isOwnerDormant: true }), false, "the team made it dormant");
 	assert.equal(getStatusChangeProblem({ from: "unsubscribed", to: "active" }).code, "validation_failed");
 	assert.equal(getStatusChangeProblem({ from: "pending", to: "active", consent: false }).code, "validation_failed");
 	assert.equal(getStatusChangeProblem({ from: "unsubscribed", to: "active", consent: true }), null);
+	assert.match(getStatusChangeProblem({ from: "dormant", to: "active" }).message, /MailCheap made this contact dormant/);
+	assert.equal(getStatusChangeProblem({ from: "dormant", to: "active", consent: true }), null);
+	assert.equal(getStatusChangeProblem({ from: "dormant", to: "active", isOwnerDormant: true }), null);
+	const locked = getStatusChangeProblem({ from: "dormant", to: "active", consent: true, returnLock: { until: new Date("2027-03-01T00:00:00Z") } });
+	assert.deepEqual([locked.code, /before Mar 1, 2027/.test(locked.message)], ["conflict", true], locked.message);
+	assert.match(getStatusChangeProblem({ from: "unsubscribed", to: "active", consent: true, returnLock: { until: null } }).message, /while your account is blocked/);
+	assert.deepEqual(getBulkFromStatuses("active"), ["dormant"], "many at once only for those the team made dormant, which the query picks");
 	for (const [from, to] of [
 		["active", "dormant"],
 		["active", "unsubscribed"],
-		["dormant", "active"],
 		["dormant", "unsubscribed"],
 		["pending", "unsubscribed"],
 	]) {
@@ -112,7 +119,8 @@ describe("from the contact's menu", () => {
 		assert.deepEqual(await setByHand(user, "reader@example.org", "active"), { ok: true });
 		const contact = await findContact(user, "reader@example.org");
 		assert.equal(contact.status, "active");
-		assert.equal(contact.ignoredIssues, 0, "the list cleanup starts over");
+		assert.deepEqual([contact.ignoredIssues, contact.lastEngagedAt], [4, undefined], "coming back isn't engagement: the list cleanup goes on");
+		assert.deepEqual([contact.ownerDormantAt, contact.blockCleanupAt], [undefined, undefined]);
 		assert.deepEqual(
 			contact.statusChanges.map(({ from, to, via }) => [from, to, via]),
 			[
@@ -121,7 +129,19 @@ describe("from the contact's menu", () => {
 			]
 		);
 		assert.equal(String(contact.statusChanges[0].userId), String(user.userId));
-		assert.equal(contact.statusChanges[1].consent, undefined, "no consent needed to wake a dormant contact");
+		assert.equal(contact.statusChanges[1].consent, undefined, "no consent needed to wake a contact the team made dormant");
+	});
+
+	test("a contact MailCheap made dormant comes back with the box saying they asked", async () => {
+		const user = await customer("menu-cleanup@example.com");
+		await importRows(user, [{ email: "quiet@example.org", status: "dormant" }]);
+
+		const refused = await setByHand(user, "quiet@example.org", "active");
+		assert.match(refused.error, /MailCheap made this contact dormant/);
+		assert.equal((await findContact(user, "quiet@example.org")).status, "dormant");
+		assert.deepEqual(await setByHand(user, "quiet@example.org", "active", true), { ok: true });
+		const contact = await findContact(user, "quiet@example.org");
+		assert.deepEqual([contact.status, contact.statusChanges.at(-1).consent, contact.lastEngagedAt], ["active", true, undefined]);
 	});
 
 	test("resubscribing someone who unsubscribed takes the box saying they asked", async () => {
@@ -226,7 +246,7 @@ describe("through the API and MCP", () => {
 		const suppressed = await patch(user, "bounced-elsewhere@example.org", { status: "active", consent: true });
 		assert.equal(suppressed.status, 409);
 		assert.match(suppressed.body.error.message, /bounced, so it can't be emailed again/);
-		const trap = await patch(user, "trap@example.org", { status: "active" });
+		const trap = await patch(user, "trap@example.org", { status: "active", consent: true });
 		assert.equal(trap.status, 409);
 
 		assert.equal(await m.Suppression.countDocuments({ accountId: user.accountId, email: "bounced-elsewhere@example.org" }), 1);
@@ -304,16 +324,16 @@ describe("many at once", () => {
 		assert.ok((await findContact(user, "pending@example.org")).unsubscribedAt);
 		assert.equal((await findContact(user, "dormant@example.org")).status, "dormant");
 
-		assert.deepEqual((await bulk(user, { all: true, status: "active" })).body, { changed: 2, remaining: 0 });
+		assert.deepEqual((await bulk(user, { all: true, status: "active" })).body, { changed: 1, remaining: 0 }, "only the one the team made dormant");
 		assert.deepEqual(await statuses(user), {
 			"active@example.org": "active",
 			"bounced@example.org": "bounced",
-			"dormant@example.org": "active",
+			"dormant@example.org": "dormant",
 			"left@example.org": "unsubscribed",
 			"pending@example.org": "unsubscribed",
 			"untagged@example.org": "active",
 		});
-		assert.equal((await findContact(user, "dormant@example.org")).ignoredIssues, 0, "the list cleanup starts over");
+		assert.equal((await findContact(user, "active@example.org")).lastEngagedAt, undefined, "coming back isn't engagement");
 
 		const theirId = String((await m.Contact.findOne({ accountId: other.accountId, email: "active@example.org" }).lean())._id);
 		assert.deepEqual((await bulk(user, { newsletter: undefined, contacts: [theirId], status: "unsubscribed" })).body, { changed: 0, remaining: 0 });
@@ -328,7 +348,13 @@ describe("many at once", () => {
 	test("an address the account or MailCheap won't email stays dormant, and nothing is left to try again", async () => {
 		const user = await customer("bulk-suppressed@example.com");
 		await m.Contact.insertMany(
-			["back", "bounced-elsewhere", "spamtrap"].map((name) => ({ accountId: user.accountId, newsletterId: user.newsletterId, email: `${name}@example.org`, status: "dormant" }))
+			["back", "bounced-elsewhere", "spamtrap"].map((name) => ({
+				accountId: user.accountId,
+				newsletterId: user.newsletterId,
+				email: `${name}@example.org`,
+				status: "dormant",
+				ownerDormantAt: new Date(),
+			}))
 		);
 		await m.Suppression.create({ accountId: user.accountId, email: "bounced-elsewhere@example.org", reason: "bounce" });
 		await m.globalSuppressions.suppressGlobally({ emails: ["spamtrap@example.org"], reason: "trap" });

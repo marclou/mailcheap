@@ -15,6 +15,7 @@ import LinkHelp from "@/components/LinkHelp";
 import LogoAnalyticsTool from "@/components/LogoAnalyticsTool";
 import NoticeWelcomePaused from "@/components/NoticeWelcomePaused";
 import PickerAuthor from "@/components/PickerAuthor";
+import PickerLanguage from "@/components/PickerLanguage";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -134,8 +135,8 @@ export default function FormNewsletter({
 
 	// What the newsletter's own emails are previewed in (components/EditorEmail.jsx).
 	const previewNewsletter = useMemo(
-		() => ({ name: draft.name, postalAddress: draft.postalAddress, theme: newsletter.theme }),
-		[draft.name, draft.postalAddress, newsletter.theme]
+		() => ({ name: draft.name, postalAddress: draft.postalAddress, language: draft.language, theme: newsletter.theme }),
+		[draft.name, draft.postalAddress, draft.language, newsletter.theme]
 	);
 	const form = { draft, setDraft, set, update, newsletter, sender, previewNewsletter, contactFields, discardCount, isCloud };
 
@@ -182,6 +183,7 @@ export default function FormNewsletter({
 
 function SectionGeneral({ draft, setDraft, set, newsletter, sharedDomain, appUrl, discardCount }) {
 	const slugId = useId();
+	const languageId = useId();
 	const { name, slug, imageUrl } = draft;
 	const savedSlug = newsletter.slug ?? "";
 	const slugCheck = useSlugCheck({ slug, savedSlug, newsletterId: newsletter._id });
@@ -247,6 +249,10 @@ function SectionGeneral({ draft, setDraft, set, newsletter, sharedDomain, appUrl
 					isCropped
 					onChange={(value) => set("imageUrl", value)}
 				/>
+			</Field>
+			<Field label="Language" htmlFor={languageId}>
+				<input type="hidden" name="language" value={draft.language} />
+				<PickerLanguage id={languageId} value={draft.language} onChange={(value) => set("language", value)} />
 			</Field>
 		</Section>
 	);
@@ -358,14 +364,14 @@ function SectionSender({ draft, set, update, newsletter, domains, sharedDomain, 
 // Until it's edited, the built-in confirmation email follows the name and the description. Turned on while the welcome
 // email goes out, it says that saving turns the welcome email off (readSettingsForm sends both).
 function SectionSignups({ draft, setDraft, set, newsletter, sender, previewNewsletter, contactFields, discardCount, isCloud, review }) {
-	const { name, description, confirmationEdits, isConfirmationRequired } = draft;
+	const { name, description, language, confirmationEdits, isConfirmationRequired } = draft;
 	const [version, setVersion] = useState(0);
 	const isWelcomeReplaced = isConfirmationRequired && !newsletter.requireConfirmation && Boolean(newsletter.welcome?.enabled);
 	const confirmation = useMemo(
-		() => getDraftConfirmation({ name, description, confirmationEdits }, newsletter),
-		[name, description, confirmationEdits, newsletter]
+		() => getDraftConfirmation({ name, description, language, confirmationEdits }, newsletter),
+		[name, description, language, confirmationEdits, newsletter]
 	);
-	const builtIn = useMemo(() => getBuiltInConfirmation({ name, description }), [name, description]);
+	const builtIn = useMemo(() => getBuiltInConfirmation({ name, description, language }), [name, description, language]);
 	const changeConfirmation = useCallback(
 		(changes) => setDraft((current) => ({ ...current, confirmationEdits: { ...getDraftConfirmation(current, newsletter), ...changes } })),
 		[setDraft, newsletter]
@@ -516,12 +522,12 @@ function SectionWelcome({
 
 // Until it's edited, the built-in last-chance email follows the name. Always on MailCheap Cloud: no switch there.
 function SectionCleanup({ draft, setDraft, set, newsletter, sender, previewNewsletter, contactFields, discardCount, isCloud, totals, review }) {
-	const { name, isCleanupEnabled, cleanup, lastChanceEdits } = draft;
+	const { name, language, isCleanupEnabled, cleanup, lastChanceEdits } = draft;
 	const savedCleanup = getCleanupSettings(newsletter);
 	const [version, setVersion] = useState(0);
 	const [isPreviewOpen, setIsPreviewOpen] = useState(false);
-	const lastChance = useMemo(() => getDraftLastChance({ name, lastChanceEdits }, newsletter), [name, lastChanceEdits, newsletter]);
-	const builtIn = useMemo(() => getBuiltInLastChance({ name }), [name]);
+	const lastChance = useMemo(() => getDraftLastChance({ name, language, lastChanceEdits }, newsletter), [name, language, lastChanceEdits, newsletter]);
+	const builtIn = useMemo(() => getBuiltInLastChance({ name, language }), [name, language]);
 	const changeLastChance = useCallback(
 		(changes) => setDraft((current) => ({ ...current, lastChanceEdits: { ...getDraftLastChance(current, newsletter), ...changes } })),
 		[setDraft, newsletter]

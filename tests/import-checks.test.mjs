@@ -5,7 +5,7 @@ import { normalizeEmail as normalizeCsvEmail } from "../lib/csv-import.js";
 import { getEmailSuggestion } from "../lib/email-typos.js";
 import { getDropReason, getSignupEmailProblem } from "../lib/import-checks.js";
 import { normalizeEmail } from "../lib/validation.js";
-import { activate, anonymous, as, callApi, catchRedirect, form, signIn, startTestApp } from "./helpers/app.mjs";
+import { activate, anonymous, as, callApi, catchRedirect, form, signIn, signupForm, startTestApp } from "./helpers/app.mjs";
 import { flushAfter } from "./stubs/next-server.mjs";
 import { domainsWithoutMail } from "./stubs/mail-domains.mjs";
 
@@ -28,7 +28,26 @@ test("misspelled provider domains and endings no domain has get the address they
 	assert.equal(getEmailSuggestion("jane.doe@gmial.con"), "jane.doe@gmail.com", "both at once");
 	assert.equal(getEmailSuggestion("jane@acme.con"), "jane@acme.com");
 	assert.equal(getEmailSuggestion("jane@acme.ogr"), "jane@acme.org");
-	for (const email of ["jane.doe@gmail.com", "jane@acme.co", "jane@mail.com", "jane@email.com", "jane@ymail.com", "jane@gmx.com", "jane@cloud.com", "jane@wahoo.com", "jane@acme.om"]) {
+	// Found on real lists: parked lookalikes taking any mail, or no mail server at all.
+	assert.equal(getEmailSuggestion("jane@ickoud.com"), "jane@icloud.com");
+	assert.equal(getEmailSuggestion("jane@gmailm.com"), "jane@gmail.com");
+	assert.equal(getEmailSuggestion("jane@comcst.net"), "jane@comcast.net");
+	assert.equal(getEmailSuggestion("jane@gmail.clm"), "jane@gmail.com");
+	assert.equal(getEmailSuggestion("jane@hotmail.comn"), "jane@hotmail.com");
+	for (const email of [
+		"jane.doe@gmail.com",
+		"jane@acme.co",
+		"jane@mail.com",
+		"jane@email.com",
+		"jane@ymail.com",
+		"jane@gmx.com",
+		"jane@cloud.com",
+		"jane@wahoo.com",
+		"jane@acme.om",
+		"jane@comcast.net",
+		"jane@ikloud.com",
+		"jane@zahoo.com",
+	]) {
 		assert.equal(getEmailSuggestion(email), null, `${email} is a real domain`);
 	}
 });
@@ -235,9 +254,9 @@ describe("contact imports", () => {
 		assert.equal((await signup("jane.doe@gmail.com")).status, 201);
 		assert.equal((await signup("info@acme.com")).status, 201, "a role address someone signs up with");
 
-		const formResult = await anonymous(() => m.archive.subscribe(null, form({ newsletter: "signup-checks", email: "kim@yaho.com" })));
+		const formResult = await anonymous(() => m.archive.subscribe(null, signupForm({ newsletter: "signup-checks", email: "kim@yaho.com" })));
 		assert.deepEqual(formResult, { error: "Did you mean kim@yahoo.com?" });
-		assert.equal((await anonymous(() => m.archive.subscribe(null, form({ newsletter: "signup-checks", email: "kim@yahoo.com" })))).ok, true);
+		assert.equal((await anonymous(() => m.archive.subscribe(null, signupForm({ newsletter: "signup-checks", email: "kim@yahoo.com" })))).ok, true);
 
 		const emails = (await m.Contact.find({ accountId: user.accountId, newsletterId: newsletter }).lean()).map(({ email }) => email).sort();
 		assert.deepEqual(emails, ["info@acme.com", "jane.doe@gmail.com", "kim@yahoo.com"]);

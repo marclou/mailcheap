@@ -5,6 +5,7 @@ import { runAction } from "@/lib/actions/run-action";
 import { isSendingEnabled } from "@/lib/config";
 import { getFieldOptions } from "@/lib/contact-fields";
 import { listContactTags } from "@/lib/contacts";
+import { readLanguage } from "@/lib/languages";
 import { getPostalAddress } from "@/lib/postal-address";
 import { listLiveSegments } from "@/lib/segment-queries";
 import { findInNewsletters, getSelectedNewsletter, openNewsletter } from "@/lib/selected-newsletter";
@@ -50,13 +51,14 @@ export default async function AutomationPage({ params }) {
 		imageUrl: stored.imageUrl ?? "",
 		theme: stored.theme ?? null,
 		postalAddress,
+		language: readLanguage(stored.language),
 	});
 
 	return (
 		<CanvasAutomation
 			automation={automation}
 			newsletter={newsletter}
-			previewNewsletter={{ name: newsletter.name, postalAddress, theme: newsletter.theme }}
+			previewNewsletter={{ name: newsletter.name, postalAddress, language: newsletter.language, theme: newsletter.theme }}
 			sender={{ name: newsletter.name, fromName: newsletter.fromName, fromEmail: newsletter.fromEmail, imageUrl: newsletter.imageUrl }}
 			segments={segments.map(({ _id, name }) => ({ id: String(_id), name }))}
 			tags={tags}

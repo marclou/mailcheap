@@ -6,9 +6,10 @@ import { cn } from "@/lib/utils";
 // mode when one is asked for, else as the website shows each reader theirs, in the page's light or dark mode unless the
 // appearance sets one.
 export function ScopeTheme({ theme, mode, className, children }) {
+	const dir = theme?.textDirection === "rtl" ? "rtl" : undefined;
 	if (mode) {
 		return (
-			<div style={getScopeStyle(theme, mode)} className={cn("bg-background text-foreground", className)}>
+			<div dir={dir} style={getScopeStyle(theme, mode)} className={cn("bg-background text-foreground", className)}>
 				{children}
 			</div>
 		);
@@ -16,7 +17,7 @@ export function ScopeTheme({ theme, mode, className, children }) {
 	const scope = getScopeName(theme);
 	const rules = getThemeRules(theme, `[data-theme-scope="${scope}"]`);
 	return (
-		<div data-theme-scope={scope} className={cn("bg-background text-foreground", className)}>
+		<div dir={dir} data-theme-scope={scope} className={cn("bg-background text-foreground", className)}>
 			{rules && <style dangerouslySetInnerHTML={{ __html: rules }} />}
 			{children}
 		</div>

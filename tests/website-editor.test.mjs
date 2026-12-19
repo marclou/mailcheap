@@ -162,8 +162,14 @@ describe("the preview", () => {
 		assert.match(html, /Únete a 1,240 lectores\. Free, unsubscribe anytime\./, "an empty text is MailCheap's");
 		assert.match(html, /href="https:\/\/x\.com\/example"/);
 		assert.match(html, /Notes from the road/, "samples without issues");
+	});
 
-		assert.doesNotMatch(preview({ draft: { texts: { join: "Únete a {readers} lectores" } }, readers: 99 }), /lectores/, "the count only from 100");
+	test("shows the line under the form at any list size and adds the count from 100 readers", () => {
+		const draft = { texts: { join: "Únete a {readers} lectores", free: "Cada domingo." } };
+		assert.match(preview({ readers: 0, draft: { texts: { free: "  " } } }), />Free, unsubscribe anytime\.<\/p>/);
+		assert.match(preview({ readers: 87, draft }), />Cada domingo\.<\/p>/);
+		assert.doesNotMatch(preview({ readers: 99, draft }), /lectores/);
+		assert.match(preview({ readers: 100, draft }), />Únete a 100 lectores\. Cada domingo\.<\/p>/);
 	});
 
 	test("shows the form once someone signs up, and while they still have to confirm", () => {

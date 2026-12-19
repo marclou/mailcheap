@@ -340,6 +340,8 @@ describe("public pages", () => {
 		for (const path of ["/signin", "/docs", "/docs/mcp", "/help", "/help/sending", "/llms.txt", "/sitemap.xml", "/robots.txt", "/opengraph-image-12o0cb", "/api/health"]) {
 			assert.deepEqual(outcome(await visit(path)), { next: true }, path);
 		}
+		assert.deepEqual(outcome(await visit("/campaigns")), { status: 307, location: `http://localhost:3000/signin?next=${encodeURIComponent("/campaigns")}` });
+		assert.deepEqual(outcome(await visit("/this-does-not-exist")), { rewrite: "/_not-on-this-server" }, "a path that's no page");
 	});
 
 	test("the sitemap lists the docs and the help center, without the articles about plans and the warm-up", () => {

@@ -21,8 +21,8 @@ function cnameAnswers(answers = {}) {
 	return { cname: [], txt: [], targetTxt: [KEY], addresses: [], ...answers };
 }
 
-// A PostShiba domain as lib/domains.js stores it, with MailCheap's last look at its records.
-function storedDomain({ verified = true, problems } = {}) {
+// A PostShiba domain as lib/domains.js stores it, with MailCheap's last look at its records and its DMARC record.
+function storedDomain({ verified = true, problems, dmarc = { status: "found", host: "example.com" } } = {}) {
 	return {
 		domain: "example.com",
 		provider: "postshiba",
@@ -31,6 +31,7 @@ function storedDomain({ verified = true, problems } = {}) {
 		mailFromStatus: verified ? "SUCCESS" : "PENDING",
 		mailFromDomain: "rp.example.com",
 		records: [DKIM, RETURN_PATH],
+		dmarc,
 		...(problems && { dns: { checkedAt: new Date(), problems } }),
 	};
 }
@@ -126,7 +127,7 @@ test("a verified domain with a problem can't send, and says which records and ho
 		[
 			["dkim", "Behind a proxy, set it to DNS only"],
 			["mail-from", "Behind a proxy, set it to DNS only"],
-			["dmarc", "Recommended"],
+			["dmarc", "Found"],
 		]
 	);
 
@@ -138,6 +139,36 @@ test("a verified domain with a problem can't send, and says which records and ho
 		isShared: false,
 	});
 	assert.equal(withActiveProvider(storedDomain({ problems: [] }), "ses").verified, false, "at another provider, as before");
+});
+
+test("a verified domain without a DMARC record inboxes can read can't send: none, two, or one not valid", () => {
+	const newsletter = { fromEmail: "hi@example.com", slug: "news" };
+	const cases = [
+		[{ status: "missing" }, "example.com has no DMARC record, which Gmail, Yahoo and Outlook require. Add the one on the Domains page.", "Not found, add it"],
+		[{ status: "multiple", host: "example.com" }, "example.com has more than one DMARC record, so inboxes read none of them. Delete all but one.", "More than one record, keep one"],
+		[{ status: "invalid", host: "example.com" }, "example.com's DMARC record isn't valid, so inboxes ignore it. Copy it again from the Domains page.", "Not valid, check the record"],
+	];
+	for (const [dmarc, problem, label] of cases) {
+		const domain = withActiveProvider(storedDomain({ problems: [], dmarc }), "postshiba");
+		assert.equal(domain.verified, false, dmarc.status);
+		assert.deepEqual(domain.dnsProblems, [{ purpose: "dmarc", type: "TXT", name: `_dmarc.${dmarc.host ?? "example.com"}`, state: dmarc.status }]);
+		assert.deepEqual(resolveFrom({ newsletter, domains: [domain], providerId: "postshiba" }), { problem: `${problem} Then click Check now on the Domains page.` });
+		assert.deepEqual(getDomainSummary(domain), { label: "Records need a fix", tone: "bad" });
+		assert.equal(getDomainSetup(domain).find(({ key }) => key === "dmarc").status.label, label);
+	}
+
+	const parent = withActiveProvider(storedDomain({ problems: [], dmarc: { status: "multiple", host: "example.com" } }), "postshiba");
+	assert.equal(getDnsProblemMessage("news.example.com", parent.dnsProblems).startsWith("example.com has more than one"), true, "names the domain whose record counts");
+	assert.equal(withActiveProvider(storedDomain({ problems: [], dmarc: undefined }), "postshiba").verified, true, "never looked up: its provider's word");
+	assert.equal(withActiveProvider(storedDomain({ problems: [], dmarc: null }), "postshiba").verified, true);
+
+	const settingUp = storedDomain({ verified: false, problems: [], dmarc: { status: "missing" } });
+	assert.deepEqual(getDnsProblems(settingUp), [], "while it's being verified, a record not there yet isn't a problem");
+	assert.deepEqual(getDnsProblems({ ...settingUp, dmarc: { status: "multiple", host: "example.com" } }).map(({ state }) => state), ["multiple"]);
+
+	const both = withActiveProvider(storedDomain({ problems: [{ purpose: "dkim", type: "CNAME", name: DKIM.name, state: "missing" }], dmarc: { status: "missing" } }), "postshiba");
+	assert.deepEqual(both.dnsProblems.map(({ purpose }) => purpose), ["dkim", "dmarc"]);
+	assert.equal(getDnsProblemMessage("example.com", both.dnsProblems), "example.com's signature (DKIM) record isn't in its DNS anymore. Add it back.", "the sending records first");
 });
 
 test("each kind of problem says what to do", () => {

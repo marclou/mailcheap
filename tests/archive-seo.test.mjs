@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import { afterEach, test } from "node:test";
-import { getAuthorSeo, getHomeSeo, getIssueSeo, getShareImage } from "../lib/archive-seo.js";
+import { afterEach, describe, test } from "node:test";
+import { INDEXED_WEBSITE, getAuthorSeo, getHomeSeo, getIssueSeo, getShareImage, isWebsiteIndexed } from "../lib/archive-seo.js";
 
 const APP = "https://mailcheap.test";
 const newsletter = {
@@ -22,10 +22,11 @@ const issue = {
 
 afterEach(() => {
 	delete process.env.SHARED_DOMAIN;
+	delete process.env.MAILCHEAP_CLOUD;
 });
 
 test("issues point search engines at the archive's domain", () => {
-	const { metadata } = getIssueSeo({ ...newsletter, archiveHost: "news.example.com" }, issue, APP);
+	const { metadata } = getIssueSeo({ ...newsletter, archiveHost: "news.example.com", isIndexed: true }, issue, APP);
 	assert.equal(metadata.alternates.canonical, "https://news.example.com/p/how-to-price-a-side-project");
 	assert.deepEqual(metadata.robots, { index: true, follow: true });
 	assert.deepEqual(metadata.title, { absolute: "How to price a side project" });
@@ -110,4 +111,58 @@ test("the archive home shares a generated card and canonicalizes to its domain's
 	const { metadata: withoutDomain } = getHomeSeo({ ...newsletter, socialLinks: [] }, APP);
 	assert.equal(withoutDomain.alternates.canonical, "https://mailcheap.test/archive/field-notes");
 	assert.equal(withoutDomain.twitter.creator, undefined);
+});
+
+test("a website's pages stay out of search unless it's indexed, and their links are still followed", () => {
+	for (const shown of [newsletter, { ...newsletter, isIndexed: false }]) {
+		assert.deepEqual(getIssueSeo(shown, issue, APP).metadata.robots, { index: false, follow: true });
+		assert.deepEqual(getHomeSeo(shown, APP).metadata.robots, { index: false, follow: true });
+		assert.deepEqual(getAuthorSeo(shown, APP).metadata.robots, { index: false, follow: true });
+	}
+	assert.deepEqual(getHomeSeo({ ...newsletter, isIndexed: true }, APP).metadata.robots, { index: true, follow: true });
+	assert.deepEqual(getAuthorSeo({ ...newsletter, isIndexed: true }, APP).metadata.robots, { index: true, follow: true });
+});
+
+describe("search engines index a website", () => {
+	const paying = { subscriptionStatus: "active" };
+	const enough = INDEXED_WEBSITE.issues;
+
+	test("on MailCheap Cloud's domain, once a paying account has sent enough issues to enough people", () => {
+		process.env.MAILCHEAP_CLOUD = "true";
+		assert.equal(isWebsiteIndexed({ newsletter, account: paying, issuesSent: enough }), true);
+		assert.equal(isWebsiteIndexed({ newsletter, account: paying, issuesSent: enough - 1 }), false, "one issue short");
+		assert.equal(isWebsiteIndexed({ newsletter, account: { subscriptionStatus: "past_due" }, issuesSent: enough }), true);
+		for (const account of [
+			{},
+			{ subscriptionStatus: "canceled" },
+			{ comp: { plan: "starter", grantedAt: new Date() } },
+			{ subscriptionStatus: "active", pendingPlan: { since: new Date() } },
+			{ subscriptionStatus: "active", status: "paused" },
+		]) {
+			assert.equal(isWebsiteIndexed({ newsletter, account, issuesSent: enough }), false, JSON.stringify(account));
+		}
+		assert.equal(isWebsiteIndexed({ newsletter, account: null, issuesSent: enough }), false);
+		for (const status of ["clear", "approved", "error"]) {
+			assert.equal(isWebsiteIndexed({ newsletter: { ...newsletter, senderReview: { status } }, account: paying, issuesSent: enough }), true, status);
+		}
+		for (const status of ["review", "questions", "answered", "checking", "rejected"]) {
+			const reviewed = { ...newsletter, senderReview: { status } };
+			assert.equal(isWebsiteIndexed({ newsletter: reviewed, account: paying, issuesSent: enough }), false, status);
+			assert.equal(isWebsiteIndexed({ newsletter: { ...reviewed, archiveHost: "news.example.com" }, account: paying, issuesSent: enough }), false, `${status}, on its own domain`);
+		}
+	});
+
+	test("on its own domain from its first issue, unless the account is blocked", () => {
+		process.env.MAILCHEAP_CLOUD = "true";
+		const own = { ...newsletter, archiveHost: "news.example.com" };
+		assert.equal(isWebsiteIndexed({ newsletter: own, account: paying, issuesSent: 0 }), true);
+		assert.equal(isWebsiteIndexed({ newsletter: own, account: { comp: { plan: "starter", grantedAt: new Date() } }, issuesSent: 0 }), true);
+		assert.equal(isWebsiteIndexed({ newsletter: own, account: { ...paying, status: "paused" }, issuesSent: enough }), false);
+	});
+
+	test("on a self-hosted server, with no billing, once it has sent enough issues to enough people", () => {
+		assert.equal(isWebsiteIndexed({ newsletter, account: {}, issuesSent: enough }), true);
+		assert.equal(isWebsiteIndexed({ newsletter, account: {}, issuesSent: enough - 1 }), false);
+		assert.equal(isWebsiteIndexed({ newsletter, account: { status: "paused" }, issuesSent: enough }), false);
+	});
 });

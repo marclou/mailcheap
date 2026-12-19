@@ -11,6 +11,7 @@ const { default: RefreshPage } = await import("../components/RefreshPage.jsx");
 const { TooltipProvider } = await import("../components/ui/tooltip.jsx");
 const { UNSUBSCRIBE_PLACEHOLDER } = await import("../lib/render-email.js");
 const { REFRESH_HOURS, REFRESH_SECONDS } = await import("../lib/report-stats.js");
+const { formatSendTime } = await import("../lib/format.js");
 const { getSenderPace } = await import("../lib/send-spread.js");
 
 const STATS = { recipients: 1000, sent: 1000, delivered: 990, opened: 462, clicked: 70, bounced: 10, complained: 1, unsubscribed: 4 };
@@ -255,29 +256,32 @@ test("a first send going out in steps says which step it's on, what comes next a
 });
 
 test("a send in steps whose Gmail readers also wait for the next day says both, apart, each with why", () => {
+	const laterAt = inHours(20);
 	const html = renderReport({
 		campaign: sending({ status: "sending", firstSend: { steps: [1000, 5000, 194000], step: 2, checkAt: inHours(0.4) } }),
 		newsletter: { name: "Weekly", fromName: "Weekly", fromEmail: "hi@example.com", sendingDomain: "news.example.com" },
-		gmail: { waiting: 80000, later: 400, laterAt: inHours(20) },
+		gmail: { waiting: 80000, later: 400, laterAt },
 	});
 	assert.match(html, /New contacts get it in steps: 2 of 3/);
 	assert.match(html, /1,000 first \(0\.5%\)/, "a capped first step, a fraction of a percent of a large list");
 	assert.match(html, /Some Gmail readers get it later/);
-	assert.match(html, /The other 400 Gmail readers get it in about 20 hours\./);
+	assert.ok(html.includes(`The other 400 Gmail readers get it from ${formatSendTime(laterAt, "UTC")}.`));
 	assert.match(html, /href="\/help\/sending#first-send"/);
 	assert.match(html, /href="\/help\/warm-up#gmail-pace"/);
 	assert.ok(html.indexOf("New contacts get it in steps") < html.indexOf("Some Gmail readers get it later"), "the steps first");
 });
 
-test("a send's Gmail readers its domain's pace sends later say so, with the domain", () => {
+test("a send's Gmail readers its domain's pace sends later say so, with the domain and when, on the reader's clock", () => {
+	const laterAt = "2026-12-16T20:24:00.000Z";
 	const html = renderReport({
 		campaign: sending({ status: "sending", sendingUntil: inHours(20) }),
 		newsletter: { name: "Weekly", fromName: "Weekly", fromEmail: "hi@example.com", sendingDomain: "news.example.com" },
-		gmail: { waiting: 4103, later: 4103, laterAt: inHours(20) },
+		gmail: { waiting: 4103, later: 4103, laterAt },
+		timeZone: "America/Sao_Paulo",
 	});
 	assert.match(html, /Some Gmail readers get it later/);
 	assert.match(html, /news\.example\.com/);
-	assert.match(html, /The other 4,103 Gmail readers get it in about 20 hours\./);
+	assert.match(html, /The other 4,103 Gmail readers get it from Wed, Dec 16, 5:24\sPM\./);
 	assert.match(html, /Gmail trusts a domain more as its volume grows steadily/);
 	assert.match(html, /href="\/help\/warm-up#gmail-pace"/);
 });

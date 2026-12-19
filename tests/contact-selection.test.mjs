@@ -70,15 +70,15 @@ describe("the list's selection", () => {
 		assert.deepEqual(await tagsOf(user, newsletterId, "left-out@example.org"), []);
 
 		assert.deepEqual(await as(user, () => m.actions.setSelectedStatus(picked, "dormant")), { changed: 2, remaining: 0 });
-		assert.deepEqual(await as(user, () => m.actions.setSelectedStatus(picked, "active")), { changed: 3, remaining: 0 }, "the dormant ones");
+		assert.deepEqual(await as(user, () => m.actions.setSelectedStatus(picked, "active")), { changed: 2, remaining: 0 }, "the ones the team made dormant");
 		assert.deepEqual(await statuses(user, newsletterId), {
 			"ana@example.org": "active",
 			"ben@example.org": "active",
-			"chloe@example.org": "active",
+			"chloe@example.org": "dormant",
 			"david@example.org": "unsubscribed",
 			"left-out@example.org": "active",
 		});
-		const change = (await m.Contact.findOne({ accountId: user.accountId, newsletterId, email: "chloe@example.org" }).lean()).statusChanges.at(-1);
+		const change = (await m.Contact.findOne({ accountId: user.accountId, newsletterId, email: "ana@example.org" }).lean()).statusChanges.at(-1);
 		assert.deepEqual([change.from, change.to, change.via, String(change.userId)], ["dormant", "active", "dashboard", String(user.userId)]);
 
 		const few = { newsletterId, ids: [ids["ben@example.org"], ids["chloe@example.org"]] };

@@ -3,20 +3,24 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowUpRight, Lock } from "lucide-react";
+import ImageFlag from "@/components/ImageFlag";
+import { getLanguage, getTextDirection, getTexts } from "@/lib/languages";
 import { getFieldPath, getSectionPath } from "@/lib/newsletter-sections";
 import { getNewsletterPagePath } from "@/lib/newsletters";
 import { getFooterReason } from "@/lib/render-email";
 import { useHasRole } from "@/lib/use-team-role";
 import { cn } from "@/lib/utils";
 
-// The footer every email ends with (lib/render-email.js), under the issue in the campaign editor, where it can't be
-// removed. The newsletter's admins edit its name and postal address in its settings, in a new tab: coming back to the
-// editor brings the page up to date, its checks included. Settings pages are the admins' only.
+// The footer every email ends with (lib/render-email.js), in the newsletter's language, under the issue in the campaign
+// editor, where it can't be removed. The newsletter's admins edit its name, language and postal address in its
+// settings, in a new tab: coming back to the editor brings the page up to date, its checks included. Settings pages are
+// the admins' only.
 export default function FooterEmail({ newsletter }) {
 	const router = useRouter();
 	const canEdit = useHasRole("admin");
 	const [hasOpenedSettings, setHasOpenedSettings] = useState(false);
 	const address = newsletter.postalAddress?.trim();
+	const language = getLanguage(newsletter.language);
 
 	useEffect(() => {
 		if (!hasOpenedSettings) return;
@@ -29,9 +33,10 @@ export default function FooterEmail({ newsletter }) {
 
 	return (
 		<footer className="px-5 pb-6 text-xs leading-relaxed text-muted-foreground [@media(pointer:fine)]:pl-12">
-			<div className="border-t border-border pt-5">
+			<div lang={language.code} dir={getTextDirection(newsletter)} className="border-t border-border pt-5">
 				<p>
-					{getFooterReason(newsletter.name)} <span className="underline underline-offset-2">Unsubscribe</span>
+					{getFooterReason(newsletter.name, { language: language.code })}{" "}
+					<span className="underline underline-offset-2">{getTexts(language.code).unsubscribe}</span>
 				</p>
 				{address && <p>{address}</p>}
 			</div>
@@ -47,6 +52,10 @@ export default function FooterEmail({ newsletter }) {
 						</LinkSettings>
 						<LinkSettings href={getFieldPath("postal-address")} onClick={openSettings} isWarning={!address}>
 							{address ? "Edit address" : "Add a postal address"}
+						</LinkSettings>
+						<LinkSettings href={getNewsletterPagePath(newsletter._id, getSectionPath("general"))} onClick={openSettings}>
+							<ImageFlag country={language.flag} width={14} />
+							{language.name}
 						</LinkSettings>
 					</span>
 				)}

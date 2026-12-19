@@ -14,16 +14,17 @@ import {
 	RADIUS_OPTIONS,
 	SHADOW_OPTIONS,
 	SPACING_OPTIONS,
+	TEXT_DIRECTION_OPTIONS,
 	THEME_COLOR_KEYS,
 	THEME_MODES,
 } from "@/lib/themes";
 import { cn } from "@/lib/utils";
 
 // The customizer's controls, on a theme's full values (FormTheme's draft): who gets which colors, the colors, fonts,
-// shapes and where emails sit. On auto, the light and the dark colors show together, each row named after its mode and
-// the one the preview shows (shownMode) marked, and editing one calls onModeEdit, for the preview to show its mode. The
-// colors of one mode for everyone go unnamed: the appearance above them says which. Alignment only shows in emails: a
-// pick calls onEmailChange, for the preview to show one.
+// shapes, writing direction and where emails sit. On auto, the light and the dark colors show together, each row named
+// after its mode and the one the preview shows (shownMode) marked, and editing one calls onModeEdit, for the preview to
+// show its mode. The colors of one mode for everyone go unnamed: the appearance above them says which. Alignment only
+// shows in emails: a pick calls onEmailChange, for the preview to show one.
 export default function FieldsTheme({ values, onChange, shownMode, onModeEdit, onEmailChange }) {
 	const headingFont = getFont(values.fonts.heading);
 	const isAuto = values.appearance === "auto";
@@ -194,6 +195,33 @@ export default function FieldsTheme({ values, onChange, shownMode, onModeEdit, o
 								{[0, 1, 2].map((line) => (
 									<span key={line} className="h-0.5 rounded-full bg-current" />
 								))}
+							</span>
+						),
+					}))}
+				/>
+			</Group>
+			<Group label="Text direction">
+				<Segmented
+					label="Text direction"
+					value={values.textDirection}
+					onChange={(textDirection) => set("textDirection", textDirection)}
+					options={TEXT_DIRECTION_OPTIONS.map((direction) => ({
+						value: direction,
+						label: OPTION_LABELS[direction],
+						content: (
+							<span className="flex items-center gap-2 text-sm font-medium">
+								<span
+									aria-hidden="true"
+									dir={direction}
+									className="flex h-4 w-6 items-center rounded-[3px] px-[3px] shadow-[inset_0_0_0_1.5px_currentColor]"
+								>
+									<span className="flex w-full flex-col justify-center gap-[2px]">
+										{["w-full", "w-full", "w-2/3"].map((width, line) => (
+											<span key={line} className={cn("h-[1.5px] rounded-full bg-current", width, direction === "rtl" && "self-end")} />
+										))}
+									</span>
+								</span>
+								{OPTION_LABELS[direction]}
 							</span>
 						),
 					}))}
@@ -391,6 +419,8 @@ const OPTION_LABELS = {
 	spacious: "Spacious",
 	left: "Left",
 	center: "Center",
+	ltr: "Left to right",
+	rtl: "Right to left",
 };
 const CORNER_PREVIEWS = { none: "0px", small: "3px", medium: "6px", large: "9px", full: "14px" };
 const SHADOW_PREVIEWS = {

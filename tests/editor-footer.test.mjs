@@ -63,6 +63,7 @@ test("the newsletter's admins get links to edit its name and address, in a new t
 	const links = [
 		{ label: "Edit name", href: `/newsletters/${newsletter._id}?next=%2Fnewsletters%2Fgeneral`, target: "_blank" },
 		{ label: "Edit address", href: "/newsletters/sender#postal-address", target: "_blank" },
+		{ label: "English", href: `/newsletters/${newsletter._id}?next=%2Fnewsletters%2Fgeneral`, target: "_blank" },
 	];
 	assert.deepEqual(readLinks(renderFooter({ role: "owner" })), links);
 	assert.deepEqual(readLinks(renderFooter({ role: "admin" })), links);
@@ -76,4 +77,11 @@ test("without a postal address, the footer links to adding one", () => {
 	const html = renderFooter({ postalAddress: "" });
 	assert.ok(readText(html).includes("Unsubscribe Added to every email"));
 	assert.deepEqual(readLinks(html)[1], { label: "Add a postal address", href: "/newsletters/sender#postal-address", target: "_blank" });
+});
+
+test("the footer is in the newsletter's language, and its admins see which", () => {
+	const html = renderFooter({ language: "he" });
+	assert.match(html, /<div lang="he" dir="rtl"/);
+	assert.deepEqual(readParagraphs(html), ["קיבלת את המייל הזה כי נרשמת ל־Field notes. הסרה מרשימת התפוצה", "1 Main St, Springfield"]);
+	assert.equal(readLinks(html)[2].label, "Hebrew");
 });

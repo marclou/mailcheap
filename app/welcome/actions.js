@@ -1,10 +1,12 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { scoped } from "@/lib/account-scope";
 import { runAccountAction, toFormError } from "@/lib/actions/dashboard";
 import { requireAccount } from "@/lib/auth";
+import { guessLanguage } from "@/lib/languages";
 import { LIST_SIZES, LIST_SOURCES, OTHER_LIST_SOURCE, findFreeSlug, needsOnboarding } from "@/lib/onboarding";
 import { OWN_DOMAIN_STEPS } from "@/lib/sender-rules";
 import { siteExtensions } from "@/lib/site-extensions";
@@ -24,7 +26,7 @@ function readChoice(formData, key, choices) {
 
 // Creates the account's newsletter, keeps what it said about its list, then opens the dashboard. Sent twice,
 // the second time only finishes: the newsletter is there. Its website, optional, is its first link: one that isn't an
-// address is left out rather than holding the setup up.
+// address is left out rather than holding the setup up. Its readers get MailCheap's words in the browser's language.
 export async function completeOnboarding(_state, formData) {
 	const { account } = await requireAccount();
 	const name = readText(formData, "name");
@@ -36,6 +38,7 @@ export async function completeOnboarding(_state, formData) {
 			slug: await findFreeSlug(name),
 			description: readText(formData, "description"),
 			fromName: readText(formData, "fromName"),
+			language: guessLanguage((await headers()).get("accept-language")),
 			...(website && { socialLinks: [website] }),
 		});
 		if (failure) return toFormError(failure);

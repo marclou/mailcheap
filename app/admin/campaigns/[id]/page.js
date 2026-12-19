@@ -130,6 +130,7 @@ function ListDetails({ campaign, account, ownerEmail, newsletter, segmentName, a
 		campaign.status === "scheduled" && ["Scheduled for", campaign.scheduledAt],
 		["Started", campaign.startedAt],
 		["Sent", campaign.sentAt],
+		["Discarded", campaign.discarded?.at],
 	].filter((entry) => entry && entry[1]);
 	const rows = [
 		{
@@ -173,6 +174,10 @@ function ListDetails({ campaign, account, ownerEmail, newsletter, segmentName, a
 			value: websiteUrl ? <LinkWebsite href={websiteUrl} /> : <span className="text-muted-foreground">Not on the website</span>,
 		},
 		{ label: "Via", value: SOURCES[campaign.source] ?? campaign.source },
+		campaign.discarded?.at && {
+			label: "Discarded",
+			value: [campaign.discarded.via, campaign.pauseCode, campaign.pauseReason].filter(Boolean).join(" · "),
+		},
 		{ label: "Preview text", value: campaign.previewText || <TextEmpty /> },
 		alerts.length > 0 && {
 			label: "Alerts",

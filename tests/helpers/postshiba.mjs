@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { txts } from "../stubs/dns-check.mjs";
 import { findDnsRecord } from "../stubs/dns-broker.mjs";
 
 // An in-memory PostShiba behind a mocked fetch: tenants, SMTP credentials, sending domains, POST /sends with
@@ -93,10 +94,12 @@ export function createFakePostshiba() {
 		);
 	}
 
-	// Marks a domain as PostShiba would once its two CNAMEs are in.
+	// Marks a domain as PostShiba would once its two CNAMEs are in, with the DMARC record the Domains page asks for,
+	// unless the test set its own.
 	function verifyDomain(name) {
 		const domain = [...state.domains.values()].find((item) => item.name === name);
 		Object.assign(domain, { dkim_status: "verified", return_path_status: "verified", sending_allowed: true });
+		if (!txts.has(`_dmarc.${name}`)) txts.set(`_dmarc.${name}`, [["v=DMARC1; p=none;"]]);
 	}
 
 	function handleInject(init) {

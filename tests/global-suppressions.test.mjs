@@ -6,7 +6,7 @@ import { getDeliveryEmail } from "../lib/email-aliases.js";
 import { getEventPlan } from "../lib/email-event-rules.js";
 import { normalizePostshibaEvent } from "../lib/email-provider/postshiba-events.js";
 import { getSesEventPlan } from "../lib/ses-event-mapping.js";
-import { activate, addAuthor, anonymous, as, callApi, catchNotFound, catchRedirect, form, jsonRequest, signIn, startTestApp } from "./helpers/app.mjs";
+import { activate, addAuthor, anonymous, as, callApi, catchNotFound, catchRedirect, form, jsonRequest, signIn, signupForm, startTestApp } from "./helpers/app.mjs";
 import { POSTSHIBA } from "./helpers/postshiba.mjs";
 import { runWithRequest } from "./stubs/next-headers.mjs";
 import { flushAfter } from "./stubs/next-server.mjs";
@@ -142,7 +142,7 @@ describe("the never-email list", () => {
 	}
 
 	function addOnArchive(user, email) {
-		return runWithRequest({ headers: { "x-forwarded-for": `192.0.2.${++visitor}` } }, () => m.archive.subscribe(null, form({ newsletter: user.slug, email })));
+		return runWithRequest({ headers: { "x-forwarded-for": `192.0.2.${++visitor}` } }, () => m.archive.subscribe(null, signupForm({ newsletter: user.slug, email })));
 	}
 
 	function addByHand(user, email) {

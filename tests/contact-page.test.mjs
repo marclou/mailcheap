@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { getContactHistory } from "../lib/contact-history.js";
 import { flagUrl, getCountryName, readCountry } from "../lib/countries.js";
 import { getClickUrl } from "../lib/tracking.js";
-import { activate, addAuthor, as, callApi, catchNotFound, catchRedirect, confirmFromPage, form, keepFromPage, signIn, startTestApp } from "./helpers/app.mjs";
+import { activate, addAuthor, as, callApi, catchNotFound, catchRedirect, confirmFromPage, form, keepFromPage, signIn, signupForm, startTestApp } from "./helpers/app.mjs";
 import { runWithRequest } from "./stubs/next-headers.mjs";
 import { flushAfter } from "./stubs/next-server.mjs";
 
@@ -191,13 +191,13 @@ describe("the contact page and its data", () => {
 		const user = await customer("country-signup@example.com");
 		assert.equal((await as(user, () => m.newsletters.saveSignupForm(user.newsletterId, { enabled: true }))).ok, true);
 
-		assert.deepEqual(await visit("FR", () => m.archive.subscribe(null, form({ newsletter: user.slug, email: "reader@example.org" }))), { ok: true });
+		assert.deepEqual(await visit("FR", () => m.archive.subscribe(null, signupForm({ newsletter: user.slug, email: "reader@example.org" }))), { ok: true });
 		assert.equal((await findContact(user, "reader@example.org")).country, "FR");
-		await visit("DE", () => m.archive.subscribe(null, form({ newsletter: user.slug, email: "reader@example.org" })));
+		await visit("DE", () => m.archive.subscribe(null, signupForm({ newsletter: user.slug, email: "reader@example.org" })));
 		assert.equal((await findContact(user, "reader@example.org")).country, "FR", "signing up again from elsewhere keeps it");
 
 		await m.Contact.create({ accountId: user.accountId, newsletterId: user.newsletterId, email: "older@example.org", status: "active" });
-		await visit("DE", () => m.archive.subscribe(null, form({ newsletter: user.slug, email: "older@example.org" })));
+		await visit("DE", () => m.archive.subscribe(null, signupForm({ newsletter: user.slug, email: "older@example.org" })));
 		assert.equal((await findContact(user, "older@example.org")).country, undefined, "anyone can type an address that's on the list");
 
 		const token = m.formTokens.createFormToken({ newsletterId: user.newsletterId, origin: "https://site.example" }, Date.now() - 5000);
@@ -217,7 +217,7 @@ describe("the contact page and its data", () => {
 
 	test("the confirmation sets the country, and a reader's click fills in a missing one; link scanners don't", async () => {
 		const user = await customer("country-clicks@example.com", { requireConfirmation: "on" });
-		await visit("US", () => m.archive.subscribe(null, form({ newsletter: user.slug, email: "pending@example.org" })));
+		await visit("US", () => m.archive.subscribe(null, signupForm({ newsletter: user.slug, email: "pending@example.org" })));
 		const pending = await findContact(user, "pending@example.org");
 		assert.deepEqual([pending.status, pending.country], ["pending", "US"]);
 		const confirmToken = m.confirmation.createConfirmToken({ contactId: pending._id, newsletterId: user.newsletterId });
@@ -409,7 +409,7 @@ describe("the contact page and its data", () => {
 
 	test("a contact who leaves and comes back, every way, keeps each step in order, and its page shows them all", async () => {
 		const user = await customer("history-steps@example.com");
-		const signUp = () => visit("FR", () => m.archive.subscribe(null, form({ newsletter: user.slug, email: "steps@example.org" })));
+		const signUp = () => visit("FR", () => m.archive.subscribe(null, signupForm({ newsletter: user.slug, email: "steps@example.org" })));
 		await signUp();
 		const contact = await findContact(user, "steps@example.org");
 		const id = String(contact._id);

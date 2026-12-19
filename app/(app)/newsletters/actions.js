@@ -62,7 +62,7 @@ export async function selectNewsletter(id, pathname) {
 
 // Add a newsletter: a name and a description, in the user's own account whichever newsletter is open. The sender's name
 // and postal address are the open newsletter's when it's theirs, so it can send once its settings look right; without a
-// shared domain, the form also asks for its address.
+// shared domain, the form also asks for its address. language: the browser's, which its readers get MailCheap's words in.
 export async function createNewsletter(_state, formData) {
 	const name = readText(formData, "name");
 	if (!name) return { error: "Name your newsletter" };
@@ -72,6 +72,7 @@ export async function createNewsletter(_state, formData) {
 	const { output, failure } = await runAccountAction("create_newsletter", {
 		name,
 		description: readText(formData, "description"),
+		...(readText(formData, "language") && { language: readText(formData, "language") }),
 		...(fromEmail && { fromEmail }),
 		...(from?.fromName && { fromName: from.fromName }),
 		...(from?.postalAddress && { postalAddress: from.postalAddress }),

@@ -29,11 +29,16 @@ import { UndoDelete } from "@/lib/editor-undo-delete";
 import { fieldTag } from "@/lib/merge-tags";
 import { toast } from "@/lib/toast";
 import { IMAGE_TYPES, IMAGE_TYPE_ERROR, getDisplaySize, prepareImage, uploadImage } from "@/lib/upload-image";
+import { resolveTheme } from "@/lib/themes";
 import { useFileDropGuard } from "@/lib/use-file-drop";
 
 const MIN_HEIGHT = "min-h-[560px]";
 const NO_FIELDS = [];
 const NO_TAGS = [];
+
+function textDirectionOf(newsletter) {
+	return resolveTheme(newsletter?.theme).textDirection === "rtl" ? "rtl" : "ltr";
+}
 
 // contactFields: the account's fields, whose tags the editor draws as placeholders and its slash menu inserts. Add a
 // field, in the slash menu, opens them to add one, which goes where the slash was: onContactFieldsChange(fields) gives
@@ -67,6 +72,7 @@ export default function EditorRich({
 	const unpin = useCallback(() => setPinned(null), []);
 	const segments = sections?.segments;
 	const segmentIds = useMemo(() => (segments ?? []).map(({ id }) => id), [segments]);
+	const textDirection = textDirectionOf(newsletter);
 	const editor = useEditor({
 		immediatelyRender: false,
 		content,
@@ -114,7 +120,12 @@ export default function EditorRich({
 		],
 		editorProps: {
 			// With a mouse, the left padding holds the blocks' drag handle (lib/editor-block-handle.js).
-			attributes: { class: `prose-issue ${minHeight} px-5 py-5 outline-none [@media(pointer:fine)]:pl-12`, "aria-label": "Content" },
+			// dir follows the newsletter's text direction so Hebrew, Arabic and Persian write as readers will see them.
+			attributes: {
+				class: `prose-issue ${minHeight} px-5 py-5 outline-none [@media(pointer:fine)]:pl-12`,
+				"aria-label": "Content",
+				dir: textDirection,
+			},
 			// In a button, ⌘K opens the button's own link (lib/editor-button.js).
 			handleKeyDown: (view, event) => {
 				const isLinkShortcut = (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k";
@@ -166,6 +177,11 @@ export default function EditorRich({
 	useEffect(() => {
 		if (editor && !editor.isDestroyed) setEditorFields(editor, contactFields);
 	}, [editor, contactFields]);
+
+	useEffect(() => {
+		if (!editor || editor.isDestroyed) return;
+		editor.view.dom.setAttribute("dir", textDirection);
+	}, [editor, textDirection]);
 
 	if (!editor) return <div className={minHeight} />;
 

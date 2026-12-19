@@ -52,6 +52,28 @@ const PUBLIC_PATHS = [
 	/^\/api\/cron\//,
 ];
 
+// The dashboard's pages, the admin's, the account's and the newsletter setup: signed out, they lead to sign-in. Any
+// other path is no page of this server's and answers 404, not a sign-in page that search engines keep finding at every
+// mistyped link.
+const SIGNED_IN_PATHS = [
+	"/account",
+	"/admin",
+	"/api-keys",
+	"/automations",
+	"/billing",
+	"/campaigns",
+	"/contacts",
+	"/domains",
+	"/join",
+	"/newsletters",
+	"/restore",
+	"/welcome",
+];
+
+function isUnder(pathname, path) {
+	return pathname === path || pathname.startsWith(`${path}/`);
+}
+
 // A newsletter's host carries its archive and the links in its emails, never the dashboard, not even its login page.
 const ARCHIVE_HOST_PATHS = [
 	/^\/unsubscribe$/,
@@ -106,7 +128,7 @@ export async function proxy(request) {
 	const hasSession = Boolean(getSessionCookie(request));
 	// MailCheap Cloud's marketing site (site extensions): its landing page shows at / to signed-out visitors, rendered
 	// at landingPath, which never shows in the address bar. A self-hosted server has none of its pages.
-	const { landingPath, publicPages, isPublicPath } = siteExtensions;
+	const { landingPath, publicPages, isPublicPath, signedInPaths } = siteExtensions;
 	if (isCloud()) {
 		if (pathname === "/" && landingPath) return hasSession ? NextResponse.next() : rewriteTo(request, landingPath);
 		if (pathname === landingPath) return NextResponse.redirect(new URL("/", request.url), 308);
@@ -121,6 +143,7 @@ export async function proxy(request) {
 	if (pathname.startsWith("/api/")) {
 		return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 	}
+	if (![...SIGNED_IN_PATHS, ...signedInPaths].some((path) => isUnder(pathname, path))) return rewriteTo(request, NOT_FOUND_PATH);
 	const signin = new URL("/signin", request.url);
 	signin.searchParams.set("next", `${pathname}${request.nextUrl.search}`);
 	return NextResponse.redirect(signin);

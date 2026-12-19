@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
 import { createConfirmToken } from "../lib/confirmation.js";
 import { formatDate } from "../lib/format.js";
-import { activate, anonymous, as, callApi, catchRedirect, confirmFromPage, form, platformEmails, signIn, startTestApp, withEnv } from "./helpers/app.mjs";
+import { activate, anonymous, as, callApi, catchRedirect, confirmFromPage, form, platformEmails, signIn, signupForm, startTestApp, withEnv } from "./helpers/app.mjs";
 import { runWithRequest } from "./stubs/next-headers.mjs";
 import { flushAfter } from "./stubs/next-server.mjs";
 import { sent as sesEmails } from "./stubs/ses.mjs";
@@ -85,7 +85,7 @@ const SIGNUPS = {
 		assert.deepEqual(added, { email, status: "active" });
 	},
 	"archive form": async (user, email) => {
-		assert.deepEqual(await fromNewVisitor(() => m.archive.subscribe(null, form({ newsletter: user.slug, email }))), { ok: true });
+		assert.deepEqual(await fromNewVisitor(() => m.archive.subscribe(null, signupForm({ newsletter: user.slug, email }))), { ok: true });
 	},
 	// Signed up while the newsletter asked to confirm; it no longer does, so confirming brings the welcome email.
 	"confirm link": async (user, email) => {
@@ -235,7 +235,7 @@ describe("every way in", () => {
 		const before = sesEmails.length;
 		const added = await callApi("POST", "/api/v1/contacts", { key: user.key, body: { newsletter: user.slug, email: "pending-api@example.org" } });
 		assert.deepEqual([added.status, added.body.status], [201, "pending"]);
-		const fromForm = await fromNewVisitor(() => m.archive.subscribe(null, form({ newsletter: user.slug, email: "pending-form@example.org" })));
+		const fromForm = await fromNewVisitor(() => m.archive.subscribe(null, signupForm({ newsletter: user.slug, email: "pending-form@example.org" })));
 		assert.equal(fromForm.pending, true);
 		await flushAfter();
 		const subject = `Confirm your subscription to ${user.slug} news`;

@@ -4,11 +4,12 @@ import { startTransition, useActionState, useEffect } from "react";
 import { Link2Off, Loader2, MailCheck } from "lucide-react";
 import CardNotice from "@/components/CardNotice";
 import { Button } from "@/components/ui/button";
+import { fillText } from "@/lib/fill-text";
 import { postLinkToken } from "@/lib/link-pages";
 
 // Confirms once the page's script runs, so a link scanner that only loads the page doesn't (lib/link-pages.js). No
-// <form>, so nothing posts before the script does.
-export default function FormConfirm({ token, newsletterName, fromName, fromEmail, archiveUrl }) {
+// <form>, so nothing posts before the script does. texts: the newsletter's language's (lib/languages.js).
+export default function FormConfirm({ token, newsletterName, fromName, fromEmail, archiveUrl, texts }) {
 	const [state, confirm, isPending] = useActionState(postLinkToken.bind(null, "/api/confirm", token), null);
 
 	useEffect(() => {
@@ -16,14 +17,16 @@ export default function FormConfirm({ token, newsletterName, fromName, fromEmail
 	}, [confirm]);
 
 	if (state?.ok) {
+		const [beforeSender, afterSender = ""] = texts.confirmedText.split("{sender}");
 		return (
-			<CardNotice icon={MailCheck} tone="success" title="You're in">
-				The next issue of {newsletterName} comes from{" "}
+			<CardNotice icon={MailCheck} tone="success" title={texts.confirmedTitle}>
+				{fillText(beforeSender, { name: newsletterName })}
 				<span className="font-medium text-foreground">{fromName || fromEmail}</span>
-				{fromName && ` (${fromEmail})`}. If it lands in Promotions, drag it to Primary.
+				{fromName && <bdi>{` (${fromEmail})`}</bdi>}
+				{fillText(afterSender, { name: newsletterName })}
 				{archiveUrl && (
 					<Button asChild size="lg" variant="outline" className="mt-6 w-full">
-						<a href={archiveUrl}>Read past issues</a>
+						<a href={archiveUrl}>{texts.pastIssues}</a>
 					</Button>
 				)}
 			</CardNotice>
@@ -32,8 +35,8 @@ export default function FormConfirm({ token, newsletterName, fromName, fromEmail
 
 	if (state?.error === "invalid") {
 		return (
-			<CardNotice icon={Link2Off} title="This link doesn't work">
-				It may be older than 30 days. Sign up again and use the newest confirmation email.
+			<CardNotice icon={Link2Off} title={texts.linkBroken}>
+				{texts.confirmExpired}
 			</CardNotice>
 		);
 	}
@@ -42,15 +45,11 @@ export default function FormConfirm({ token, newsletterName, fromName, fromEmail
 		<CardNotice
 			icon={isPending ? Loader2 : MailCheck}
 			spin={isPending}
-			title={`Confirm your subscription to ${newsletterName}`}
+			title={fillText(texts.confirmSubject, { name: newsletterName })}
 		>
-			{state?.error === "busy"
-				? "Too many clicks from your network. Try again in a few minutes."
-				: state?.error
-					? "That didn't go through. Try again in a minute."
-					: "One click and the next issue lands in your inbox."}
+			{state?.error === "busy" ? texts.busy : state?.error ? texts.failed : texts.confirmWaiting}
 			<Button size="lg" disabled={isPending} onClick={() => startTransition(confirm)} className="mt-6 w-full">
-				{isPending ? "Confirming…" : "Confirm my subscription"}
+				{isPending ? texts.confirming : texts.confirmButton}
 			</Button>
 		</CardNotice>
 	);

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
 import { createUnsubscribeToken } from "../lib/unsubscribe.js";
-import { activate, addAuthor, anonymous, as, callApi, catchRedirect, form, jsonRequest, signIn, startTestApp } from "./helpers/app.mjs";
+import { activate, addAuthor, anonymous, as, callApi, catchRedirect, form, jsonRequest, signIn, signupForm, startTestApp } from "./helpers/app.mjs";
 import { runWithRequest } from "./stubs/next-headers.mjs";
 import { flushAfter } from "./stubs/next-server.mjs";
 import { published } from "./stubs/qstash.mjs";
@@ -66,7 +66,7 @@ async function callTool(key, name, args) {
 
 function signUpOnArchive(user, email) {
 	return runWithRequest({ headers: { "x-forwarded-for": `192.0.2.${++visitor}` } }, () =>
-		m.archive.subscribe(null, form({ newsletter: user.slug, email }))
+		m.archive.subscribe(null, signupForm({ newsletter: user.slug, email }))
 	);
 }
 

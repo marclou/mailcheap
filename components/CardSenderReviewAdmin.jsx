@@ -27,6 +27,7 @@ export default function CardSenderReviewAdmin({
 	isAccountBlocked = false,
 	isLastSender = false,
 	hasHeldIssues = false,
+	sendsOnApproval = false,
 	review,
 	rows = [],
 	ownerEmail,
@@ -38,6 +39,7 @@ export default function CardSenderReviewAdmin({
 	const isRejected = review.status === "rejected";
 	const isPassed = SENDER_PASSED_STATUSES.has(review.status);
 	const canApprove = isPending || isRejected || (isPassed && hasHeldIssues);
+	const willSend = sendsOnApproval && !isAccountBlocked;
 	const lines = [
 		review.summary && { label: "Who", value: review.summary },
 		review.reasons?.length > 0 && { label: "Why", value: <ListAdminItems items={review.reasons.map((text) => ({ text }))} /> },
@@ -87,15 +89,15 @@ export default function CardSenderReviewAdmin({
 			)}
 			{children}
 			{isPending && (
-				<ActionsReview newsletterId={newsletterId} review={review} ownerEmail={ownerEmail} isAccountBlocked={isAccountBlocked} isLastSender={isLastSender} />
+				<ActionsReview newsletterId={newsletterId} review={review} ownerEmail={ownerEmail} willSend={willSend} isLastSender={isLastSender && !isAccountBlocked} />
 			)}
-			{isRejected && <ActionsRejected newsletterId={newsletterId} ownerEmail={ownerEmail} isAccountBlocked={isAccountBlocked} />}
+			{isRejected && <ActionsRejected newsletterId={newsletterId} ownerEmail={ownerEmail} isAccountBlocked={isAccountBlocked} willSend={willSend} />}
 			{isPassed && (
 				<ActionsPassed
 					newsletterId={newsletterId}
 					ownerEmail={ownerEmail}
 					isLastSender={isLastSender && !isAccountBlocked}
-					isAccountBlocked={isAccountBlocked}
+					willSend={willSend}
 					canApprove={canApprove}
 				/>
 			)}
@@ -122,7 +124,7 @@ function useApprove(newsletterId) {
 
 // One that sends can go back to review, or be rejected outright: each asks first. Issues still held for it go out on an
 // approval (canApprove).
-function ActionsPassed({ newsletterId, ownerEmail, isLastSender, isAccountBlocked, canApprove }) {
+function ActionsPassed({ newsletterId, ownerEmail, isLastSender, willSend, canApprove }) {
 	const [dialog, setDialog] = useState(null);
 	const { approve, isPending } = useApprove(newsletterId);
 	return (
@@ -130,7 +132,7 @@ function ActionsPassed({ newsletterId, ownerEmail, isLastSender, isAccountBlocke
 			{canApprove && (
 				<Button onClick={approve} disabled={isPending}>
 					{isPending ? <Loader2 className="animate-spin" /> : <Check data-icon="inline-start" />}
-					{isAccountBlocked ? "Approve" : "Approve and send"}
+					{willSend ? "Approve and send" : "Approve"}
 				</Button>
 			)}
 			<Button variant="outline" onClick={() => setDialog("revoke")} disabled={isPending}>
@@ -204,7 +206,7 @@ const STATUSES = {
 	clear: { tone: "success", label: "Passed" },
 };
 
-function ActionsReview({ newsletterId, review, ownerEmail, isAccountBlocked, isLastSender }) {
+function ActionsReview({ newsletterId, review, ownerEmail, willSend, isLastSender }) {
 	const [dialog, setDialog] = useState(null);
 	const { approve, isPending } = useApprove(newsletterId);
 
@@ -212,7 +214,7 @@ function ActionsReview({ newsletterId, review, ownerEmail, isAccountBlocked, isL
 		<div className="flex flex-wrap items-center gap-2">
 			<Button onClick={approve} disabled={isPending}>
 				{isPending ? <Loader2 className="animate-spin" /> : <Check data-icon="inline-start" />}
-				{isAccountBlocked ? "Approve" : "Approve and send"}
+				{willSend ? "Approve and send" : "Approve"}
 			</Button>
 			{review.status !== "questions" && (
 				<Button variant="outline" onClick={() => setDialog("ask")} disabled={isPending}>
@@ -228,7 +230,7 @@ function ActionsReview({ newsletterId, review, ownerEmail, isAccountBlocked, isL
 				<DialogContent className="sm:max-w-md">
 					{dialog === "ask" && <FormAsk newsletterId={newsletterId} suggested={review.suggested ?? []} ownerEmail={ownerEmail} onDone={() => setDialog(null)} />}
 					{dialog === "reject" && (
-						<FormReject newsletterId={newsletterId} ownerEmail={ownerEmail} isLastSender={isLastSender && !isAccountBlocked} onDone={() => setDialog(null)} />
+						<FormReject newsletterId={newsletterId} ownerEmail={ownerEmail} isLastSender={isLastSender} onDone={() => setDialog(null)} />
 					)}
 				</DialogContent>
 			</Dialog>
@@ -237,7 +239,7 @@ function ActionsReview({ newsletterId, review, ownerEmail, isAccountBlocked, isL
 }
 
 // Undoing a rejection sends what it kept, so it asks first.
-function ActionsRejected({ newsletterId, ownerEmail, isAccountBlocked }) {
+function ActionsRejected({ newsletterId, ownerEmail, isAccountBlocked, willSend }) {
 	const [isOpen, setIsOpen] = useState(false);
 	return (
 		<div className="flex flex-wrap items-center gap-2">
@@ -247,14 +249,14 @@ function ActionsRejected({ newsletterId, ownerEmail, isAccountBlocked }) {
 			</Button>
 			<Dialog open={isOpen} onOpenChange={setIsOpen}>
 				<DialogContent className="sm:max-w-md">
-					<FormApprove newsletterId={newsletterId} ownerEmail={ownerEmail} isAccountBlocked={isAccountBlocked} onDone={() => setIsOpen(false)} />
+					<FormApprove newsletterId={newsletterId} ownerEmail={ownerEmail} isAccountBlocked={isAccountBlocked} willSend={willSend} onDone={() => setIsOpen(false)} />
 				</DialogContent>
 			</Dialog>
 		</div>
 	);
 }
 
-function FormApprove({ newsletterId, ownerEmail, isAccountBlocked, onDone }) {
+function FormApprove({ newsletterId, ownerEmail, isAccountBlocked, willSend, onDone }) {
 	const router = useRouter();
 	const [isPending, startTransition] = useTransition();
 
@@ -277,7 +279,9 @@ function FormApprove({ newsletterId, ownerEmail, isAccountBlocked, onDone }) {
 					It undoes the rejection, and {ownerEmail ?? "its owner"} gets an email saying it&apos;s approved.{" "}
 					{isAccountBlocked
 						? "Its issues wait until its account is unblocked."
-						: "The latest issue it kept goes out now, as it was sent, older ones go back to its owner's drafts, and the next ones send as usual."}
+						: willSend
+							? "The latest issue goes out now. Older issues wait for their owner."
+							: "No issue is waiting to go out right now. If the owner submits a new one before you approve, it goes out."}
 				</DialogDescription>
 			</DialogHeader>
 			<DialogFooter>

@@ -14,7 +14,7 @@ import { findCampaignLinks } from "@/lib/campaign-links";
 import { readRecipientFilter } from "@/lib/campaign-recipient-rules";
 import { listCampaignRecipients } from "@/lib/campaign-recipients";
 import { getCampaignActivity, getCampaignComparison } from "@/lib/campaign-report";
-import { countCampaignGmail, countRemainingContacts, sendTimesPipeline } from "@/lib/campaign-queries";
+import { countCampaignGmail, countRemainingContacts, findDiscardableHolds, sendTimesPipeline } from "@/lib/campaign-queries";
 import { getCleanupSettings } from "@/lib/cleanup";
 import { getSharedDomain, isCloud, isSendingEnabled } from "@/lib/config";
 import { getFieldOptions } from "@/lib/contact-fields";
@@ -34,7 +34,7 @@ import { getSenderVolumes } from "@/lib/sender-warmup";
 import { findCampaignHold } from "@/lib/sending-holds";
 import { siteExtensions } from "@/lib/site-extensions";
 import { hasTeam } from "@/lib/team";
-import { OWNER_ROLE } from "@/lib/team-rules";
+import { OWNER_ROLE, hasRole } from "@/lib/team-rules";
 import { findDefaultTestRecipients } from "@/lib/test-recipients";
 import { TIME_ZONE_COOKIE, resolveTimeZone } from "@/lib/time-zone";
 import { countEmailsInFlight, getUsage } from "@/lib/usage";
@@ -53,7 +53,7 @@ export default async function CampaignPage({ params, searchParams }) {
 	if (!isValidObjectId(id)) notFound();
 
 	const campaign = await findInNewsletters(view, Campaign, id);
-	if (!campaign) notFound();
+	if (!campaign || campaign.status === "canceled") notFound();
 	openNewsletter(view, campaign.newsletterId, `/campaigns/${id}`);
 	if (!campaign.newsletterId.equals(view.selected._id)) notFound();
 	const stored = await Newsletter.findOne(scoped(account, { _id: campaign.newsletterId })).lean();
@@ -69,7 +69,7 @@ export default async function CampaignPage({ params, searchParams }) {
 	if (!["draft", "scheduled"].includes(campaign.status)) {
 		const filter = readRecipientFilter(query.recipients);
 		const shown = Math.min(MAX_RECIPIENTS, Math.max(RECIPIENTS_STEP, Number.parseInt(query.shown, 10) || RECIPIENTS_STEP));
-		const [{ providers, timeline, recipients: counts }, comparison, remainingCount, links, cookieStore, list, issue, hold] = await Promise.all([
+		const [{ providers, timeline, recipients: counts }, comparison, remainingCount, links, cookieStore, list, issue, hold, discardableHolds] = await Promise.all([
 			getCampaignActivity(campaign),
 			getCampaignComparison(campaign),
 			countRemainingContacts(campaign),
@@ -78,6 +78,7 @@ export default async function CampaignPage({ params, searchParams }) {
 			sendsEmail(campaign) ? listCampaignRecipients(account, campaign, { filter, limit: shown }) : null,
 			newsletter.archiveEnabled && campaign.archiveSlug ? getArchiveIssue(newsletter, campaign.archiveSlug) : null,
 			findCampaignHold(account, newsletter, campaign).catch(() => null),
+			hasRole(view.role, "admin") ? findDiscardableHolds(account, [campaign]) : null,
 		]);
 		// Its card as the website shows it: its page's title, description and picture, or the card MailCheap draws.
 		const webPage = issue && {
@@ -90,7 +91,7 @@ export default async function CampaignPage({ params, searchParams }) {
 		const isGoingOut = ["sending", "paused"].includes(campaign.status);
 		const [audience, senderVolumes, gmail, pageViews, earlierNewContacts] = await Promise.all([
 			remainingCount > 0 ? countAudience(account, newsletter._id, await findCampaignSegmentFilter(campaign)) : null,
-			remainingCount > 0 || isGoingOut ? loadSenderVolumes(account, newsletter) : null,
+			remainingCount > 0 || isGoingOut ? loadSenderVolumes(account, newsletter, { isStarting: !isGoingOut }) : null,
 			isGoingOut ? countCampaignGmail(campaign) : null,
 			issue || !sendsEmail(campaign) ? getPageViews(campaign, timeZone) : null,
 			remainingCount > 0 ? countEarlierNewContacts(account) : 0,
@@ -98,6 +99,7 @@ export default async function CampaignPage({ params, searchParams }) {
 		return (
 			<CampaignReport
 				role={view.role}
+				canDiscardHold={discardableHolds?.has(String(campaign._id))}
 				campaign={serialize(campaign)}
 				newsletter={serialize(newsletter)}
 				contactFields={getFieldOptions(account)}
@@ -152,7 +154,7 @@ export default async function CampaignPage({ params, searchParams }) {
 		findDefaultTestRecipients({ account, user }),
 		countEarlierNewContacts(account),
 	]);
-	const senderVolumes = sender.identity ? await getSenderVolumes(account, newsletter, sender.identity) : null;
+	const senderVolumes = sender.identity ? await getSenderVolumes(account, newsletter, sender.identity, { isStarting: true }) : null;
 	const sharedDomain = getSharedDomain();
 	const domainNudge = getOwnDomainNudge({ fromEmail: newsletter.fromEmail, domains, sharedDomain });
 	// Without a plan there's no shared address yet, and adding a domain waits for one.
@@ -213,10 +215,10 @@ async function getPlanState(account) {
 	return { emailsLeft, problem };
 }
 
-// How its domain holds Gmail's readers back: none while the newsletter can't send.
-async function loadSenderVolumes(account, newsletter) {
+// How its domain holds Gmail's readers back: none while the newsletter can't send. isStarting: for its next step.
+async function loadSenderVolumes(account, newsletter, { isStarting = false } = {}) {
 	const sender = await loadSender(account, newsletter);
-	return sender.identity ? getSenderVolumes(account, newsletter, sender.identity) : null;
+	return sender.identity ? getSenderVolumes(account, newsletter, sender.identity, { isStarting }) : null;
 }
 
 function getGmailShare(audience) {

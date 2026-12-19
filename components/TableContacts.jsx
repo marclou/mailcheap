@@ -16,6 +16,7 @@ import {
 	TableRow,
 } from "@/components/ui/table";
 import { contactFieldValues } from "@/lib/contact-fields";
+import { getReturnLockText } from "@/lib/block-cleanup-rules";
 import { UNDELIVERABLE_LABELS } from "@/lib/contact-status";
 import { CONTACTS_PAGE_SIZE } from "@/lib/contacts";
 import { formatDate, formatNumber } from "@/lib/format";
@@ -23,7 +24,8 @@ import { gravatarHash } from "@/lib/gravatar";
 
 // A page of contacts, each opening its own page, with its menu, and a box to select it (ProviderContactSelection).
 // fields: the account's own, which the menu edits.
-export default function TableContacts({ contacts, fields }) {
+// account: whose blocks may keep some contacts from coming back (lib/block-cleanup-rules.js).
+export default function TableContacts({ contacts, fields, account }) {
 	return (
 		<div style={{ "--stagger": 1 }} className="overflow-hidden rounded-xl shadow-border animate-enter">
 			<Table>
@@ -82,6 +84,8 @@ export default function TableContacts({ contacts, fields }) {
 									email={contact.email}
 									status={contact.status}
 									undeliverableReason={contact.undeliverableReason}
+									isOwnerDormant={Boolean(contact.ownerDormantAt)}
+									returnLock={getReturnLockText(contact, account)}
 									firstName={contact.firstName ?? ""}
 									tags={contact.tags ?? []}
 									fields={contactFieldValues(contact, fields)}

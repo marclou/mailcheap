@@ -143,6 +143,80 @@ test("a mailbox provider refusing an email as spam counts against its send, unle
 	assert.deepEqual([hard.isRefusal, hard.suppression.reason], [false, "bounce"], "a hard bounce is a bounce");
 });
 
+test("any receiving server refusing or deferring an email over a blocklist of the sending IP is for the admins, with the lists it names and the IP", () => {
+	const plan = (event, fields) =>
+		getEventPlan(normalizePostshibaEvent(postshibaEvent(event, { email: "reader@example.org", ip: "192.0.2.10", bounce_classification: "Reputation", ...fields })));
+	for (const [reason, lists] of [
+		[
+			"sip.invaluement.mimecast.org Blocked by ivmSIP and/or ivmSIP/24 - see https://www.invaluement.com/lookup/?item=192.0.2.10. - https://community.mimecast.com/docs/DOC-1369#550",
+			["Invaluement"],
+		],
+		[
+			"email sent from 192.0.2.10 found on industry IP blocklists (Spamhaus/Invaluement/ReturnPath) on 2026/12/08 00:34:12 GMT",
+			["Invaluement", "Spamhaus", "Validity"],
+		],
+		["your IP (192.0.2.10) is on our block list. Visit http://www.linuxmagic.com/power_of_ip_reputation.html for more information", ["LinuxMagic"]],
+		["JunkMail rejected - mta.example.net [192.0.2.10]:41933 is in an RBL: SPAMRATS IP Addresses See: http://www.spamrats.com/bl?192.0.2.10", ["SpamRATS"]],
+		["550 5.7.1 Service unavailable; client host [192.0.2.10] blocked using zen.spamhaus.org", ["Spamhaus"]],
+		["550 5.7.1 Unfortunately, messages from [192.0.2.10] weren't sent. Part of their network is on our block list (S3150).", ["Microsoft"]],
+		["554 5.7.1 Your IP is listed on a blocklist for sending spam", []],
+	]) {
+		const refused = plan("bounce", { type: "blocked", reason });
+		assert.deepEqual(refused.blocklist, { lists, ip: "192.0.2.10", reason: `Reputation, ${reason}` }, reason);
+		assert.deepEqual([refused.isRefusal, refused.firsts, refused.suppression], [false, [], null], `counted against no one: ${reason}`);
+	}
+	assert.deepEqual(plan("deferred", { reason: "451 4.7.1 Client host [192.0.2.10] blocked using b.barracudacentral.org" }).blocklist?.lists, ["Barracuda"], "a deferral too");
+	assert.equal(plan("bounce", { type: "blocked", reason: "blocked using Spamhaus", ip: "not an ip" }).blocklist.ip, null);
+	for (const reason of [
+		"Recipient server: mx.a.ess.example.barracudanetworks.com stopped responding after the message body. Retrying.",
+		"554 5.7.1 URL in the message listed on dbl.spamhaus.org",
+		"550 5.7.1 Message contains a URL on ivmURI",
+		"550 5.1.1 Recipient not listed in public directory",
+		"550 5.2.2 The recipient's mailbox is full",
+		"550 5.7.1 Gmail has detected that this message is likely unsolicited mail.",
+	]) {
+		assert.equal(plan("bounce", { type: "blocked", reason }).blocklist, null, reason);
+	}
+	assert.equal(plan("delivered").blocklist, null);
+});
+
+test("an inbox its provider calls abandoned stops like a hard bounce, for every account; a full one is only noted", () => {
+	const plan = (reason, event = "bounce") =>
+		getEventPlan(normalizePostshibaEvent(postshibaEvent(event, { type: "blocked", bounce_classification: "Mailbox Unavailable", reason })));
+	const abandoned = [
+		"The email account that you tried to reach is inactive. For more information, go to https://support.google.com/mail/?p=DisabledUser",
+		"The recipient's inbox is out of storage space and inactive. Please direct the recipient to https://support.google.com/mail/?p=OverQuotaPerm",
+		"554 30 Sorry, your message to reader@example.org cannot be delivered. This mailbox is disabled (554.30).",
+		"Mail received as unauthenticated, incoming to a recipient domain configured in a hosted tenant which has no mail-enabled subscriptions.",
+	];
+	for (const reason of abandoned) {
+		const result = plan(reason);
+		assert.match(result.error, /^Hard bounce/, reason);
+		assert.deepEqual(result.status, { to: "bounced", from: ["queued", "sent", "failed", "delivered"] });
+		assert.equal(result.suppression.contactStatus, "bounced");
+		assert.equal(result.globalSuppression.reason, "bounce", "every account skips it");
+		assert.equal(result.isMailboxFull, false);
+	}
+	const full = [
+		"Mailbox full. Gave up after 12 hours of retries.",
+		"This message could not be delivered because the recipient's mailbox is full.",
+		"Remote server returned '554 5.2.2 mailbox full; STOREDRV.Deliver.Exception:QuotaExceededException.MapiExceptionShutoffQuotaExceeded'",
+		"The email account that you tried to reach is over quota.",
+		"<reader@example.org> user over quota",
+		"The recipient's inbox is out of storage space. Please direct the recipient to https://support.google.com/mail/?p=OverQuotaTemp",
+	];
+	for (const reason of full) {
+		const result = plan(reason);
+		assert.match(result.error, /^Soft bounce/, reason);
+		assert.equal(result.status, null);
+		assert.equal(result.suppression, null);
+		assert.equal(result.isMailboxFull, true, reason);
+	}
+	assert.equal(plan("421 4.7.0 [TSS04] Messages from 203.0.113.9 temporarily deferred").isMailboxFull, false);
+	assert.equal(plan("The recipient's inbox is out of storage space.", "deferred").isMailboxFull, false, "a deferral is tried again");
+	assert.equal(plan("The email account that you tried to reach is inactive.", "deferred").suppression, null);
+});
+
 describe("the PostShiba webhook", () => {
 	let app;
 	let m;
@@ -209,9 +283,12 @@ describe("the PostShiba webhook", () => {
 			newsletters: await import("../app/(app)/newsletters/actions.js"),
 			route: await import("../app/api/webhooks/postshiba/route.js"),
 			Account: (await import("../models/Account.js")).default,
+			Alert: (await import("../models/Alert.js")).default,
 			Campaign: (await import("../models/Campaign.js")).default,
 			Contact: (await import("../models/Contact.js")).default,
 			Event: (await import("../models/Event.js")).default,
+			globalSuppressions: await import("../lib/global-suppressions.js"),
+			deadMailboxes: await import("../lib/dead-mailboxes.js"),
 			Message: (await import("../models/Message.js")).default,
 			Suppression: (await import("../models/Suppression.js")).default,
 		};
@@ -246,6 +323,49 @@ describe("the PostShiba webhook", () => {
 		}
 	});
 
+	test("servers of 3 recipient domains refusing emails over a blocklist of the sending IP within the hour tell the admins once, and count against no one", async () => {
+		const ip = "192.0.2.77";
+		const reason = "sip.invaluement.mimecast.org Blocked by ivmSIP and/or ivmSIP/24 - see https://www.invaluement.com/lookup/?item=192.0.2.77";
+		const key = "refusals-blocklist:invaluement";
+		const refuse = async (user, email) => {
+			const sent = await sentMessage(user, email);
+			const blocked = eventFor(user, sent.message, "bounce", { type: "blocked", bounce_classification: "Unclassified", reason, ip });
+			assert.equal((await post([blocked])).status, 200);
+			return sent;
+		};
+		const refused = [
+			await refuse(alice, "first@one.example"),
+			await refuse(alice, "second@one.example"),
+			await refuse(alice, "third@one.example"),
+			await refuse(alice, "first@two.example"),
+		];
+		assert.equal(await m.Alert.exists({ accountId: null, key }), null, "2 domains, however many emails");
+		refused.push(await refuse(alice, "first@three.example"));
+		const alert = await m.Alert.findOne({ accountId: null, key }).lean();
+		assert.equal(alert?.title, "A sending IP is on a blocklist", "the 3rd domain tells the admins");
+		const [occurrence] = alert.occurrences;
+		assert.match(occurrence.detail, /^Servers of 3 recipient domains or more refused or deferred emails from 192\.0\.2\.77 within the hour over Invaluement, the last one three\.example/);
+		assert.ok(occurrence.detail.includes("Blocked by ivmSIP"), "with the server's words");
+		assert.ok(!JSON.stringify(alert).includes("first@three.example"), "without the reader's address");
+		assert.match(occurrence.action, /stop whoever got it listed, then ask the email provider to request its delisting\.$/);
+
+		await refuse(alice, "first@four.example");
+		assert.equal((await m.Alert.findOne({ accountId: null, key }).lean()).count, 1, "once while the listing goes on");
+		const linuxMagic = "your IP (192.0.2.77) is on our block list. Visit http://www.linuxmagic.com/power_of_ip_reputation.html for more information";
+		for (const email of ["a@five.example", "b@six.example", "c@seven.example"]) {
+			const sent = await sentMessage(alice, email);
+			await post([eventFor(alice, sent.message, "deferred", { reason: linuxMagic, ip })]);
+		}
+		assert.ok(await m.Alert.exists({ accountId: null, key: "refusals-blocklist:linuxmagic" }), "another list's servers, deferring, tell the admins too");
+		for (const { message, contact, campaignId } of refused) {
+			const after = await m.Message.findOne({ accountId: message.accountId, _id: message._id }).lean();
+			assert.deepEqual([after.status, after.refusedAt], ["sent", undefined], "the email stays sent, not refused by its reader");
+			assert.equal((await m.Contact.findOne({ accountId: message.accountId, _id: contact._id }).lean()).status, "active");
+			assert.equal((await m.Campaign.findOne({ accountId: message.accountId, _id: campaignId }).lean()).stats?.refused ?? 0, 0);
+		}
+		assert.equal((await m.Account.findById(alice.accountId).lean()).status, "active");
+	});
+
 	test("a hard bounce lands in its account only: message, contact, suppression and the account check", async () => {
 		const { message, contact } = await sentMessage(alice, "shared-reader@example.org");
 		const bobContact = await m.Contact.create({ accountId: bob.accountId, newsletterId: bob.newsletterId, email: "shared-reader@example.org", status: "active" });
@@ -262,6 +382,101 @@ describe("the PostShiba webhook", () => {
 		assert.equal((await m.Contact.findOne({ accountId: bob.accountId, _id: bobContact._id }).lean()).status, "active", "Bob's contact with the same address stays");
 		assert.equal(await m.Suppression.countDocuments({ accountId: bob.accountId }), 0);
 		assert.equal(await m.Event.countDocuments({ accountId: bob.accountId }), 0);
+	});
+
+	test("an abandoned inbox stops its contact for every account; a mailbox still full a week on, with nothing delivered since, stops too", async () => {
+		const { message, contact } = await sentMessage(alice, "gone-reader@example.org");
+		const inactive = { type: "blocked", bounce_classification: "Mailbox Unavailable", status: "5.2.1", reason: "The email account that you tried to reach is inactive." };
+		assert.equal((await post([eventFor(alice, message, "bounce", inactive)])).status, 200);
+		assert.equal((await m.Message.findOne({ accountId: alice.accountId, _id: message._id }).lean()).status, "bounced");
+		assert.equal((await m.Contact.findOne({ accountId: alice.accountId, _id: contact._id }).lean()).status, "bounced");
+		const isListed = async (email) => (await m.globalSuppressions.findGloballySuppressed([email])).has(email);
+		assert.equal(await isListed("gone-reader@example.org"), true, "every account skips it");
+
+		const DAY = 24 * 3_600_000;
+		const now = Date.now();
+		const first = await sentMessage(alice, "full-reader@example.org", { sentAt: new Date(now - 30 * DAY) });
+		const contactId = first.contact._id;
+		// Each one from an issue of its own.
+		const another = (fields) =>
+			m.Message.create({ kind: "campaign", accountId: alice.accountId, newsletterId: alice.newsletterId, campaignId: new mongoose.Types.ObjectId(), contactId, email: "full-reader@example.org", status: "sent", ...fields });
+		const fullAt = (msg, at) =>
+			eventFor(alice, msg, "bounce", { type: "blocked", bounce_classification: "Mailbox Unavailable", status: "4.2.2", reason: "Mailbox full. Gave up after 12 hours of retries.", timestamp: Math.floor(at / 1000) });
+		const stored = () => m.Contact.findOne({ accountId: alice.accountId, _id: contactId }).lean();
+
+		await post([fullAt(first.message, now - 30 * DAY)]);
+		assert.deepEqual([(await stored()).status, (await stored()).mailboxFullAt.getTime()], ["active", Math.floor((now - 30 * DAY) / 1000) * 1000]);
+		// An email reached it in between: its next full bounce starts the count again.
+		await another({ status: "delivered", sentAt: new Date(now - 29 * DAY), deliveredAt: new Date(now - 29 * DAY) });
+		await post([fullAt(await another({ sentAt: new Date(now - 20 * DAY) }), now - 20 * DAY)]);
+		assert.equal((await stored()).mailboxFullAt.getTime(), Math.floor((now - 20 * DAY) / 1000) * 1000);
+		await post([fullAt(await another({ sentAt: new Date(now - 15 * DAY) }), now - 15 * DAY)]);
+		assert.equal((await stored()).status, "active", "full for 5 days");
+
+		await post([fullAt(await another({ sentAt: new Date(now - 10 * DAY) }), now - 10 * DAY)]);
+		const stopped = await stored();
+		assert.deepEqual([stopped.status, stopped.mailboxFullAt], ["bounced", undefined]);
+		assert.ok(await m.Suppression.exists({ accountId: alice.accountId, email: "full-reader@example.org", reason: "bounce", detail: "mailbox full" }));
+		assert.equal(await isListed("full-reader@example.org"), false, "for its account only");
+	});
+
+	test("a contact whose mailbox came back abandoned in a soft bounce of the last 60 days stops once, for every account, unless an email reached it since", async () => {
+		const DAY = 24 * 3_600_000;
+		const now = Date.now();
+		const isListed = async (email) => (await m.globalSuppressions.findGloballySuppressed([email])).has(email);
+		const inactive = "Soft bounce: The email account that you tried to reach is inactive. For more information, go to https://support.google.com/mail/?p=DisabledUser";
+		// An email of a past send, soft bounced daysAgo with error, as such bounces were kept before they stopped contacts.
+		async function bouncedBefore(email, error, daysAgo) {
+			const sent = await sentMessage(alice, email, { error, sentAt: new Date(now - daysAgo * DAY) });
+			await m.Event.create({ accountId: alice.accountId, type: "bounce", messageId: sent.message._id, email, occurredAt: new Date(now - daysAgo * DAY) });
+			return sent;
+		}
+		const dead = await bouncedBefore("dead-mailbox@example.org", inactive, 10);
+		const back = await bouncedBefore("back-mailbox@example.org", inactive, 20);
+		await m.Message.create({ kind: "campaign", accountId: alice.accountId, newsletterId: alice.newsletterId, campaignId: new mongoose.Types.ObjectId(), contactId: back.contact._id, email: "back-mailbox@example.org", status: "delivered", sentAt: new Date(now - 5 * DAY), deliveredAt: new Date(now - 5 * DAY) });
+		const full = await bouncedBefore("full-mailbox@example.org", "Soft bounce: Mailbox full. Gave up after 12 hours of retries.", 10);
+		const old = await bouncedBefore("old-dead-mailbox@example.org", inactive, 70);
+		const statusOf = async ({ contact }) => (await m.Contact.findOne({ accountId: alice.accountId, _id: contact._id }).lean()).status;
+
+		const first = await m.deadMailboxes.settleDeadMailboxes();
+		assert.equal(first.settled, 1);
+		assert.deepEqual(await Promise.all([dead, back, full, old].map(statusOf)), ["bounced", "active", "active", "active"]);
+		assert.ok(await m.Suppression.exists({ accountId: alice.accountId, email: "dead-mailbox@example.org", reason: "bounce", detail: "mailbox inactive" }));
+		assert.equal(await isListed("dead-mailbox@example.org"), true, "every account skips it");
+		assert.equal(await isListed("back-mailbox@example.org"), false);
+		assert.equal((await m.Message.findOne({ accountId: alice.accountId, _id: dead.message._id }).lean()).status, "sent", "its send keeps the counts it had");
+
+		assert.equal((await m.deadMailboxes.settleDeadMailboxes()).settled, 0, "once");
+	});
+
+	test("an email Microsoft deferred because its domain has no mailboxes left stops its contact once it gives up, not while it may still go through", async () => {
+		const now = Date.now();
+		const noMailboxes =
+			"Mail received as unauthenticated, incoming to a recipient domain configured in a hosted tenant which has no mail-enabled subscriptions. ATTR5";
+		const gaveUp = "Soft bounce: Mailbox Unavailable, PostShiba: stopped retrying after 48 hours";
+		// Deferred every few hours for two days with Microsoft's words, then given up, or taken after all.
+		async function deferred(email, { gives = true } = {}) {
+			const sent = await sentMessage(alice, email, { sentAt: new Date(now - 3 * 24 * 3_600_000) });
+			for (const hoursAgo of [70, 60, 50]) {
+				await m.Event.create({ accountId: alice.accountId, type: "deferred", messageId: sent.message._id, email, occurredAt: new Date(now - hoursAgo * 3_600_000), data: { event: "deferred", reason: noMailboxes } });
+			}
+			if (gives) {
+				await m.Message.updateOne({ accountId: alice.accountId, _id: sent.message._id }, { $set: { error: gaveUp } });
+				await m.Event.create({ accountId: alice.accountId, type: "bounce", messageId: sent.message._id, email, occurredAt: new Date(now - 24 * 3_600_000), data: { event: "bounce", reason: "Mailbox Unavailable" } });
+			} else {
+				await m.Message.updateOne({ accountId: alice.accountId, _id: sent.message._id }, { $set: { status: "delivered", deliveredAt: new Date(now - 40 * 3_600_000) } });
+			}
+			return sent;
+		}
+		const gone = await deferred("gone@tenant.example");
+		const through = await deferred("through@tenant.example", { gives: false });
+		const statusOf = async ({ contact }) => (await m.Contact.findOne({ accountId: alice.accountId, _id: contact._id }).lean()).status;
+		const stillTrying = await sentMessage(alice, "still-trying@tenant.example", { sentAt: new Date(now - 3_600_000) });
+		await m.Event.create({ accountId: alice.accountId, type: "deferred", messageId: stillTrying.message._id, email: "still-trying@tenant.example", occurredAt: new Date(now - 1_800_000), data: { event: "deferred", reason: noMailboxes } });
+
+		assert.equal((await m.deadMailboxes.settleDeadMailboxes()).settled, 1);
+		assert.deepEqual(await Promise.all([gone, through, stillTrying].map(statusOf)), ["bounced", "active", "active"]);
+		assert.ok(await m.Suppression.exists({ accountId: alice.accountId, email: "gone@tenant.example", reason: "bounce", detail: "mailbox inactive" }));
 	});
 
 	test("an event whose tenant isn't the account its unique args name is ignored", async () => {

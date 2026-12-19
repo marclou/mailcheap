@@ -6,6 +6,7 @@ import FormConfirm from "../components/FormConfirm.jsx";
 import { CONFIRM_URL_PLACEHOLDER, getConfirmationContent, getConfirmationProblem, isDefaultConfirmation } from "../lib/confirmation-content.js";
 import { createConfirmToken, verifyConfirmToken } from "../lib/confirmation.js";
 import { getInbox } from "../lib/inbox-links.js";
+import { getTexts } from "../lib/languages.js";
 import { renderEmail } from "../lib/render-email.js";
 import { buildRecipientEmail, getWelcomeContent } from "../lib/sending-rules.js";
 import { createUnsubscribeToken, verifyUnsubscribeToken } from "../lib/unsubscribe.js";
@@ -43,7 +44,7 @@ test("unsubscribe and confirmation links can't stand in for each other", () => {
 // Posted without the script, from a page that sends no referrer, a form would come with Origin: null, which its route
 // refuses (lib/link-pages.js).
 test("the confirm page has no form to post before its script runs, only the button", () => {
-	const html = renderToStaticMarkup(createElement(FormConfirm, { token: "abc", newsletterName: "Field notes", fromEmail: "hi@example.com" }));
+	const html = renderToStaticMarkup(createElement(FormConfirm, { token: "abc", newsletterName: "Field notes", fromEmail: "hi@example.com", texts: getTexts("en") }));
 	assert.doesNotMatch(html, /<form/);
 	assert.match(html, /<button[^>]*>Confirm my subscription<\/button>/);
 });

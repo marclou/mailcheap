@@ -76,6 +76,47 @@ describe("where emails sit", () => {
 	});
 });
 
+describe("text direction", () => {
+	test("is saved from the Design page and the API, and emails and the website follow it", async () => {
+		const user = await customer("rtl-notes@example.com");
+		const saved = await as(user, () => m.newsletters.saveTheme(user.newsletterId, { preset: "mailcheap", textDirection: "rtl" }));
+		assert.equal(saved.theme.textDirection, "rtl");
+		assert.deepEqual(await storedTheme(user), { preset: "mailcheap", textDirection: "rtl" });
+		const email = (await sendTest(user)).html;
+		assert.match(email, /<html lang="en" dir="rtl">/);
+		assert.match(email, /class="body" dir="rtl" style="text-align:right;"/);
+		assert.match(email, /padding-right: 16px; border-right: 3px solid/);
+		assert.match(email, /Unsubscribe/);
+
+		const website = renderWebsite(await storedTheme(user));
+		assert.match(website.style, /direction:rtl/);
+		assert.match(website.style, /setAttribute\("dir","rtl"\)/);
+
+		const { key } = await as(user, () => m.apiKeys.createApiKey(null, form({ name: "Agent", level: "full" })));
+		const patch = (theme) => callApi("PATCH", `/api/v1/newsletters/${user.newsletterId}`, { key, body: { theme } });
+		assert.equal((await patch({ textDirection: "sideways" })).status, 400);
+		const ltr = await patch({ textDirection: "ltr" });
+		assert.equal(ltr.status, 200);
+		assert.equal(ltr.body.theme.textDirection, "ltr");
+		assert.deepEqual(ltr.body.theme.customized, []);
+		assert.deepEqual(await storedTheme(user), { preset: "mailcheap" }, "the preset's own is no change");
+		const restored = (await sendTest(user)).html;
+		assert.match(restored, /<html lang="en">/);
+		assert.doesNotMatch(restored, /\sdir=/);
+
+		const themes = await callApi("GET", "/api/v1/themes", { key });
+		assert.deepEqual(themes.body.textDirection, ["ltr", "rtl"]);
+		assert.ok(themes.body.presets.every((preset) => preset.textDirection === "ltr"));
+	});
+
+	test("only its own account changes it", async () => {
+		const owner = await customer("rtl-owner@example.com");
+		const stranger = await customer("rtl-stranger@example.com");
+		assert.ok((await as(stranger, () => m.newsletters.saveTheme(owner.newsletterId, { textDirection: "rtl" }))).error);
+		assert.deepEqual(await storedTheme(owner), { preset: "mailcheap" });
+	});
+});
+
 // The website's page and its footer, as a reader gets them.
 function renderWebsite(theme) {
 	const style = renderToStaticMarkup(createElement(m.StyleTheme, { theme }));

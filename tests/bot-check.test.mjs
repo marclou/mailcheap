@@ -2,8 +2,10 @@ import assert from "node:assert/strict";
 import { after, afterEach, before, describe, test } from "node:test";
 import { withBotId } from "botid/next/config";
 import { BOTID_SIGNIN, BOTID_WEBSITE, isBotRequest, readBotCheck } from "../lib/bot-check.js";
-import { activate, anonymous, as, catchRedirect, form, platformEmails, signIn, startTestApp, withEnv } from "./helpers/app.mjs";
+import { createSubscribeToken, readSubscribeToken } from "../lib/signup-form-token.js";
+import { activate, anonymous, as, catchRedirect, form, platformEmails, signIn, signupForm, startTestApp, withEnv } from "./helpers/app.mjs";
 import { botIdChecks, setBotIdVerdict } from "./stubs/botid-server.mjs";
+import { runWithRequest } from "./stubs/next-headers.mjs";
 import { flushAfter } from "./stubs/next-server.mjs";
 
 const ON_VERCEL = { VERCEL: "1" };
@@ -100,7 +102,7 @@ describe("the forms BotID checks", () => {
 
 	test("a website's signup form refuses a bot before anything is saved or sent, and takes a person's signup", async (t) => {
 		quiet(t);
-		const signUp = (email) => anonymous(() => m.archive.subscribe(null, form({ newsletter: "bot-notes", email })));
+		const signUp = (email) => anonymous(() => m.archive.subscribe(null, signupForm({ newsletter: "bot-notes", email })));
 		await withEnv(ON_VERCEL, async () => {
 			setBotIdVerdict("bot");
 			assert.deepEqual(await signUp("script@example.org"), { error: "Couldn't sign you up. Try again in a minute." });
@@ -111,6 +113,42 @@ describe("the forms BotID checks", () => {
 		const emails = await m.Contact.find({ accountId: owner.accountId }).distinct("email");
 		assert.ok(emails.includes("reader@example.org"));
 		assert.ok(!emails.includes("script@example.org"));
+	});
+
+	test("a website's signup form takes a page's post only: from its own origin, with its own token from a person filling it in, once", async (t) => {
+		quiet(t);
+		let ip = 0;
+		const post = (data, headers = {}) =>
+			runWithRequest({ headers: { "x-forwarded-for": `198.51.100.${++ip}`, ...headers } }, () => m.archive.subscribe(null, data));
+		const fields = (email) => ({ newsletter: "bot-notes", email });
+		const reload = { error: "Couldn't sign you up. Reload the page and try again." };
+		const token = createSubscribeToken("bot-notes", Date.now() - 5000);
+
+		assert.deepEqual(await post(signupForm(fields("no-origin@example.org")), { origin: undefined }), reload, "a script sends no Origin");
+		assert.deepEqual(await post(signupForm(fields("elsewhere@example.org")), { origin: "https://elsewhere.example" }), reload);
+		assert.deepEqual(await post(form(fields("no-token@example.org"))), reload);
+		assert.deepEqual(await post(form({ ...fields("changed@example.org"), token: `${token.slice(0, -4)}AAAA` })), reload);
+		const otherToken = createSubscribeToken("other-notes", Date.now() - 5000);
+		assert.deepEqual(await post(form({ ...fields("other-token@example.org"), token: otherToken })), reload, "another newsletter's token");
+		assert.deepEqual(await post(signupForm(fields("old@example.org"), { secondsAgo: 25 * 60 * 60 })), reload);
+		assert.deepEqual(await post(signupForm(fields("fast@example.org"), { secondsAgo: 0 })), { error: "One second, then try again." });
+
+		const once = form({ ...fields("once@example.org"), token });
+		assert.equal((await post(once)).ok, true);
+		const again = form({ ...fields("twice@example.org"), token });
+		assert.deepEqual(await post(again), reload, "a token signs up one address");
+
+		const started = await anonymous(() => m.archive.startSubscribe("bot-notes"));
+		assert.equal(started.wait, 2000);
+		assert.ok(readSubscribeToken(started.token, { slug: "bot-notes" }), "the form's own token");
+		assert.deepEqual(await post(form({ ...fields("at-once@example.org"), token: started.token })), { error: "One second, then try again." });
+
+		await flushAfter();
+		const emails = await m.Contact.find({ accountId: owner.accountId }).distinct("email");
+		assert.ok(emails.includes("once@example.org"));
+		for (const email of ["no-origin", "elsewhere", "no-token", "changed", "other-token", "old", "fast", "twice", "at-once"]) {
+			assert.ok(!emails.includes(`${email}@example.org`), email);
+		}
 	});
 
 	test("the sign-in form sends no code to a bot, with the same answer as a failed send, and one to a person", async (t) => {

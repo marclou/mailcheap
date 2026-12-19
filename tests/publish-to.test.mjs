@@ -76,6 +76,8 @@ async function customer(email) {
 	await addAuthor(user, user.newsletter.id);
 	const rows = [0, 1, 2].map((index) => ({ email: `reader${index}@${user.newsletter.slug}.example.org`, status: "active" }));
 	await as(user, () => m.contacts.importContacts({ newsletterId: user.newsletter.id, consent: true, rows }));
+	// On its own domain, search engines index its website from the first issue, so its sitemap lists every issue on it.
+	await m.Newsletter.updateOne({ accountId: user.accountId, _id: user.newsletter.id }, { $set: { archiveHost: `${user.newsletter.slug}.example.com` } });
 	return user;
 }
 

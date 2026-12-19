@@ -82,6 +82,7 @@ export default function CampaignReport({
 	pageViews = null,
 	role = OWNER_ROLE,
 	hold = null,
+	canDiscardHold = false,
 	children,
 }) {
 	const canManage = !readOnly && hasRole(role, "admin");
@@ -116,7 +117,7 @@ export default function CampaignReport({
 	const stepSizes = firstSend?.steps ?? (firstSend?.slice ? [firstSend.slice, firstSend.held ?? 0] : null);
 	const step = firstSend?.step ?? 1;
 	const isInSteps = campaign.status === "sending" && Boolean(stepSizes) && !firstSend.checkedAt;
-	const gmailLater = campaign.status === "sending" && gmail?.later > 0 ? getGmailLaterTrack({ domain: newsletter.sendingDomain, ...gmail }) : null;
+	const gmailLater = campaign.status === "sending" && gmail?.later > 0 ? getGmailLaterTrack({ domain: newsletter.sendingDomain, ...gmail, timeZone }) : null;
 	const isSpread = campaign.status === "sending" && !isInSteps && Boolean(campaign.sendingUntil) && campaign.spreadHours > 0;
 	const backoffTrack = gmail ? getGmailTrack(pace?.sender ?? null, gmail.waiting) : null;
 	// With the Read online link its emails had, whose clicks the preview shows with the others', and every section any of
@@ -228,6 +229,7 @@ export default function CampaignReport({
 						)}
 						<MenuReport
 							id={id}
+							canDiscardHold={canDiscardHold}
 							subject={campaign.subject}
 							pageUrl={isOnArchive ? getArchiveUrls(newsletter).post(campaign.archiveSlug) : null}
 							isPinned={Boolean(campaign.archivePinned)}

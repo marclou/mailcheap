@@ -2,9 +2,11 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import AvatarNewsletter from "@/components/AvatarNewsletter";
 import BadgeStatus from "@/components/BadgeStatus";
+import CardBlockCleanupAdmin from "@/components/CardBlockCleanupAdmin";
 import CardContentReview from "@/components/CardContentReview";
 import CardSenderReviewAdmin from "@/components/CardSenderReviewAdmin";
 import CardSendingHoldAdmin from "@/components/CardSendingHoldAdmin";
+import CardSignupHoldAdmin from "@/components/CardSignupHoldAdmin";
 import HeaderPage from "@/components/HeaderPage";
 import LinkWebsite from "@/components/LinkWebsite";
 import ListAdminItems from "@/components/ListAdminItems";
@@ -14,6 +16,7 @@ import { getNewsletterForAdmin, listIssuesForAdmin } from "@/lib/admin-stats";
 import { hasPublishedIssue } from "@/lib/archive-data";
 import { getArchiveUrls } from "@/lib/archive-hosts";
 import { requireAdmin } from "@/lib/auth";
+import { countWaitingContacts, getBlockCleanupSummary } from "@/lib/block-cleanup";
 import { CONFIRM_URL_PLACEHOLDER, KEEP_URL_PLACEHOLDER } from "@/lib/action-links";
 import { getCleanupSettings } from "@/lib/cleanup";
 import { isCloud } from "@/lib/config";
@@ -25,6 +28,7 @@ import { SENDER_PASSED_STATUSES, SENDER_PENDING_STATUSES } from "@/lib/sender-re
 import { getGmailWait, listSenderDomains } from "@/lib/sender-warmup";
 import { removeTracking } from "@/lib/tracking";
 import { serialize } from "@/lib/serialize";
+import { getSignupHoldForAdmin } from "@/lib/signup-bounces";
 import { SIGNUP_EMAIL_KINDS, getCurrentReview, getOwnSignupEmail } from "@/lib/signup-email-review";
 import { siteExtensions } from "@/lib/site-extensions";
 import { isObjectIdString } from "@/lib/validation";
@@ -43,14 +47,18 @@ export default async function AdminNewsletterPage({ params }) {
 
 	const newsletter = { ...found.newsletter, postalAddress: getPostalAddress(found.newsletter, siteExtensions.defaultPostalAddress) };
 	const reviewStatus = newsletter.senderReview?.status;
-	const [domains, hasWebIssue, issues, gmailWait] = await Promise.all([
+	const isAccountBlocked = isBlocked(found.account);
+	const [domains, hasWebIssue, issues, gmailWait, cleanup, waiting, signupHold] = await Promise.all([
 		listSenderDomains(found.account._id),
 		newsletter.archiveEnabled ? hasPublishedIssue(newsletter) : false,
 		listIssuesForAdmin(found.newsletter),
 		found.account.sendingHold?.at ? getGmailWait(found.account, newsletter.sendingDomain) : null,
+		isAccountBlocked ? getBlockCleanupSummary(found.account) : null,
+		isAccountBlocked ? 0 : countWaitingContacts(found.account),
+		getSignupHoldForAdmin(newsletter),
 	]);
 	// One that passed while an issue stayed held for it is approved like one that waits.
-	const hasHeldIssues = issues.previews.some(({ role }) => role === "latest");
+	const hasHeldIssues = issues.previews.some(({ role }) => role !== "other");
 	const decides = SENDER_PENDING_STATUSES.has(reviewStatus) || reviewStatus === "rejected" || (SENDER_PASSED_STATUSES.has(reviewStatus) && hasHeldIssues);
 	return (
 		<>
@@ -61,6 +69,14 @@ export default async function AdminNewsletterPage({ params }) {
 				meta={<span className="text-sm text-muted-foreground">/{newsletter.slug}</span>}
 			/>
 			<ListDetails {...found} newsletter={newsletter} hasWebIssue={hasWebIssue} />
+			{(cleanup || waiting > 0) && (
+				<CardBlockCleanupAdmin
+					accountId={String(found.account._id)}
+					newsletterId={String(newsletter._id)}
+					summary={cleanup && serialize(cleanup)}
+					waiting={waiting}
+				/>
+			)}
 			{found.account.sendingHold?.at && (
 				<CardSendingHoldAdmin
 					kind="account"
@@ -70,14 +86,16 @@ export default async function AdminNewsletterPage({ params }) {
 					gmailWait={gmailWait}
 				/>
 			)}
+			{signupHold && <CardSignupHoldAdmin newsletterId={String(newsletter._id)} hold={serialize(signupHold)} />}
 			<ListSenderDomainsAdmin accountId={String(found.account._id)} domains={serialize(domains)} />
 			{newsletter.senderReview ? (
 				<CardSenderReviewAdmin
 					newsletterId={String(newsletter._id)}
 					accountId={String(found.account._id)}
-					isAccountBlocked={isBlocked(found.account)}
+					isAccountBlocked={isAccountBlocked}
 					isLastSender={found.isLastSender}
 					hasHeldIssues={hasHeldIssues}
+					sendsOnApproval={issues.previews.some(({ role }) => role === "latest")}
 					review={toReviewProps(newsletter.senderReview)}
 					rows={found.senderRows.review}
 					ownerEmail={found.ownerEmail}

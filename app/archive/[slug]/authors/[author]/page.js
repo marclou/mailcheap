@@ -4,7 +4,7 @@ import CardIssue from "@/components/CardIssue";
 import LinksSocial from "@/components/LinksSocial";
 import ScriptJsonLd from "@/components/ScriptJsonLd";
 import { loadArchiveAuthor } from "@/lib/archive-author";
-import { getArchiveNewsletter, listArchiveIssues } from "@/lib/archive-data";
+import { getArchiveNewsletter, listArchiveIssues, withIndexing } from "@/lib/archive-data";
 import { getArchiveUrls } from "@/lib/archive-hosts";
 import { getAuthorSeo } from "@/lib/archive-seo";
 import { formatNumber } from "@/lib/format";
@@ -25,7 +25,7 @@ async function getAuthorPage(params) {
 
 export async function generateMetadata({ params }) {
 	const page = await getAuthorPage(params);
-	return page ? getAuthorSeo(page.newsletter, undefined, page.author).metadata : {};
+	return page ? getAuthorSeo(await withIndexing(page.newsletter), undefined, page.author).metadata : {};
 }
 
 export default async function AuthorPage({ params }) {

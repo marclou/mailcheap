@@ -21,8 +21,8 @@ import { toast } from "@/lib/toast";
 const COPY = {
 	active: {
 		title: (count) => `Mark ${formatCount(count, "contact")} as active?`,
-		description: "Dormant contacts get your next issues again. No email goes out now.",
-		others: "only dormant contacts change here",
+		description: "Contacts you marked as dormant get your next issues again. No email goes out now.",
+		others: "only contacts you marked as dormant change here",
 		button: () => "Mark as active",
 		done: (count) => `${formatCount(count, "contact")} marked as active`,
 	},
@@ -53,8 +53,11 @@ export default function DialogStatusContacts({ target, count, status, statusCoun
 	const others = count - changing;
 	const needsTyping = status === "unsubscribed";
 	const isConfirmed = !needsTyping || isCountTyped(typed, changing);
-	// Bringing them back takes each one's word, from their own menu (MenuContact).
-	const waiting = status === "active" ? (statusCounts.unsubscribed ?? 0) + (statusCounts.pending ?? 0) : 0;
+	// Bringing them back takes each one's word, from their own menu (MenuContact). The whole list's counts can't tell who
+	// made its dormant contacts so (BarContactSelection), so it always says so.
+	const waiting =
+		status === "active" ? (statusCounts.unsubscribed ?? 0) + (statusCounts.pending ?? 0) + (statusCounts.dormantByMailcheap ?? 0) : 0;
+	const isUnsure = status === "active" && !("dormantByMailcheap" in statusCounts) && (statusCounts.dormant ?? 0) > 0;
 
 	function save(event) {
 		event.preventDefault();
@@ -89,9 +92,10 @@ export default function DialogStatusContacts({ target, count, status, statusCoun
 							{others > 0 && ` The other ${formatNumber(others)} stay as they are: ${copy.others}.`}
 						</DialogDescription>
 					</DialogHeader>
-					{waiting > 0 && (
+					{(waiting > 0 || isUnsure) && (
 						<p className="text-sm text-pretty text-muted-foreground">
-							To bring back someone who unsubscribed or hasn&apos;t confirmed, open their menu and confirm they asked to get your emails.
+							To bring back someone who unsubscribed, hasn&apos;t confirmed or went dormant by MailCheap&apos;s list cleanup, open their
+							menu and confirm they asked to get your emails.
 						</p>
 					)}
 					{needsTyping && <InputConfirmCount count={changing} value={typed} onChange={setTyped} disabled={isSaving} />}

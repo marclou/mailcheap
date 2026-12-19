@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
-import { activate, addAuthor, addSentIssue, anonymous, as, callApi, catchRedirect, form, jsonRequest, signIn, startTestApp } from "./helpers/app.mjs";
+import { activate, addAuthor, addSentIssue, anonymous, as, callApi, catchRedirect, form, jsonRequest, signIn, signupForm, startTestApp } from "./helpers/app.mjs";
 import { flushAfter } from "./stubs/next-server.mjs";
 import { published } from "./stubs/qstash.mjs";
 import { sent as sesEmails } from "./stubs/ses.mjs";
@@ -246,7 +246,7 @@ describe("blocked and canceled accounts", () => {
 		assert.ok(await getArchiveNewsletter(user.slug), "online before");
 		await m.Account.updateOne({ _id: user.accountId }, { $set: { subscriptionStatus: "canceled" } });
 		assert.equal((await signup(user, "too-late@example.org")).status, 402);
-		const formResult = await anonymous(() => m.archive.subscribe(null, form({ newsletter: user.slug, email: "visitor@example.org" })));
+		const formResult = await anonymous(() => m.archive.subscribe(null, signupForm({ newsletter: user.slug, email: "visitor@example.org" })));
 		assert.deepEqual(formResult, { error: "This newsletter is not taking signups" });
 		assert.equal(await getArchiveNewsletter(user.slug), null);
 

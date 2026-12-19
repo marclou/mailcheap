@@ -19,7 +19,7 @@ import { cn } from "@/lib/utils";
 const SCHEDULED_FORMAT = { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" };
 
 // One newsletter's campaigns: their thumbnails fall back to its logo.
-export default function TableCampaigns({ campaigns, newsletter, hasActions = false, pageUrls = {} }) {
+export default function TableCampaigns({ campaigns, newsletter, hasActions = false, pageUrls = {}, discardableHolds }) {
 	return (
 		<div className="overflow-hidden rounded-xl shadow-border">
 			<Table>
@@ -87,6 +87,7 @@ export default function TableCampaigns({ campaigns, newsletter, hasActions = fal
 										<MenuCampaign
 											id={id}
 											status={campaign.status}
+											canDiscardHold={discardableHolds?.has(id)}
 											subject={campaign.subject}
 											scheduledAt={campaign.scheduledAt?.toISOString() ?? null}
 											timeZone={timeZone}

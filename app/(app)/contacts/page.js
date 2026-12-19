@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { Users } from "lucide-react";
 import ButtonsContacts from "@/components/ButtonsContacts";
+import CardBlockCleanup from "@/components/CardBlockCleanup";
 import CardAddContacts from "@/components/CardAddContacts";
 import CardImports from "@/components/CardImports";
 import FilterContacts from "@/components/FilterContacts";
@@ -12,10 +13,11 @@ import StateEmpty from "@/components/StateEmpty";
 import TableContacts, { NavPages } from "@/components/TableContacts";
 import { Skeleton } from "@/components/ui/skeleton";
 import { scoped } from "@/lib/account-scope";
+import { canAskForReview, getCleanupSignedUpBefore, hasAskedForReview } from "@/lib/block-cleanup-rules";
 import { getAppUrl, isCloud } from "@/lib/config";
 import { getFieldOptions } from "@/lib/contact-fields";
 import { LIST_STATUSES, readContactFilters, toFilterQuery, toListQuery } from "@/lib/contact-filters";
-import { CONTACTS_PAGE_SIZE, findContactsPage, listContactSources, listContactTags } from "@/lib/contacts";
+import { CONTACTS_PAGE_SIZE, contactListFilter, findContactsPage, listContactSources, listContactTags, readDay } from "@/lib/contacts";
 import { getAddContactCurl } from "@/lib/docs/reference";
 import { listImports } from "@/lib/import-jobs";
 import { toNewsletterOption } from "@/lib/newsletters";
@@ -49,6 +51,7 @@ export default async function ContactsPage({ searchParams }) {
 				listImports(account, { newsletterId: selected._id, limit: 3 }),
 			])
 		: [NO_PAGE, [], [], []];
+	const cleanup = newsletterId && canAskForReview(account) ? await getCleanup(account, newsletterId) : null;
 	const pageCount = Math.max(1, Math.ceil(total / CONTACTS_PAGE_SIZE));
 	// totalAll counts within the search and the filters but every status, while the card of an empty list and the export
 	// follow the whole list, which a narrowed page that finds no one counts again.
@@ -83,6 +86,7 @@ export default async function ContactsPage({ searchParams }) {
 			</HeaderPage>
 
 			<div className="flex flex-col gap-4">
+				{cleanup && <CardBlockCleanup key={newsletterId} newsletterId={newsletterId} {...cleanup} />}
 				{newsletterId && <CardImports key={newsletterId} newsletterId={newsletterId} imports={imports} />}
 				{hasContacts && (
 					<Suspense fallback={<Skeleton className="h-9 w-full rounded-lg" />}>
@@ -108,13 +112,27 @@ export default async function ContactsPage({ searchParams }) {
 						filters={filters}
 						total={total}
 						counts={counts}
-						contacts={contacts.map(({ _id, status, tags: contactTags }) => ({ id: String(_id), status, tags: contactTags ?? [] }))}
+						contacts={contacts.map(({ _id, status, ownerDormantAt, tags: contactTags }) => ({
+							id: String(_id),
+							status,
+							isOwnerDormant: Boolean(ownerDormantAt),
+							tags: contactTags ?? [],
+						}))}
 					>
-						<TableContacts contacts={contacts} fields={fields} />
+						<TableContacts contacts={contacts} fields={fields} account={account} />
 						<NavPages page={page} pageCount={pageCount} total={total} hrefFor={hrefFor} />
 					</ProviderContactSelection>
 				)}
 			</div>
 		</ProviderContactOptions>
 	);
+}
+
+// A blocked account's cleanup card: its active contacts who never engaged, as the card's button picks them.
+async function getCleanup(account, newsletterId) {
+	const signedUpBefore = getCleanupSignedUpBefore();
+	const neverEngaged = await Contact.countDocuments(
+		contactListFilter(account, { newsletterId, status: "active", engaged: false, signedUpBefore: readDay(signedUpBefore) })
+	);
+	return { neverEngaged, signedUpBefore, reviewAskedAt: hasAskedForReview(account) ? account.blockReview.requestedAt.toISOString() : null };
 }

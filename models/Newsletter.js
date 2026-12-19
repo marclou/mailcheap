@@ -67,6 +67,9 @@ const newsletterSchema = new mongoose.Schema(
 		// Without one, emails print the server's default (lib/postal-address.js), unless the owner saved it empty.
 		postalAddress: { type: String, trim: true },
 		postalAddressCleared: { type: Boolean },
+		// The language of MailCheap's own words in its emails and the pages their links open (lib/languages.js). Without
+		// one, English.
+		language: { type: String },
 		archiveEnabled: { type: Boolean, default: false },
 		// Its website domain's host once it's live (lib/website-domains.js). Without one, the archive and the links in its
 		// emails use <slug>.<shared domain>.
@@ -124,6 +127,35 @@ const newsletterSchema = new mongoose.Schema(
 		texts: Object.fromEntries(READER_TEXT_KEYS.map((key) => [key, { type: String, trim: true }])),
 		// New signups get an email with a link and only join once they click it (confirmed opt-in).
 		requireConfirmation: { type: Boolean, default: false },
+		// Its form signups' welcome and confirmation emails wait for an admin since at, after bounced of the last sent did
+		// (lib/signup-bounces.js), or, for reason "confirmations", after only confirmed of the last sent people from the API or
+		// forms (from) confirmed, at provider when it's one inbox provider's, its confirmation emails to that group too
+		// (lib/confirmation-rates.js). signupHoldEndedAt: an admin's last decision on them, before which nothing counts again.
+		signupHold: {
+			at: { type: Date },
+			reason: { type: String, enum: ["confirmations"] },
+			from: { type: String, enum: ["api", "form"] },
+			sent: { type: Number },
+			bounced: { type: Number },
+			confirmed: { type: Number },
+			provider: { type: String },
+		},
+		signupHoldEndedAt: { type: Date },
+		// The people its last confirmation emails went to and how many confirmed, from the API and forms, counted at `at`
+		// (lib/confirmation-rates.js).
+		confirmationRates: {
+			at: { type: Date },
+			...Object.fromEntries(
+				["api", "form"].map((from) => [
+					from,
+					{
+						sent: { type: Number },
+						confirmed: { type: Number },
+						providers: { type: [{ _id: false, provider: String, sent: Number, confirmed: Number }], default: undefined },
+					},
+				])
+			),
+		},
 		// Checked when an issue is sent (lib/cleanup.js). Empty numbers use the newsletter's defaults.
 		cleanup: {
 			enabled: { type: Boolean, default: false },
@@ -220,6 +252,7 @@ const newsletterSchema = new mongoose.Schema(
 			shadow: { type: String },
 			spacing: { type: String },
 			emailAlign: { type: String },
+			textDirection: { type: String },
 		},
 	},
 	{ timestamps: true }

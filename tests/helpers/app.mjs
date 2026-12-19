@@ -17,6 +17,7 @@ let stripeHandler = null;
 let rdapHandler = null;
 let telegramAnswer = null;
 let visitor = 0;
+let createSubscribeToken = null;
 
 // No test talks to the network: Resend and Telegram are recorded and Stripe answers from mockStripe's handler.
 function installFetch() {
@@ -160,6 +161,7 @@ export async function startTestApp(env = {}) {
 	try {
 		const { connectDb } = await import("../../lib/db.js");
 		await connectDb();
+		({ createSubscribeToken } = await import("../../lib/signup-form-token.js"));
 	} catch (error) {
 		await stop();
 		throw error;
@@ -185,6 +187,12 @@ export function form(fields) {
 	const data = new FormData();
 	for (const [key, value] of Object.entries(fields)) data.set(key, String(value));
 	return data;
+}
+
+// What the website's signup form sends (components/FormSubscribe.jsx): its fields, and the token it asked for when
+// someone started filling it in, secondsAgo.
+export function signupForm(fields, { secondsAgo = 5 } = {}) {
+	return form({ ...fields, token: createSubscribeToken(fields.newsletter, Date.now() - secondsAgo * 1000) });
 }
 
 export async function catchRedirect(promise) {
@@ -306,6 +314,9 @@ export async function addSentIssue(user) {
 export async function addVerifiedDomain(user, domain) {
 	const { addDomain, checkDomain } = await import("../../lib/domains.js");
 	const { verifyIdentity } = await import("../stubs/ses.mjs");
+	const { txts } = await import("../stubs/dns-check.mjs");
+	// Its DMARC record, as the Domains page asks, unless the test set its own.
+	if (!txts.has(`_dmarc.${domain}`)) txts.set(`_dmarc.${domain}`, [["v=DMARC1; p=none;"]]);
 	const Account = (await import("../../models/Account.js")).default;
 	const account = await Account.findById(user.accountId).lean();
 	const added = await addDomain({ account, domain });

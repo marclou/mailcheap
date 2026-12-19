@@ -193,7 +193,7 @@ describe("blocking", () => {
 		const [toOwner] = emailsTo(emailsBefore, "paused-billing@example.com", "[MailCheap] Account blocked");
 		assert.ok(
 			toOwner.text.includes(
-				`Sending and imports are off, but you can still remove or unsubscribe contacts. Your plan isn't billed while it's blocked, and ends on ${planEnds} if it's still blocked then. To fix it: remove contacts who bounce or complain, keep only people who agreed to get your emails, then we'll review. Chat with us to unblock it.`
+				`Sending and imports are off, but you can still clean your list: make contacts dormant, unsubscribe or remove them. Your plan isn't billed while it's blocked, and ends on ${planEnds} if it's still blocked then. To fix it: remove contacts who bounce or complain, keep only people who agreed to get your emails, then ask for a review on your contacts page.`
 			),
 			toOwner.text
 		);

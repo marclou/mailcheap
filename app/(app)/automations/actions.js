@@ -97,3 +97,12 @@ export async function removeFromAutomation(id, contactId) {
 	revalidatePath(`/contacts/${contactId}`);
 	return { ok: true };
 }
+
+// The newsletter's tags whose name has what's typed, for the tag picker once it has more than the page loaded.
+export async function searchTags(newsletterId, search) {
+	const { output, failure } = await runDashboardAction("list_contact_tags", {
+		newsletter: String(newsletterId ?? ""),
+		search: String(search ?? ""),
+	});
+	return failure ? toFormError(failure) : { tags: output.tags };
+}

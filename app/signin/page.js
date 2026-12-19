@@ -63,7 +63,7 @@ export default async function SigninPage({ searchParams }) {
 			<div className="flex flex-1 items-center justify-center py-12">
 				<div className="w-full max-w-[22rem] animate-enter">
 					<h1 className="font-display text-[2.5rem] leading-[1.05] font-[480] tracking-[-0.03em] text-balance">
-						{invitation ? `Join ${invitation.newsletter.name}` : "Sign in to MailCheap"}
+						{invitation ? `Join ${invitation.newsletter.name}` : isCloud() ? "Log in to MailCheap" : "Sign in to MailCheap"}
 					</h1>
 					{intro && <p className="mt-3 text-[15px] leading-6 text-pretty text-muted-foreground">{intro}</p>}
 					{oauthRequest?.isExpired ? null : (

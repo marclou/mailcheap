@@ -70,8 +70,9 @@ export default function SenderAddressesPage() {
 					<strong>Return path</strong>: bounces come back to a subdomain of yours, so SPF passes for your domain.
 				</li>
 				<li>
-					<strong>DMARC</strong>: tells inboxes what to do with emails that fail the checks. Gmail and Yahoo require one from bulk
-					senders. Start with <code>p=none</code>, then move to <code>p=quarantine</code> once your reports look clean. A record on
+					<strong>DMARC</strong>: tells inboxes what to do with emails that fail the checks. Gmail, Yahoo and Outlook require one, so
+					the domain sends only once it&apos;s found. Keep a single record: with two, inboxes read neither. Start with{" "}
+					<code>p=none</code>, then move to <code>p=quarantine</code> once your reports look clean. A record on
 					the domain you registered covers its subdomains too: for <code>news.example.com</code>, the page says Found on{" "}
 					<code>example.com</code>.
 				</li>
@@ -96,7 +97,8 @@ export default function SenderAddressesPage() {
 			</p>
 			<p>
 				A record that&apos;s gone, that doesn&apos;t match anymore or that&apos;s behind a proxy stops the domain from sending until
-				it&apos;s fixed, so your issues only go out when inboxes can check them. The <LinkApp href="/domains">Domains page</LinkApp> shows which record
+				it&apos;s fixed, and so does a DMARC record that&apos;s gone, doubled or not valid, so your issues only go out when inboxes
+				can check them. The <LinkApp href="/domains">Domains page</LinkApp> shows which record
 				and how to fix it, a test email from it says the same, a campaign sending from it pauses, and you get an email. Fix the
 				record, click Check now, and resume the campaign from its page.
 			</p>

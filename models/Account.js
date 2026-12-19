@@ -72,8 +72,8 @@ const accountSchema = new mongoose.Schema(
 			welcomePausedAt: { type: Date },
 		},
 		// "paused" is a blocked account (lib/account-blocks.js): it sends nothing, welcome and confirmation emails
-		// included, and refuses every change but stopping things and removing or unsubscribing contacts, until an admin
-		// unblocks it. pauseReason is what its owner sees.
+		// included, and refuses every change but stopping things and cleaning its list (removing, unsubscribing or making
+		// contacts dormant), until an admin unblocks it. pauseReason is what its owner sees.
 		status: { type: String, enum: ACCOUNT_STATUSES, default: "active" },
 		pausedAt: { type: Date },
 		pauseReason: { type: String, trim: true },
@@ -84,6 +84,37 @@ const accountSchema = new mongoose.Schema(
 		// The last time an admin unblocked it: the bounces and complaints of the emails sent before, and Gmail's data on the
 		// days up to then, don't block it again.
 		unblockedAt: { type: Date },
+		// The last day Gmail's spam rate reached the block level and spared it instead (lib/postmaster-rules.js canSpare):
+		// another day at it within POSTMASTER.spareDays blocks it, unblocked since or not.
+		gmailWarning: {
+			day: { type: String },
+			rate: { type: Number },
+			feedbackId: { type: String },
+			at: { type: Date },
+		},
+		// Its owner cleaned the list and asked for a review of the block (lib/block-cleanup.js requestBlockReview). note: their
+		// own words, for the admins. Each block starts without one.
+		blockReview: {
+			requestedAt: { type: Date },
+			note: { type: String, trim: true },
+		},
+		// What its owner and the admins took off the list during its blocks, newest last (lib/block-cleanup.js): for the
+		// review of the block, with the contacts' own status changes.
+		blockCleanups: {
+			type: [
+				{
+					_id: false,
+					at: { type: Date },
+					action: { type: String, enum: ["dormant", "unsubscribed", "deleted"] },
+					count: { type: Number },
+					via: { type: String },
+					by: { type: String },
+				},
+			],
+			default: undefined,
+		},
+		// An admin let the contacts taken off the list during its blocks up to then come back before their wait ended.
+		blockCleanupReleasedAt: { type: Date },
 		// Its sends wait for an admin (lib/sending-checks.js): the campaigns going out pause, new ones wait, and only an
 		// admin's release lets them go on. reason is for the admins only; campaignId: the send that led to it.
 		sendingHold: {

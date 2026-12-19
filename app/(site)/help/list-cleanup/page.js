@@ -44,8 +44,10 @@ export default function ListCleanupPage() {
 				</li>
 			</ol>
 			<p>
-				Dormant contacts stay in your list: they&apos;re never unsubscribed or deleted, and you can mark any of them active from the{" "}
-				<LinkApp href="/contacts">Contacts page</LinkApp>.{isCloud() && " They don't count toward your plan's subscribers."}
+				Dormant contacts stay in your list: they&apos;re never unsubscribed or deleted. They come back if they sign up again and
+				confirm by email, or if you mark them active from the <LinkApp href="/contacts">Contacts page</LinkApp>, one at a time and
+				once you confirm they asked for your emails. Coming back doesn&apos;t count as opening.
+				{isCloud() && " They don't count toward your plan's subscribers."}
 			</p>
 			{isCloud() && (
 				<p>
@@ -99,6 +101,10 @@ export default function ListCleanupPage() {
 			<p>
 				The counts are in the <LinkApp href="/newsletters/cleanup">List cleanup section</LinkApp>. Signups and imports already leave
 				out addresses on these domains, and throwaway inboxes on imports.
+			</p>
+			<p>
+				Contacts on a misspelled domain, like gmial.com, become bounced at once, unless they ever opened or clicked: your emails
+				reach nobody there, or a lookalike domain set up to catch mistyped mail.
 			</p>
 
 			<h2 id="settings">Settings</h2>

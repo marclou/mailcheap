@@ -4,6 +4,7 @@ import LinkApp from "@/components/LinkApp";
 import { TRIAL_CONTACTS } from "@/lib/actions/contacts";
 import { isGoogleEnabled } from "@/lib/auth";
 import { getSharedDomain, isCloud } from "@/lib/config";
+import { getAssistantListing } from "@/lib/docs/mcp-clients";
 import { getHelpHref, getHelpPageMetadata } from "@/lib/help";
 import { BAR_DAYS, PERIODS, PERIOD_DAYS } from "@/lib/overview-series";
 
@@ -12,6 +13,7 @@ export const metadata = getHelpPageMetadata("getting-started");
 export default function GettingStartedPage() {
 	const sharedDomain = getSharedDomain();
 	const otherSpans = PERIODS.filter(({ days }) => days !== PERIOD_DAYS).map(({ span }) => span);
+	const claudeListing = getAssistantListing("claude");
 
 	return (
 		<ArticleHelp slug="getting-started">
@@ -57,9 +59,9 @@ export default function GettingStartedPage() {
 			<p>
 				Until they&apos;re done, a list of these steps sits at the bottom right of the <LinkApp href="/">dashboard</LinkApp>, for the
 				newsletter that&apos;s open: its design, issues and subscribers count for it alone, while your domain and AI agent count for
-				all your newsletters. The step to do next is open, and a click on any other shows what it takes, one step at a time. Close
-				the list and it stays closed for that newsletter, on every device. Your other newsletters, and the ones you add later, keep
-				theirs.
+				all your newsletters. The step to do next is open, and a click on any other shows what it takes, one step at a time.
+				Minimize the list and it waits as a button in that corner for that newsletter, in this browser; close it and it stays
+				closed for that newsletter, on every device. Your other newsletters, and the ones you add later, keep theirs, open.
 				{isCloud() && (
 					<>
 						{" "}
@@ -101,7 +103,17 @@ export default function GettingStartedPage() {
 				</li>
 				<li>
 					<strong>Connect your AI agent, if you use one.</strong> ChatGPT, Claude, Cursor, Codex or Grok Bot can write, test and
-					schedule issues for you. <Link href={getHelpHref("api-and-ai")}>API and AI assistants</Link>
+					schedule issues for you.
+					{claudeListing && (
+						<>
+							{" "}
+							<a href={claudeListing.href} target="_blank" rel="noopener">
+								Add MailCheap to Claude
+							</a>{" "}
+							from its directory.
+						</>
+					)}{" "}
+					<Link href={getHelpHref("api-and-ai")}>API and AI assistants</Link>
 				</li>
 			</ol>
 

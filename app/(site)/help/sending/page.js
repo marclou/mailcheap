@@ -292,8 +292,8 @@ export default function SendingPage() {
 						sign up on your forms still get their welcome and confirmation emails, and contacts you add by hand, through the API or
 						with an AI assistant get theirs once it&apos;s approved. When we have a few questions, like how your contacts signed up,
 						you often get them right away by email, and answer them on the card. Once
-						it&apos;s approved, you get an email and its latest waiting issue goes out as you sent it, even when it couldn&apos;t send at
-						first. Older issues that waited go back to your drafts, so you can check them before sending. A scheduled issue keeps its
+						it&apos;s approved, you get an email and the latest issue held goes out unless you discarded it.
+						Older issues go back to your drafts or stay paused if they had already started. A scheduled issue keeps its
 						time: approved by then, it goes out on time.
 					</p>
 					<p>
@@ -310,6 +310,21 @@ export default function SendingPage() {
 						src="/help/sending/newsletter-review.webp"
 						alt="The overview with the card for a newsletter in review on top: why we look at new newsletters, when we typically reply, the issue that waits and Chat with us."
 						caption="A newsletter in review"
+					/>
+					<h3 id="discard">Discard an issue on hold</h3>
+					<p>
+						If you change your mind while MailCheap checks your newsletter or an issue, open the <strong>⋯</strong> menu
+						on <LinkApp href="/campaigns">Campaigns</LinkApp> or on the issue itself and choose <strong>Discard</strong>.
+						The owner or a newsletter admin can do this even after a rejection, as long as the send never started. Test emails are fine.
+					</p>
+					<p>
+						The issue leaves your campaigns and won&apos;t go out. Your newsletter&apos;s review continues or its decision stays in place.
+						If you discard the latest issue held for your newsletter&apos;s review, approval won&apos;t send an older issue in its place.
+					</p>
+					<FigureHelp
+						src="/help/sending/discard.webp"
+						alt="Discard in the actions menu of an issue waiting for review on the Campaigns page."
+						caption="Discard an issue before it goes out"
 					/>
 					<h3 id="readers-only">When an issue goes on to your readers</h3>
 					<p>

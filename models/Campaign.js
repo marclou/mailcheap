@@ -29,6 +29,14 @@ const campaignSchema = new mongoose.Schema(
 		pauseCode: { type: String },
 		// When the review of who sends its newsletter held it (lib/sender-review.js): an approval sends the latest one held.
 		heldAt: { type: Date },
+		// Withdrawing a review hold keeps its content, pause code, original hold time and decisions for admins.
+		discarded: {
+			at: { type: Date },
+			via: { type: String },
+			userId: { type: mongoose.Schema.Types.ObjectId },
+			apiKeyId: { type: mongoose.Schema.Types.ObjectId },
+			connectionId: { type: String },
+		},
 		// The email provider's hold on it lifted and it went on by itself (lib/postshiba-status.js): it doesn't again for a
 		// day, so a hold that comes back can't pause and resume it every hour.
 		providerResumedAt: { type: Date },

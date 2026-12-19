@@ -39,7 +39,8 @@ export default function ContactsPage() {
 						<td>Dormant</td>
 						<td>
 							Stopped opening and didn&apos;t answer the <Link href={getHelpHref("list-cleanup")}>last-chance email</Link>, was
-							imported as dormant, or you marked them dormant. Gets no issues until you mark them active.
+							imported as dormant, or you marked them dormant. Gets no issues until they&apos;re marked active, or sign up again and
+							confirm by email.
 						</td>
 					</tr>
 					<tr>
@@ -111,8 +112,9 @@ export default function ContactsPage() {
 				</li>
 				<li>
 					<strong>Status</strong>: Mark as active, Mark as dormant or Unsubscribe, each with how many of them it changes. Here,
-					only dormant contacts become active and only active ones go dormant. To bring back someone who unsubscribed or
-					hasn&apos;t confirmed, open their menu and confirm they asked to get your emails.{" "}
+					only contacts you marked dormant become active and only active ones go dormant. To bring back someone who
+					unsubscribed, hasn&apos;t confirmed or went dormant some other way, open their menu and confirm they asked to get your
+					emails.{" "}
 					<a href="#actions">Changing a status</a>
 				</li>
 				<li>
@@ -398,12 +400,15 @@ export default function ContactsPage() {
 					<strong>Edit tags</strong> adds and takes off their tags, with the ones your other contacts have to pick from.
 				</li>
 				<li>
-					<strong>Mark as active</strong> brings back a dormant contact: they get your next issue. On a pending contact, it skips
-					the confirmation email, once you confirm they asked for your emails.
+					<strong>Mark as active</strong> brings back a dormant contact: they get your next issue. If you marked them dormant,
+					that&apos;s all. If the list cleanup or an import did, or they&apos;re pending and skip the confirmation email, you
+					confirm first that they asked for your emails. Coming back doesn&apos;t count as opening: the list cleanup still waits
+					for them to open or click.
 				</li>
 				<li>
 					<strong>Mark as dormant</strong> stops issues to an active contact without unsubscribing them, as the list cleanup does.
-					Mark them active again any time.
+					Mark them active again any time, unless your account was blocked when you did:{" "}
+					<Link href={getHelpHref("deliverability", "blocks")}>When an account is blocked</Link>
 				</li>
 				<li>
 					<strong>Unsubscribe</strong> stops every email to them.

@@ -3,6 +3,7 @@ import StyleTheme from "@/components/StyleTheme";
 import { Button } from "@/components/ui/button";
 import { UNSUBSCRIBABLE_STATUSES } from "@/lib/contact-status";
 import { connectDb } from "@/lib/db";
+import { fillText, getTextDirection, getTexts, readLanguage } from "@/lib/languages";
 import { findNewsletterAnywhere } from "@/lib/public-newsletters";
 import { verifyUnsubscribeToken } from "@/lib/unsubscribe";
 import Contact from "@/models/Contact";
@@ -20,11 +21,16 @@ export default async function UnsubscribePage({ searchParams }) {
 	const reference = verifyUnsubscribeToken(validToken);
 	const subscription = reference ? await getSubscription(reference) : null;
 	const view = getView({ reference, status, subscription });
-	const { icon: Icon, title, description } = getCopy(view, subscription?.newsletterName);
+	const texts = getTexts(subscription?.language);
+	const { icon: Icon, title, description } = getCopy(view, subscription?.newsletterName, texts);
 	const hasForm = view === "confirm" || view === "error";
 
 	return (
-		<main className="flex min-h-dvh items-center justify-center bg-background px-4 py-16">
+		<main
+			lang={readLanguage(subscription?.language)}
+			dir={getTextDirection(subscription)}
+			className="flex min-h-dvh items-center justify-center bg-background px-4 py-16"
+		>
 			<StyleTheme theme={subscription?.theme} />
 			<div className="w-full max-w-sm rounded-xl bg-card p-6 text-center shadow-border sm:p-8">
 				<div className="mx-auto flex size-10 items-center justify-center rounded-full bg-muted text-muted-foreground">
@@ -39,7 +45,7 @@ export default async function UnsubscribePage({ searchParams }) {
 					<form method="post" action={`/api/unsubscribe?token=${validToken}`} className="mt-6">
 						<input type="hidden" name="source" value="page" />
 						<Button type="submit" size="lg" className="w-full">
-							Unsubscribe
+							{texts.unsubscribe}
 						</Button>
 					</form>
 				)}
@@ -60,6 +66,7 @@ async function getSubscription({ contactId, newsletterId }) {
 		return {
 			newsletterName: newsletter?.name,
 			theme: newsletter?.theme,
+			language: newsletter?.language,
 			isSubscribed: !contact || UNSUBSCRIBABLE_STATUSES.includes(contact.status),
 		};
 	} catch (error) {
@@ -74,29 +81,13 @@ function getView({ reference, status, subscription }) {
 	return subscription?.isSubscribed === false ? "done" : "confirm";
 }
 
-function getCopy(view, newsletterName) {
-	const name = newsletterName || "this newsletter";
+// In the newsletter's language (lib/languages.js), English for a link that names none.
+function getCopy(view, newsletterName, texts) {
+	const values = { name: newsletterName || texts.thisNewsletter };
 	return {
-		invalid: {
-			icon: Link2Off,
-			title: "This link doesn't work",
-			description:
-				"Open the unsubscribe link from the email again, or reply to the email to ask to be removed.",
-		},
-		confirm: {
-			icon: MailX,
-			title: `Unsubscribe from ${name}?`,
-			description: "You'll stop receiving its emails.",
-		},
-		error: {
-			icon: CircleAlert,
-			title: "Something went wrong",
-			description: `You're still subscribed to ${name}. Try again in a minute.`,
-		},
-		done: {
-			icon: MailCheck,
-			title: "You're unsubscribed",
-			description: `You won't receive emails from ${name} anymore.`,
-		},
+		invalid: { icon: Link2Off, title: texts.linkBroken, description: texts.unsubscribeLinkBroken },
+		confirm: { icon: MailX, title: fillText(texts.unsubscribeTitle, values), description: texts.unsubscribeText },
+		error: { icon: CircleAlert, title: texts.errorTitle, description: fillText(texts.unsubscribeError, values) },
+		done: { icon: MailCheck, title: texts.unsubscribedTitle, description: fillText(texts.unsubscribedText, values) },
 	}[view];
 }

@@ -10,7 +10,13 @@ import { MAX_PRINTED_TEXT } from "@/lib/plain-values";
 import { getSignupScale } from "@/lib/plans";
 import { UNSUBSCRIBE_PLACEHOLDER } from "@/lib/render-email";
 import { MAX_SECTION_GROUPS, MAX_SECTIONS } from "@/lib/sections";
-import { MAX_TEST_RECIPIENTS, OUTSIDE_TEST_ADDRESSES_PER_DAY, TESTS_PER_OUTSIDE_ADDRESS_PER_DAY } from "@/lib/test-email-rules";
+import {
+	MAX_TEST_RECIPIENTS,
+	OUTSIDE_TEST_ADDRESSES_PER_DAY,
+	TESTS_PER_FREE_ACCOUNT_PER_DAY,
+	TESTS_PER_OUTSIDE_ADDRESS_PER_DAY,
+	TESTS_PER_PAID_ACCOUNT_PER_DAY,
+} from "@/lib/test-email-rules";
 
 export const metadata = getHelpPageMetadata("writing");
 
@@ -427,10 +433,21 @@ export default function WritingPage() {
 				caption="A test email, sent as one of your contacts"
 			/>
 			<p>
-				Nobody else gets it, and its unsubscribe link unsubscribes nobody.{isCloud() && " Each address counts toward your plan's emails."}{" "}
-				Your team&apos;s addresses, yours and those of the people who joined the newsletter&apos;s{" "}
-				<Link href={getHelpHref("team")}>team</Link>, get tests whenever you want. Members send tests to them, and admins to anyone
-				else too, up to {formatNumber(OUTSIDE_TEST_ADDRESSES_PER_DAY * getSignupScale(null))} addresses outside the team a day
+				Nobody else gets it, and its unsubscribe link unsubscribes nobody. Every test is checked like a send: content that can&apos;t go
+				out is refused. Until MailCheap has <Link href={getHelpHref("sending", "newsletter-review")}>approved who sends your newsletter</Link>,
+				tests go only to your own email and to people who joined its <Link href={getHelpHref("team")}>team</Link>. Without a plan you can
+				send {TESTS_PER_FREE_ACCOUNT_PER_DAY} a day
+				{isCloud() && (
+					<>
+						{" "}
+						(
+						<LinkApp href="/billing?plans=open">pick a plan</LinkApp> to send more)
+					</>
+				)}
+				; with a plan, {TESTS_PER_PAID_ACCOUNT_PER_DAY} a day
+				{isCloud() && ", and each address counts toward the plan's emails"}. Once the newsletter is approved, your team&apos;s addresses
+				get tests whenever you want within that cap. Members send tests to them, and admins to anyone else too, up to{" "}
+				{formatNumber(OUTSIDE_TEST_ADDRESSES_PER_DAY * getSignupScale(null))} addresses outside the team a day
 				{isCloud() && " on Starter, more on bigger plans"}, each getting {TESTS_PER_OUTSIDE_ADDRESS_PER_DAY} a day at most.
 				Campaign, welcome and automation tests share that limit over the last 24 hours. An address
 				that unsubscribed from your newsletter, bounced or complained doesn&apos;t get tests. The review step reminds you when you
@@ -440,7 +457,8 @@ export default function WritingPage() {
 
 			<h2 id="other">Duplicate, discard and HTML</h2>
 			<p>
-				The <strong>⋯</strong> menu also duplicates a campaign into a new draft, or discards a draft. A sent campaign can&apos;t be
+				The <strong>⋯</strong> menu also duplicates a campaign into a new draft or discards a draft. Owners and newsletter admins
+				can also discard a scheduled issue{isCloud() && <> or <Link href={getHelpHref("sending", "discard")}>an issue held for review before sending</Link></>}. A sent campaign can&apos;t be
 				changed, but it can come off your website.{" "}
 				<Link href={getHelpHref("website", "remove-issue")}>Removing an issue</Link>
 			</p>

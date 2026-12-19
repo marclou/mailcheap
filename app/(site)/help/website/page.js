@@ -2,12 +2,14 @@ import Link from "next/link";
 import ArticleHelp from "@/components/ArticleHelp";
 import FigureHelp from "@/components/FigureHelp";
 import LinkApp from "@/components/LinkApp";
+import { INDEXED_WEBSITE } from "@/lib/archive-seo";
 import { isBotIdEnabled } from "@/lib/bot-check";
-import { getArchiveCnameTarget, getSharedDomain, isCloud } from "@/lib/config";
-import { formatNumber } from "@/lib/format";
+import { LIMITS, getArchiveCnameTarget, getSharedDomain, isCloud } from "@/lib/config";
+import { formatNumber, formatPercent } from "@/lib/format";
 import { getHelpHref, getHelpPageMetadata } from "@/lib/help";
 import { getSignupScale } from "@/lib/plans";
 import { MIN_READERS_SHOWN, READER_TEXT_DEFAULTS, READERS_TAG } from "@/lib/reader-texts";
+import { REVIEW_REPLY_HOURS } from "@/lib/review-reply";
 import { SIGNUP_FORM_LIMITS, SIGNUP_FORM_RATE_LIMITS, SIGNUP_FORM_TRIGGER_LABELS, SIGNUP_FORM_TRIGGER_RULES } from "@/lib/signup-form";
 
 export const metadata = getHelpPageMetadata("website");
@@ -17,6 +19,8 @@ export default function WebsitePage() {
 	const hasBotCheck = isBotIdEnabled();
 	const sharedDomain = getSharedDomain();
 	const hasOwnHost = Boolean(getArchiveCnameTarget());
+	const signupBounces = LIMITS.signupBounces;
+	const confirmationRates = LIMITS.confirmationRates;
 
 	return (
 		<ArticleHelp slug="website">
@@ -44,8 +48,13 @@ export default function WebsitePage() {
 				<LinkApp href="/newsletters/website/editor">Edit website</LinkApp> button opens the editor, where you write what readers
 				read there beside a live preview of its home page: the publication&apos;s description, its social links and the{" "}
 				<a href="#texts">signup texts</a>. Exit brings you back. An author&apos;s bio, photo and their own social links are under
-				Author on the <LinkApp href="/newsletters/sender">Sender page</LinkApp>. Search engines get a sitemap of your issues, and
-				each page has its own picture for when it&apos;s shared.
+				Author on the <LinkApp href="/newsletters/sender">Sender page</LinkApp>. Each page has its own picture for when it&apos;s
+				shared.
+			</p>
+			<p id="search-engines">
+				Search engines index your website, from a sitemap of your issues, once you&apos;ve sent {INDEXED_WEBSITE.issues} issues to{" "}
+				{formatNumber(INDEXED_WEBSITE.readers)} people or more{isCloud() && " on a paid plan"}
+				{hasOwnHost && ", and from your first issue on your own domain"}. Until then, its pages ask them to stay out.
 			</p>
 			<p>
 				Its fonts, colors and shapes are your newsletter&apos;s theme, as in your emails, on the{" "}
@@ -208,7 +217,9 @@ export default function WebsitePage() {
 				With <Link href={getHelpHref("newsletters", "confirm-signups")}>confirmed opt-in</Link> on, a new signup gets the confirmation
 				email and joins once they click its button. Otherwise they join at once and get your welcome email, if it&apos;s on. Typos like
 				gmial.com, spam traps, domains that can&apos;t receive email and addresses known to bounce are refused at the form, with a
-				suggestion when the address looks misspelled.{isCloud() && " The form also checks that a real browser sent it."}
+				suggestion when the address looks misspelled. So that a script can&apos;t sign up strangers, the form has a field only bots
+				fill in, waits a moment after someone starts filling it in and takes signups only from your website&apos;s own pages
+				{hasBotCheck && ", sent by a real browser"}.
 			</p>
 
 			<h2 id="texts">Signup texts</h2>
@@ -229,7 +240,8 @@ export default function WebsitePage() {
 					{READER_TEXT_DEFAULTS.join}&rdquo;.
 				</li>
 				<li>
-					<strong>Under the form</strong>: the line that follows, &ldquo;{READER_TEXT_DEFAULTS.free}&rdquo; until you write yours.
+					<strong>Under the form</strong> appears even before your first reader signs up. It says &ldquo;{READER_TEXT_DEFAULTS.free}&rdquo;
+					until you write your own line.
 				</li>
 				<li>
 					<strong>After signing up</strong>: the title and text readers see once they&apos;re in.
@@ -372,6 +384,24 @@ export default function WebsitePage() {
 					? "The list keeps the form off other sites; the checks above stop scripts."
 					: "On this server, nothing checks for a real browser, so the list only keeps the form off other sites' pages: a script can still name one of yours. The limits above still apply, and confirmed opt-in keeps a script's addresses out of your list."}
 			</p>
+
+			{isCloud() && (
+				<>
+					<h2 id="bot-signups">Signups from bots</h2>
+					<p>
+						Bots sometimes type made-up addresses into signup forms, and their confirmation and welcome emails bounce. Since you
+						can&apos;t stop strangers typing, those bounces never get your account blocked. When more than{" "}
+						{formatPercent(signupBounces.rate)} of the last day&apos;s confirmation and welcome emails to people who signed up on your
+						forms bounce, {signupBounces.minBounces} at least, the next ones wait for a person at MailCheap, who sends them if people
+						signed up, or takes those addresses off your list if a bot typed them. So do they when bots type real people&apos;s
+						addresses, who never confirm: fewer than {formatPercent(confirmationRates.minRate)} of the last{" "}
+						{formatNumber(confirmationRates.minSent)} or more people who signed up on your forms confirming, overall or at one inbox
+						provider like Gmail. New signups are still added meanwhile, your{" "}
+						<LinkApp href="/">overview</LinkApp> says so and you get an email. We typically reply within {REVIEW_REPLY_HOURS} hours,
+						and your issues aren&apos;t affected.
+					</p>
+				</>
+			)}
 
 			<h2 id="unsubscribe">Unsubscribing</h2>
 			<p>

@@ -139,6 +139,7 @@ const ACTION_LABELS = {
 	blocked: "Blocked",
 	paused: "Paused",
 	warned: "Owner warned",
+	spared: "Warned, not blocked",
 	skipped: "Skipped",
 	skip: "Skipped",
 	none: "Under the pause level",
@@ -147,4 +148,4 @@ const ACTION_LABELS = {
 };
 
 // BadgeStatus's statuses, for their dot's color.
-const ACTION_STATUSES = { blocked: "blocked", paused: "paused", warned: "pending" };
+const ACTION_STATUSES = { blocked: "blocked", paused: "paused", warned: "pending", spared: "pending" };

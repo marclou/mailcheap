@@ -180,11 +180,17 @@ export default function BarContactSelection() {
 	);
 }
 
-// How many of the selection have each status: the ticked contacts' own, or the list's counts for all of it.
+// How many of the selection have each status: the ticked contacts' own, or the list's counts for all of it. The ticked
+// contacts MailCheap made dormant count apart, since only the ones the team made dormant come back many at once; the
+// list's counts can't tell them apart (DialogStatusContacts says so).
 function countStatuses({ isAll, counts, filters, contacts, ids }) {
 	if (isAll) return Object.fromEntries(Object.entries(counts).map(([status, count]) => [status, !filters.status || filters.status === status ? count : 0]));
 	const statuses = {};
-	for (const { id, status } of contacts) if (ids.has(id)) statuses[status] = (statuses[status] ?? 0) + 1;
+	for (const { id, status, isOwnerDormant } of contacts) {
+		if (!ids.has(id)) continue;
+		const key = status === "dormant" && !isOwnerDormant ? "dormantByMailcheap" : status;
+		statuses[key] = (statuses[key] ?? 0) + 1;
+	}
 	return statuses;
 }
 

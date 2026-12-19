@@ -182,20 +182,24 @@ describe("without a plan", () => {
 		const user = await signIn("trying@example.com");
 		await welcome(user, { name: "Trying" });
 		const newsletter = await m.Newsletter.findOne({ accountId: user.accountId }).lean();
-		const saved = await as(user, () => m.newsletters.saveNewsletter(null, form({ id: String(newsletter._id), name: "Trying out", slug: "trying" })));
+		const saved = await as(user, () =>
+			m.newsletters.saveNewsletter(null, form({ id: String(newsletter._id), section: "general", name: "Trying out", slug: "trying" }))
+		);
 		assert.equal(saved.ok, true);
+		// A server without a default postal address needs the newsletter's own before even a test can go out.
+		const sender = { id: String(newsletter._id), section: "sender", fromName: "Trying out", postalAddress: "1 Main St, Paris" };
+		assert.equal((await as(user, () => m.newsletters.saveNewsletter(null, form(sender)))).ok, true);
 		const url = await as(user, () => catchRedirect(m.campaigns.createCampaign(String(newsletter._id))));
 		const id = url.split("/").at(-1);
 		assert.deepEqual(await as(user, () => m.campaigns.saveCampaign(id, { subject: "Hello", previewText: "", body: "<p>Hi</p>" })), { ok: true });
 
+		assert.deepEqual(await as(user, () => m.campaigns.sendTestCampaign(id)), { ok: true }, "a few tests go out without a plan");
 		const blocked = [
-			await as(user, () => m.campaigns.sendTestCampaign(id)),
 			await as(user, () => m.campaigns.sendCampaign(id)),
 			await as(user, () => m.campaigns.scheduleCampaign(id, { scheduledAt: new Date(Date.now() + 86_400_000).toISOString() })),
 			await as(user, () => m.contacts.importContacts({ newsletterId: newsletter._id, rows: [{ email: "a@example.org" }], consent: true })),
 			await as(user, () => m.domains.addDomainAction(null, form({ domain: "trying.dev" }))),
 			await as(user, () => m.apiKeys.createApiKey(null, form({ name: "Site" }))),
-			await as(user, () => m.newsletters.sendWelcomeTest(newsletter._id)),
 		];
 		for (const [index, result] of blocked.entries()) assert.equal(result.code, "subscription_required", String(index));
 

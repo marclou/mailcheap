@@ -366,7 +366,7 @@ describe("discovery", () => {
 		for (const path of ["/.well-known/oauth-protected-resource/mcp", "/.well-known/oauth-protected-resource", "/.well-known/oauth-authorization-server", "/.well-known/openid-configuration", "/oauth/consent", "/api/auth/oauth2/token"]) {
 			assert.ok((await visit(path)).headers.get("x-middleware-next"), path);
 		}
-		assert.equal((await visit("/.well-known/security.txt")).status, 307, "nothing else under /.well-known");
+		assert.equal((await visit("/.well-known/security.txt")).headers.get("x-middleware-rewrite"), `${APP_URL}/_not-on-this-server`, "nothing else under /.well-known");
 	});
 
 	test("Better Auth's routes MCP clients don't need stay closed", async () => {
@@ -644,7 +644,11 @@ describe("connecting with the official MCP client", () => {
 			clientInfo: { name: "openai-mcp", version: "1.0.0" },
 		});
 		assert.match(initialized.body.result.instructions, /can't be undone/);
-		assert.doesNotMatch(initialized.body.result.instructions, /change_plan/);
+		assert.doesNotMatch(initialized.body.result.instructions, /change_plan|billing|upgrade/i, "OpenAI's rules: nothing points to buying a plan");
+		const unavailable = new RegExp(`\\b(${[...hidden, "export_contacts"].join("|")})\\b`);
+		for (const tool of body.result.tools) {
+			assert.doesNotMatch(JSON.stringify([tool.description, tool.inputSchema, tool.outputSchema]), unavailable, `${tool.name} names a tool ChatGPT doesn't have`);
+		}
 
 		const apps = await m.oauth.listConnectedApps({ _id: user.accountId, ownerId: user.userId });
 		assert.deepEqual(

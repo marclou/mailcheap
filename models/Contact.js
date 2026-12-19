@@ -58,6 +58,16 @@ const contactSchema = new mongoose.Schema(
 		undeliverableAt: { type: Date },
 		undeliverableReason: { type: String, enum: ["no-mail-server", "spam-domain"] },
 		undeliverableFrom: { type: String },
+		// Its first full-mailbox bounce since an email last reached it: still full FULL_MAILBOX.days later, it becomes bounced
+		// (lib/email-events.js).
+		mailboxFullAt: { type: Date },
+		// Made dormant by its newsletter's team (the dashboard, the API or MCP) outside a block: only those come back to active
+		// many at once, and without the person's word (lib/contact-status.js). Any other change of status clears it.
+		ownerDormantAt: { type: Date },
+		// Made dormant or unsubscribed while its account was blocked, or deleted then and added again: it can't come back
+		// until BLOCK_CLEANUP_LOCK_DAYS after the unblock, unless the person confirms by email or an admin lets it
+		// (lib/block-cleanup.js). Becoming active clears it.
+		blockCleanupAt: { type: Date },
 		// Every change of its status, whatever made it (lib/status-changes.js), oldest first. Changes by hand or through the
 		// API and MCP keep who made them and whether they came with the person's consent; a signup again keeps its source,
 		// and the list hygiene its reason.

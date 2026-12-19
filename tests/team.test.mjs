@@ -321,6 +321,18 @@ describe("a member", () => {
 		assert.equal(await as(mia, () => catchRedirect(m.domainsPage())), "/");
 	});
 
+	test("only an admin of the right newsletter can discard its review holds", async () => {
+		const createHeld = (newsletterId) => m.Campaign.create({ accountId: owner.accountId, newsletterId, status: "paused", pauseCode: "sender_rejected" });
+		const held = await createHeld(ids.first);
+		const other = await createHeld(ids.second);
+		assert.match((await as(mia, () => m.campaigns.discardCampaign(held.id))).error, /admins/);
+		assert.match((await as(adam, () => m.campaigns.discardCampaign(other.id))).error, /not found/);
+		assert.deepEqual(await as(adam, () => m.campaigns.discardCampaign(held.id)), { ok: true });
+		const canceled = await m.Campaign.findOne({ accountId: owner.accountId, _id: held._id }).lean();
+		assert.equal(String(canceled.discarded.userId), String(adam.userId));
+		assert.equal(await as(adam, () => catchNotFound(m.campaignPage(page(held.id)))), true);
+	});
+
 	test("edits drafts only: a scheduled issue goes out as an admin left it", async () => {
 		await m.Campaign.updateOne(
 			{ accountId: owner.accountId, _id: ids.miaDraft },

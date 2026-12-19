@@ -11,18 +11,33 @@ import { connectDb } from "@/lib/db";
 import { formatNumber } from "@/lib/format";
 import { resolveArchiveHost } from "@/lib/host-routing";
 import { getInbox } from "@/lib/inbox-links";
+import { isFromPage } from "@/lib/link-pages";
 import { findSignupNewsletterWithScale } from "@/lib/public-newsletters";
 import { getClientIp, isRateLimited } from "@/lib/rate-limit";
+import { MAX_FORM_AGE_MS, MIN_FILL_MS, createSubscribeToken, readSubscribeToken } from "@/lib/signup-form-token";
 import { queueSignupEmail } from "@/lib/signup-holds";
 import { getSignupInboxProblem, markFormSignup } from "@/lib/signups";
 import { normalizeEmail } from "@/lib/validation";
 
 const PER_IP = { name: "subscribe-ip", limit: 5, window: "10 m" };
+// The form asks for a token each time someone starts filling it in, so a visitor asks for a few at most.
+const TOKENS_PER_IP = { name: "subscribe-token-ip", limit: 60, window: "10 m" };
+const PER_TOKEN = { name: "subscribe-token", limit: 1, window: "1 d" };
 // Only alerts: refusing signups past a shared limit would let one flooder block every real signup.
 // A flood from many IPs (list bombing) still needs a look: it fills the list with spam traps. Starter's: bigger plans
 // multiply it (lib/plans.js getSignupScale), so a bigger list's viral moment isn't a flood.
 const PER_NEWSLETTER = { name: "subscribe-newsletter", limit: 300, window: "10 m" };
 const NOT_TAKING_SIGNUPS = "This newsletter is not taking signups";
+const TOO_MANY = "Too many signups from your network. Try again in a few minutes.";
+const RELOAD = "Couldn't sign you up. Reload the page and try again.";
+
+// The token the form sends with its signup, asked for once someone starts filling it in (components/FormSubscribe.jsx):
+// its page is cached, so the token can't come with it. wait: how long after it the form can send, as a person takes that
+// long to type an address.
+export async function startSubscribe(slug) {
+	if (await isRateLimited({ ...TOKENS_PER_IP, key: getClientIp(await headers()) })) return { error: TOO_MANY };
+	return { token: createSubscribeToken(String(slug ?? "").slice(0, 100)), wait: MIN_FILL_MS };
+}
 
 export async function subscribe(_state, formData) {
 	// People never see this field; bots fill in every input they find.
@@ -31,17 +46,20 @@ export async function subscribe(_state, formData) {
 	const email = normalizeEmail(formData.get("email"));
 	if (!email) return { error: "Enter a valid email" };
 
-	// Before the rate limit, so a script doesn't use up the signups of the network it shares with readers.
+	// Before the rate limit, so a script doesn't use up the signups of the network it shares with readers. Browsers send the
+	// page's origin with its form, and the form's token from when someone started filling it in.
+	const requestHeaders = await headers();
+	if (!isFromPage(requestHeaders)) return { error: RELOAD };
+	const slug = String(formData.get("newsletter") ?? "");
+	const formToken = readSubscribeToken(formData.get("token"), { slug });
+	if (!formToken || formToken.age > MAX_FORM_AGE_MS) return { error: RELOAD };
+	if (formToken.age < MIN_FILL_MS) return { error: "One second, then try again." };
 	const bot = await readBotCheck("signup");
 	if (bot.isBot) return { error: "Couldn't sign you up. Try again in a minute." };
-	const requestHeaders = await headers();
-	if (await isRateLimited({ ...PER_IP, key: getClientIp(requestHeaders) })) {
-		return { error: "Too many signups from your network. Try again in a few minutes." };
-	}
+	if (await isRateLimited({ ...PER_IP, key: getClientIp(requestHeaders) })) return { error: TOO_MANY };
 	const emailProblem = await getSignupProblem(email);
 	if (emailProblem) return { error: emailProblem };
 
-	const slug = String(formData.get("newsletter") ?? "");
 	// A newsletter's website takes its own signups only, so a script on one can't sign people up to another.
 	const site = await resolveArchiveHost(requestHeaders.get("host"));
 	if (site.isArchiveHost && site.slug !== slug) return { error: NOT_TAKING_SIGNUPS };
@@ -50,8 +68,6 @@ export async function subscribe(_state, formData) {
 	const found = await findSignupNewsletterWithScale({ slug, archiveEnabled: true });
 	if (!found) return { error: NOT_TAKING_SIGNUPS };
 	const { newsletter, signupScale } = found;
-	const inboxProblem = await getSignupInboxProblem(email);
-	if (inboxProblem) return { error: inboxProblem };
 
 	const perNewsletter = { ...PER_NEWSLETTER, limit: PER_NEWSLETTER.limit * signupScale };
 	if (await isRateLimited({ ...perNewsletter, key: newsletter.slug })) {
@@ -65,6 +81,10 @@ export async function subscribe(_state, formData) {
 			})
 		);
 	}
+	// A typo doesn't use up the token, and two posts of the same token can't both get through.
+	if (await isRateLimited({ ...PER_TOKEN, key: formToken.id })) return { error: RELOAD };
+	const inboxProblem = await getSignupInboxProblem(email);
+	if (inboxProblem) return { error: inboxProblem };
 
 	const { contact: upserted, created } = await upsertContact({
 		newsletter,

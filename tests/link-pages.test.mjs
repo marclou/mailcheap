@@ -7,6 +7,7 @@ import { createConfirmToken } from "../lib/confirmation.js";
 import { createKeepToken } from "../lib/last-chance.js";
 import { describeOrigin, isFromPage, postLinkToken } from "../lib/link-pages.js";
 import { activate, addAuthor, addLiveWebsiteDomain, as, catchRedirect, confirmFromPage, form, keepFromPage, signIn, startTestApp } from "./helpers/app.mjs";
+import { getTexts } from "../lib/languages.js";
 
 // The confirmation's and the last chance's pages post their link's token from their script to their route
 // (lib/link-pages.js), on every host a newsletter's links use: the app's, its address on the shared domain and its
@@ -60,7 +61,7 @@ describe("a post from the page", () => {
 	});
 
 	test("the keep page has no form to post before its script runs, only the button", () => {
-		const html = renderToStaticMarkup(createElement(FormKeep, { token: "abc", newsletterName: "Field notes" }));
+		const html = renderToStaticMarkup(createElement(FormKeep, { token: "abc", newsletterName: "Field notes", texts: getTexts("en") }));
 		assert.doesNotMatch(html, /<form/);
 		assert.match(html, /<button[^>]*>Yes, keep sending it<\/button>/);
 	});

@@ -677,7 +677,21 @@ describe("the content check before a send", () => {
 		assert.equal((await m.archive.getArchiveIssue(newsletter, "web-notes"))?.subject, "Web notes");
 	});
 
-	test("rejecting keeps it paused for good, tells its owner, and can block the account", async () => {
+	test("withdrawing a held issue keeps the check and prevents a late approval from starting it", async () => {
+		answer = "phishing";
+		const user = await customer("withdraw-content@example.com");
+		const id = await draft(user);
+		assert.deepEqual(await as(user, () => m.campaigns.sendCampaign(id, {})), { ok: true, held: true });
+		const held = await load(user, id);
+		assert.deepEqual(await as(user, () => m.campaigns.discardCampaign(id)), { ok: true });
+		assert.ok((await as(admin, () => m.admin.approveContentReview(id))).error);
+		const canceled = await load(user, id);
+		assert.equal(canceled.status, "canceled");
+		assert.deepEqual(canceled.review, held.review);
+		assert.equal(await countMessages(user, id), 0);
+	});
+
+	test("rejection keeps an issue unsent and a discard preserves the decision and account block", async () => {
 		answer = "phishing";
 		const user = await customer("review-rejected@example.com");
 		const id = await draft(user);
@@ -691,6 +705,10 @@ describe("the content check before a send", () => {
 		const toOwner = emailsTo("review-rejected@example.com", emailsBefore);
 		assert.ok(toOwner.some(({ subject, text }) => subject === "[MailCheap] An issue can't be sent" && text.includes("Phishing isn't allowed.\n")));
 		assert.equal((await m.Account.findById(user.accountId).lean()).pauseReason, "Phishing isn't allowed");
+		assert.deepEqual(await as(user, () => m.campaigns.discardCampaign(id)), { ok: true });
+		const canceled = await load(user, id);
+		assert.equal(canceled.status, "canceled");
+		assert.deepEqual(canceled.review, campaign.review);
 		assert.equal((await m.Account.findById(user.accountId).lean()).status, "paused");
 	});
 

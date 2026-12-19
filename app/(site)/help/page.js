@@ -97,7 +97,7 @@ function getQuestions() {
 	return [
 		isCloud() && {
 			question: "Why do some Gmail readers get my issue the next day?",
-			answer: `Gmail trusts a domain more as its volume grows steadily. So a domain's first day sends an issue to up to ${formatNumber(GMAIL_WARMUP.firstDay)} Gmail readers, and each day after to twice as many as its best day, until everyone has it. Readers on other inboxes get it right away, and a domain that already sends its volume goes on at it.`,
+			answer: `Gmail trusts a domain more as its volume grows steadily. So a domain's first day sends an issue to up to ${formatNumber(GMAIL_WARMUP.firstDay)} Gmail readers, and each day after to twice as many as its best day, at the time the send started, until everyone has it. Readers on other inboxes get it right away, and a domain that already sends its volume goes on at it.`,
 			href: getHelpHref("warm-up", "gmail-pace"),
 		},
 		{

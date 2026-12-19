@@ -89,6 +89,11 @@ export default function WarmupPage() {
 				sends {formatNumber(GMAIL_WARMUP.fastUntil)} a day. An hour takes at most an eighth of the day, and never fewer than{" "}
 				{formatNumber(GMAIL_WARMUP.minHourly)}, so Gmail sees a steady flow instead of a burst.
 			</p>
+			<p>
+				Your domain&apos;s days start at the time its send started, the time you scheduled or sent it, so the Gmail readers who get
+				an issue on a later day get it at that time too. A send that starts while another one&apos;s Gmail readers still wait goes
+				by that one&apos;s days.
+			</p>
 			<table>
 				<thead>
 					<tr>
@@ -129,12 +134,18 @@ export default function WarmupPage() {
 				chat with us: we can start it at the pace it already has with Gmail, so your first issue reaches everyone as it did before.
 			</p>
 
-			<h2 id="gmail">When Gmail asks to slow down</h2>
+			<h2 id="gmail">When Gmail or Yahoo asks to slow down</h2>
 			<p>
 				Sometimes Gmail still finds a domain&apos;s emails unusual. It then holds many of them back and asks the sender to slow down.
 				Sending on would make it worse, so MailCheap pauses the sends from that domain for {formatCount(BACKOFF.hours, "hour")} and
 				emails you. Then they go on by themselves: the domain&apos;s Gmail day starts again from half the emails it sent Gmail the day
-				before, and grows from there as any day does. Resuming earlier, or moving to another domain, still waits for those hours.
+				before, and grows from there as any day does. When those hours end more than{" "}
+				{formatCount(GMAIL_WARMUP.restartHours, "hour")} into the domain&apos;s day, its Gmail readers wait for the next day&apos;s
+				start. Resuming earlier, or moving to another domain, still waits for those hours.
+			</p>
+			<p>
+				Yahoo and AOL ask the same when a domain sends them more than usual or their readers complain. The sends from it pause for{" "}
+				{formatCount(BACKOFF.hours, "hour")} too, you get an email, and then they go on by themselves.
 			</p>
 			<p>
 				If it keeps happening, the contacts probably didn&apos;t expect your emails: check where they came from before you send

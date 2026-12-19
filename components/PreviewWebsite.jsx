@@ -3,7 +3,7 @@ import BadgeDate from "@/components/BadgeDate";
 import LinksSocial from "@/components/LinksSocial";
 import { ScopeTheme } from "@/components/PreviewTheme";
 import { CardConfirmEmail, StatusSubscribed } from "@/components/StatusSubscribe";
-import { MIN_READERS_SHOWN, fillReaders, getReaderTexts, hasPendingHint, joinSentences } from "@/lib/reader-texts";
+import { getReaderTexts, getTextUnderForm, hasPendingHint } from "@/lib/reader-texts";
 import { cn } from "@/lib/utils";
 
 // The Website editor's preview of the website's home page (app/archive/[slug]), with the draft's description, social
@@ -49,11 +49,7 @@ export default function PreviewWebsite({ theme, mode, newsletter, draft, view = 
 						)}
 					</div>
 					<div className="mt-4 flex flex-col items-center gap-4">
-						{readers >= MIN_READERS_SHOWN && (
-							<p className="text-sm text-muted-foreground tabular-nums text-balance">
-								{joinSentences(fillReaders(texts.join, readers), texts.free)}
-							</p>
-						)}
+						<p className="text-sm text-muted-foreground tabular-nums text-balance">{getTextUnderForm(texts, readers)}</p>
 						<LinksSocial links={draft.socialLinks} />
 					</div>
 				</div>

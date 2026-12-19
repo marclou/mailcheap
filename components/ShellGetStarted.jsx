@@ -26,7 +26,7 @@ export default function ShellGetStarted({ newsletterId, done, total, isFinished,
 function Dock({ newsletterId, done, total, isFinished, children }) {
 	const pathname = usePathname();
 	const router = useRouter();
-	const [view, setView] = useState(() => (isFinished ? "closed" : getStartView(pathname)));
+	const [view, setView] = useState(() => (isFinished ? "closed" : getStartView(pathname, newsletterId)));
 	const [shownPathname, setShownPathname] = useState(pathname);
 	const [, startTransition] = useTransition();
 	const panelRef = useRef(null);
@@ -38,7 +38,7 @@ function Dock({ newsletterId, done, total, isFinished, children }) {
 
 	if (pathname !== shownPathname) {
 		setShownPathname(pathname);
-		if (!isClosed) setView(getStartView(pathname));
+		if (!isClosed) setView(getStartView(pathname, newsletterId));
 	}
 	if (isFinished && !isClosed) setView("closed");
 
@@ -52,13 +52,13 @@ function Dock({ newsletterId, done, total, isFinished, children }) {
 	}, [isClosed, router]);
 
 	function open() {
-		storeValue(MINIMIZED_KEY, 0);
+		storeValue(minimizedKey(newsletterId), 0);
 		flushSync(() => setView("open"));
 		panelRef.current.focus();
 	}
 
 	function minimize() {
-		storeValue(MINIMIZED_KEY, 1);
+		storeValue(minimizedKey(newsletterId), 1);
 		flushSync(() => setView("minimized"));
 		pillRef.current.focus();
 	}
@@ -120,13 +120,17 @@ function Dock({ newsletterId, done, total, isFinished, children }) {
 }
 
 // The campaign page's editor and preview reach the bottom of the screen, and a phone has no room for the open
-// panel next to the page: it starts as the pill there, whatever was picked last.
-function getStartView(pathname) {
+// panel next to the page: it starts as the pill there, whatever was picked last. Elsewhere it opens until it's
+// minimized, on each newsletter: one minimized doesn't fold a new newsletter's.
+export function getStartView(pathname, newsletterId) {
 	const isCovering = EDITOR_PATH.test(pathname) || window.matchMedia(SMALL_SCREEN).matches;
-	return isCovering || readStoredNumber(MINIMIZED_KEY) === 1 ? "minimized" : "open";
+	return isCovering || readStoredNumber(minimizedKey(newsletterId)) === 1 ? "minimized" : "open";
 }
 
-const MINIMIZED_KEY = "mailcheap:get-started-minimized";
+function minimizedKey(newsletterId) {
+	return `mailcheap:get-started-minimized:${newsletterId}`;
+}
+
 const EDITOR_PATH = /^\/campaigns\/[^/]+/;
 const SMALL_SCREEN = "(max-width: 767px)";
 // Opens and folds from the bottom right corner, where the pill sits. Hidden, it's inert rather than invisible:

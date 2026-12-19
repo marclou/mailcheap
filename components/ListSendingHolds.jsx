@@ -1,8 +1,9 @@
 import CardIssueHold from "@/components/CardIssueHold";
 import CardSenderReview from "@/components/CardSenderReview";
+import CardSignupHold from "@/components/CardSignupHold";
 import { cn } from "@/lib/utils";
 
-// What keeps the open newsletter's issues waiting (lib/sending-holds.js), a card for each: on the overview, the
+// What keeps the open newsletter's emails waiting (lib/sending-holds.js), a card for each: on the overview, the
 // campaigns page and a held issue's own page. canAnswer: its owner answers the review's questions.
 export default function ListSendingHolds({ holds, canAnswer, stagger = 1, className }) {
 	if (!holds) return null;
@@ -14,6 +15,7 @@ export default function ListSendingHolds({ holds, canAnswer, stagger = 1, classN
 			{holds.issues.map((hold) => (
 				<CardIssueHold key={hold.kind} {...hold} stagger={stagger} />
 			))}
+			{holds.signups && <CardSignupHold hold={holds.signups} stagger={stagger} />}
 		</div>
 	);
 }

@@ -29,8 +29,8 @@ const messageSchema = new mongoose.Schema(
 		status: { type: String, enum: MESSAGE_STATUSES, default: "queued" },
 		// The contact had never received an issue from this account (lib/first-send.js).
 		firstSend: { type: Boolean },
-		// The contact signed up through a form in the last LIMITS.signupDays (lib/config.js): its complaint or spam trap only
-		// pauses.
+		// The contact signed up through a form in the last LIMITS.signupDays (lib/config.js): its complaint or spam trap, or
+		// the bounce of its welcome or confirmation email, only pauses.
 		recentSignup: { type: Boolean },
 		// Gmail first deferred it to rate limit its domain (lib/send-backoff.js).
 		rateLimitedAt: { type: Date },

@@ -171,7 +171,7 @@ test("send problems block incomplete or oversized emails", () => {
 		siteExtensions.defaultPostalAddress ? null : "Add a postal address to the newsletter",
 		"one never set has the server's default, if it has one"
 	);
-	assert.equal(getSendProblem({ campaign: { ...campaign, subject: "  " }, newsletter }), "Add a subject");
+	assert.equal(getSendProblem({ campaign: { ...campaign, internalName: "PrivateLabel", subject: "  " }, newsletter }), "Add a subject");
 	assert.equal(getSendProblem({ campaign: { ...campaign, markdown: "" }, newsletter }), "Add content");
 	assert.equal(
 		getSendProblem({ campaign: { ...campaign, format: "html", html: " " }, newsletter }),

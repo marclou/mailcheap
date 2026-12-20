@@ -1,5 +1,6 @@
 import mongoose from "mongoose";
 import { accountScoped } from "../lib/account-scope.js";
+import { MAX_INTERNAL_NAME_LENGTH } from "../lib/campaign-name.js";
 import { contentReviewSchema } from "../lib/content-review-schema.js";
 import { PUBLISH_TARGETS } from "../lib/publish-to.js";
 
@@ -10,6 +11,7 @@ const counter = { type: Number, default: 0 };
 const campaignSchema = new mongoose.Schema(
 	{
 		newsletterId: { type: mongoose.Schema.Types.ObjectId, ref: "Newsletter", required: true },
+		internalName: { type: String, trim: true, maxlength: MAX_INTERNAL_NAME_LENGTH, select: false },
 		subject: { type: String, trim: true, default: "" },
 		previewText: { type: String, trim: true, default: "" },
 		// rich: written in the editor, stored as an HTML fragment in html. html: a designed document sent

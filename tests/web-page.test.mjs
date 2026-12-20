@@ -143,6 +143,22 @@ describe("an issue's page on the website", () => {
 		return m.archive.getArchiveIssue(newsletter, campaign.archiveSlug);
 	}
 
+	test("an internal name stays off the website, archive cards, URLs and link previews", async () => {
+		const user = await customer("web-name@example.com");
+		const id = await draft(user, "<p>Public words</p>");
+		assert.deepEqual(await as(user, () => m.campaigns.setCampaignInternalName(id, "PrivateLabel")), { ok: true });
+		assert.deepEqual(await as(user, () => m.campaigns.setCampaignPublishTo(id, "web")), { ok: true });
+		assert.deepEqual(await as(user, () => m.campaigns.sendCampaign(id, {})), { ok: true });
+		const issue = await shown(user, id);
+		const newsletter = await m.archive.getArchiveNewsletter(user.slug);
+		const cards = await m.archive.listArchiveIssues(newsletter);
+		const published = await m.archive.listPublishedIssues(newsletter);
+		assert.equal(issue.subject, "Club news");
+		assert.equal(cards[0].subject, "Club news");
+		assert.equal(published[0].subject, "Club news");
+		assert.doesNotMatch(JSON.stringify([issue, cards, published, getIssueSeo(newsletter, issue)]), /internalName|PrivateLabel/i);
+	});
+
 	test("a draft's page takes a title, a description and a picture of its own, which its send's check reads", async () => {
 		const user = await customer("web-draft@example.com");
 		const id = await draft(user, '<p>Hi</p><img src="https://cdn.example.com/one.png" width="600"><img src="https://cdn.example.com/two.png" width="600">');

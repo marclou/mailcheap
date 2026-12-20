@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { isValidElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { MAX_INTERNAL_NAME_LENGTH, getCampaignCopyName, getCampaignName } from "../lib/campaign-name.js";
 import { as, catchRedirect, form, signIn, startTestApp } from "./helpers/app.mjs";
 
 // New on the Campaigns page (components/ButtonNewCampaign.jsx): a draft at once while the open newsletter has no
@@ -17,6 +18,7 @@ before(async () => {
 		newsletters: await import("../app/(app)/newsletters/actions.js"),
 		campaigns: await import("../app/(app)/campaigns/actions.js"),
 		campaignsPage: await import("../app/(app)/campaigns/(list)/page.js"),
+		campaignPage: await import("../app/(app)/campaigns/[id]/page.js"),
 		helpPage: await import("../app/(site)/help/writing/page.js"),
 		ButtonNewCampaign: (await import("../components/ButtonNewCampaign.jsx")).default,
 		Campaign: (await import("../models/Campaign.js")).default,
@@ -47,7 +49,7 @@ async function renderPage() {
 	const page = await as(user, () => m.campaignsPage.default());
 	const html = renderToStaticMarkup(page);
 	const [, header] = html.match(/<header[^>]*>([\s\S]*?)<\/header>/);
-	return { button: findElement(page, m.ButtonNewCampaign), header };
+	return { button: findElement(page, m.ButtonNewCampaign), header, html };
 }
 
 function findElement(node, type) {
@@ -98,11 +100,11 @@ test("once it has one, New opens a dialog listing its campaigns to copy, sent or
 	assert.match(header, /<button[^>]*aria-haspopup="dialog"[^>]*>(?:(?!<\/button>)[\s\S])*New<\/button>/);
 	const options = readOptions(button);
 	assert.deepEqual(
-		options.map(({ id, subject, status, label }) => ({ id, subject, status, label })),
+		options.map(({ id, name, status, label }) => ({ id, name, status, label })),
 		[
-			{ id: draftId, subject: "Issue 2", status: "draft", label: null },
-			{ id: String(sent._id), subject: "Issue 1", status: "sent", label: null },
-			{ id: String(web._id), subject: "On the website", status: "sent", label: "Published" },
+			{ id: draftId, name: "Issue 2", status: "draft", label: null },
+			{ id: String(sent._id), name: "Issue 1", status: "sent", label: null },
+			{ id: String(web._id), name: "On the website", status: "sent", label: "Published" },
 		],
 		"the draft edited last first, as the table lists them, and none of the other newsletter's"
 	);
@@ -117,7 +119,8 @@ test("a copy is a new draft of the same newsletter with the subject, preview tex
 
 	assert.equal(String(copy.newsletterId), user.newsletterId);
 	assert.equal(copy.status, "draft");
-	assert.equal(copy.subject, "Issue 1 (copy)");
+	assert.equal(copy.subject, "Issue 1");
+	assert.equal(copy.internalName, undefined, "ordinary reads leave the internal name out");
 	assert.equal(copy.previewText, "The first one");
 	assert.equal(copy.html, "<h2>Links</h2><p>Three links</p>");
 	assert.equal(copy.stats.recipients, 0);
@@ -129,12 +132,51 @@ test("a copy is a new draft of the same newsletter with the subject, preview tex
 
 	const { button } = await renderPage();
 	assert.equal(button.props.campaigns[0].id, String(copy._id), "the copy is the newest draft, ready to copy again");
+	assert.equal(button.props.campaigns[0].name, "Issue 1 (copy)");
+	assert.ok((await as(user, () => m.campaigns.setCampaignInternalName(String(sent._id), "Too late"))).error);
+});
+
+test("the name is independent of draft saves and clears back to the subject", async () => {
+	const id = await draft(user.newsletterId, { subject: "Weekly news", body: "<p>News</p>" });
+	const rename = (name) => as(user, () => m.campaigns.setCampaignInternalName(id, name));
+	const editor = async () => (await as(user, () => m.campaignPage.default({ params: { id }, searchParams: {} }))).props.campaign;
+	const before = await editor();
+	assert.deepEqual(await rename("  December draft  "), { ok: true });
+	const named = await editor();
+	assert.equal(named.internalName, "December draft");
+	assert.equal(named.revision, before.revision);
+	assert.equal(named.subject, "Weekly news");
+	assert.ok((await rename("x".repeat(MAX_INTERNAL_NAME_LENGTH + 1))).error);
+	await as(user, () => m.campaigns.saveCampaign(id, { subject: "Updated news", body: "<p>News</p>" }));
+	const { html, button } = await renderPage();
+	assert.match(html, />December draft<\/a>/);
+	assert.match(html, /aria-label="Actions for December draft"/);
+	assert.equal(button.props.campaigns.find((row) => row.id === id).name, "December draft");
+	assert.deepEqual(await rename("   "), { ok: true });
+	assert.match((await renderPage()).html, />Updated news<\/a>/);
+	assert.equal(getCampaignName({ internalName: " ", subject: "" }), "Untitled");
+});
+
+test("duplicating a named campaign leaves space for (copy) only in the name, even with a full subject", async () => {
+	const subject = "s".repeat(200);
+	const id = await draft(user.newsletterId, { subject, body: "<p>News</p>" });
+	const name = "n".repeat(MAX_INTERNAL_NAME_LENGTH);
+	assert.deepEqual(await as(user, () => m.campaigns.setCampaignInternalName(id, name)), { ok: true });
+	const url = await as(user, () => catchRedirect(m.campaigns.duplicateCampaign(id)));
+	const copy = await m.Campaign.findOne({ accountId: user.accountId, _id: url.split("/").at(-1) }).select("+internalName").lean();
+	assert.equal(copy.subject, subject);
+	const suffix = " (copy)";
+	assert.equal(copy.internalName, name.slice(0, MAX_INTERNAL_NAME_LENGTH - suffix.length) + suffix);
+	const prefix = "n".repeat(MAX_INTERNAL_NAME_LENGTH - suffix.length - 1);
+	assert.equal(getCampaignCopyName({ subject: prefix + "🌊" }), prefix + suffix);
 });
 
 test("the help center says what New asks, and how a draft kept for it works as a template", () => {
 	const text = renderToStaticMarkup(m.helpPage.default()).replace(/<[^>]+>/g, "");
 	assert.match(text, /Start a draft with New, on the Campaigns page\./);
 	assert.match(text, /Once you have a campaign, New asks how to start: Blank, or Copy a campaign, which lists your campaigns, sent or not\./);
-	assert.match(text, /The one\s+you pick opens as a new draft with its subject, followed by \(copy\), its preview text, its content and its author\./);
+	assert.match(text, /The one\s+you pick opens as a new draft with the same subject, preview text, content and author\./);
+	assert.match(text, /Set internal name/);
+	assert.match(text, /adds \(copy\) to its internal name/);
 	assert.match(text, /keep a draft with its sections and your sign-off, and copy it each time: New, then\s+Copy a campaign\./);
 });

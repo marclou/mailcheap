@@ -16,7 +16,7 @@ export default function SkeletonCampaigns({ rows = 8, hasActions = false }) {
 			<Table>
 				<TableHeader>
 					<TableRow className="hover:bg-transparent">
-						<TableHead className="pl-4">Subject</TableHead>
+						<TableHead className="pl-4">Campaign</TableHead>
 						<TableHead>Status</TableHead>
 						<TableHead className="hidden text-right md:table-cell">Recipients</TableHead>
 						<TableHead className="hidden text-right md:table-cell">Opens</TableHead>

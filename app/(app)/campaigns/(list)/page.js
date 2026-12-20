@@ -6,6 +6,7 @@ import StateEmpty from "@/components/StateEmpty";
 import TableCampaigns, { isPublishedOnWebOnly } from "@/components/TableCampaigns";
 import ThumbnailCampaign from "@/components/ThumbnailCampaign";
 import { getIssuePageUrl } from "@/lib/archive-data";
+import { getCampaignName } from "@/lib/campaign-name";
 import { findDiscardableHolds, listNewsletterCampaigns } from "@/lib/campaign-queries";
 import { getSelectedNewsletter } from "@/lib/selected-newsletter";
 import { findSendingHolds } from "@/lib/sending-holds";
@@ -52,7 +53,7 @@ function toCopyOption(campaign, newsletter) {
 	const at = campaign.status === "scheduled" ? campaign.scheduledAt : campaign.sentAt || campaign.startedAt || campaign.updatedAt;
 	return {
 		id: campaign._id.toString(),
-		subject: campaign.subject,
+		name: getCampaignName(campaign),
 		status: campaign.status,
 		label: isPublishedOnWebOnly(campaign) ? "Published" : null,
 		at: at?.toISOString() ?? null,

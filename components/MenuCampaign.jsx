@@ -20,7 +20,7 @@ import { useHasRole } from "@/lib/use-team-role";
 const EDITABLE_STATUSES = ["draft", "scheduled"];
 
 // pageUrl: only for an issue on the website, whose page can change or leave it. timeZone: the one it's scheduled in.
-export default function MenuCampaign({ id, status, subject, scheduledAt, timeZone = null, pageUrl, isWebOnly, canDiscardHold = false }) {
+export default function MenuCampaign({ id, name, status, subject, scheduledAt, timeZone = null, pageUrl, isWebOnly, canDiscardHold = false }) {
 	const [isDiscardOpen, setIsDiscardOpen] = useState(false);
 	const [isUnpublishOpen, setIsUnpublishOpen] = useState(false);
 	const [isDuplicating, startDuplicating] = useTransition();
@@ -52,7 +52,7 @@ export default function MenuCampaign({ id, status, subject, scheduledAt, timeZon
 					<Button
 						variant="ghost"
 						size="icon-sm"
-						aria-label={`Actions for ${subject || "Untitled"}`}
+						aria-label={`Actions for ${name}`}
 						disabled={isDuplicating}
 						className="relative z-10 text-muted-foreground hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground"
 					>
@@ -117,7 +117,7 @@ export default function MenuCampaign({ id, status, subject, scheduledAt, timeZon
 				<DialogDiscardCampaign
 					id={id}
 					isHeld={canDiscardHold}
-					subject={subject}
+					name={name}
 					scheduledAt={status === "scheduled" ? scheduledAt : null}
 					timeZone={timeZone}
 					isOpen={isDiscardOpen}

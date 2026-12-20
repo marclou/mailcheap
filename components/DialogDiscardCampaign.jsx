@@ -20,7 +20,7 @@ import { toast } from "@/lib/toast";
 
 // Opened from a menu, so the caller owns the open state. timeZone: the one whose clock its time shows on
 // (getScheduleTimeZone), else the browser's.
-export default function DialogDiscardCampaign({ id, subject, scheduledAt, timeZone = null, isHeld = false, isOpen, onOpenChange, redirectTo }) {
+export default function DialogDiscardCampaign({ id, name, scheduledAt, timeZone = null, isHeld = false, isOpen, onOpenChange, redirectTo }) {
 	const router = useRouter();
 	const [isDiscarding, startDiscarding] = useTransition();
 	const isScheduled = Boolean(scheduledAt);
@@ -41,7 +41,7 @@ export default function DialogDiscardCampaign({ id, subject, scheduledAt, timeZo
 				<DialogHeader>
 					<DialogTitle>{isHeld ? "Discard this issue?" : isScheduled ? "Discard this scheduled campaign?" : "Discard this draft?"}</DialogTitle>
 					<DialogDescription>
-						<span className="font-medium text-foreground">{subject || "Untitled"}</span>{" "}
+						<span className="font-medium text-foreground">{name}</span>{" "}
 						{isHeld
 							? "will leave your campaigns and won’t go out, even after approval. Your newsletter’s review stays the same."
 							: isScheduled

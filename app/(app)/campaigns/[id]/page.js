@@ -52,7 +52,7 @@ export default async function CampaignPage({ params, searchParams }) {
 	const { user, account } = view;
 	if (!isValidObjectId(id)) notFound();
 
-	const campaign = await findInNewsletters(view, Campaign, id);
+	const campaign = await findInNewsletters(view, Campaign, id)?.select("+internalName");
 	if (!campaign || campaign.status === "canceled") notFound();
 	openNewsletter(view, campaign.newsletterId, `/campaigns/${id}`);
 	if (!campaign.newsletterId.equals(view.selected._id)) notFound();

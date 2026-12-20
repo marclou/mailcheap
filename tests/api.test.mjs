@@ -451,6 +451,34 @@ describe("sending through the API", () => {
 		assert.equal(await m.Message.countDocuments({ accountId: user.accountId, campaignId: id }), 0, "nothing was queued");
 	});
 
+	test("a dashboard name stays out of the API, previews, tests and deliveries", async () => {
+		const user = await customer("campaign-name@example.com");
+		await importReaders(user, 1);
+		const id = await draft(user);
+		const path = `/campaigns/${id}`;
+		const before = sesEmails.length;
+		assert.deepEqual(await as(user, () => m.campaigns.setCampaignInternalName(id, "PrivateLabel")), { ok: true });
+
+		const updated = await api(user.key, "PATCH", path, { internalName: "Overwritten", previewText: "Next week" });
+		assert.equal(updated.body.previewText, "Next week");
+		const stored = await m.Campaign.findOne({ accountId: user.accountId, _id: id }).select("+internalName").lean();
+		assert.equal(stored.internalName, "PrivateLabel");
+		const list = await api(user.key, "GET", "/campaigns");
+		const detail = await api(user.key, "GET", path);
+		const preview = await api(user.key, "GET", `${path}/preview`);
+		const copy = await api(user.key, "POST", `${path}/duplicate`);
+		for (const campaign of [list.body.campaigns[0], detail.body, preview.body, copy.body]) assert.equal(campaign.subject, "Issue");
+		const sample = await api(user.key, "POST", `${path}/test`);
+		const send = await api(user.key, "POST", `${path}/send`);
+		await runJobs();
+		const report = await api(user.key, "GET", `${path}/report`);
+		assert.equal(report.body.campaign.stats.sent, 1);
+		const emails = sesEmails.slice(before);
+		assert.deepEqual(emails.map(({ subject }) => subject), ["[Test] Issue", "Issue"]);
+		const answers = [updated, list, detail, preview, copy, sample, send, report].map(({ body }) => body);
+		assert.doesNotMatch(JSON.stringify([answers, emails]), /internalName|PrivateLabel/i);
+	});
+
 	test("sending twice answers conflict and sends nothing more", async () => {
 		const user = await customer("double-send@example.com");
 		await importReaders(user, 2);

@@ -189,6 +189,7 @@ describe("tools", () => {
 		const { body } = await mcp(owner.fullKey, "tools/list");
 		const tools = new Map(body.result.tools.map((tool) => [tool.name, tool]));
 		assert.deepEqual([...tools.keys()].sort(), m.registry.ACTIONS.map(({ name }) => name).sort());
+		assert.doesNotMatch(JSON.stringify(body.result.tools), /internalName/);
 
 		const send = tools.get("send_campaign");
 		assert.deepEqual(send.annotations, {
@@ -262,6 +263,14 @@ describe("tools", () => {
 		assert.equal(draft.structuredContent.sendProblem, null);
 		const stored = await m.Campaign.findOne({ accountId: owner.accountId, _id: draft.structuredContent.id }).lean();
 		assert.equal(stored.markdown, "# Hello\n\nFrom MCP.");
+
+		const id = draft.structuredContent.id;
+		assert.deepEqual(await as(owner, () => m.campaigns.setCampaignInternalName(id, "PrivateLabel")), { ok: true });
+		const detail = await callTool(owner.fullKey, "get_campaign", { id });
+		const list = await callTool(owner.fullKey, "list_campaigns");
+		assert.equal(detail.structuredContent.subject, "From an agent");
+		assert.equal(list.structuredContent.campaigns[0].subject, "From an agent");
+		assert.doesNotMatch(JSON.stringify([detail, list]), /internalName|PrivateLabel/i);
 	});
 
 	test("failures come back as error results with the API's codes", async () => {

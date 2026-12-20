@@ -15,7 +15,7 @@ const BLANK = "blank";
 const PAGE = "h-[4.25rem] w-[3.25rem] rounded-[5px] bg-background shadow-border";
 
 // New, once the newsletter has campaigns: a blank draft, or a copy of one of them as a new draft. children: the button
-// that opens it. campaigns: { id, subject, status, label, at, thumbnail }, newest first, each thumbnail rendered on
+// that opens it. campaigns: { id, name, status, label, at, thumbnail }, newest first, each thumbnail rendered on
 // the server.
 export default function DialogNewCampaign({ newsletterId, campaigns, children }) {
 	const [isOpen, setIsOpen] = useState(false);
@@ -113,7 +113,7 @@ export default function DialogNewCampaign({ newsletterId, campaigns, children })
 }
 
 function OptionCampaign({ campaign, autoFocus, isStarting, isDimmed, isDisabled, onPick }) {
-	const { subject, status, label, at, thumbnail } = campaign;
+	const { name, status, label, at, thumbnail } = campaign;
 
 	return (
 		<button
@@ -129,7 +129,7 @@ function OptionCampaign({ campaign, autoFocus, isStarting, isDimmed, isDisabled,
 		>
 			{thumbnail}
 			<span className="min-w-0 flex-1">
-				<span className="block truncate text-sm font-medium">{subject || "Untitled"}</span>
+				<span className="block truncate text-sm font-medium">{name}</span>
 				<span className="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground">
 					<DotStatus status={status} />
 					<span className="truncate">

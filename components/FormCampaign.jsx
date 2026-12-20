@@ -15,6 +15,7 @@ import {
 	Globe,
 	Loader2,
 	MoreHorizontal,
+	Pencil,
 	Send,
 	Trash2,
 	UserRound,
@@ -34,6 +35,7 @@ import AvatarNewsletter from "@/components/AvatarNewsletter";
 import BadgeStatus from "@/components/BadgeStatus";
 import CardSettings from "@/components/CardSettings";
 import CardTips from "@/components/CardTips";
+import DialogCampaignName from "@/components/DialogCampaignName";
 import DialogDiscardCampaign from "@/components/DialogDiscardCampaign";
 import DialogPreviewEmail from "@/components/DialogPreviewEmail";
 import DialogSegment from "@/components/DialogSegment";
@@ -62,6 +64,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
 import { getAuthorByline } from "@/lib/author-rules";
+import { getCampaignName } from "@/lib/campaign-name";
 import { getCheckFix, getTipFix } from "@/lib/campaign-steps";
 import { toPreviewFrame } from "@/lib/email-preview";
 import { formatCount } from "@/lib/format";
@@ -141,6 +144,7 @@ export default function FormCampaign({
 	const [editedFields, setEditedFields] = useState(null);
 	const contactFields = editedFields ?? savedFields;
 	const [step, setStep] = useState("write");
+	const [isNameOpen, setIsNameOpen] = useState(false);
 	const [isDiscardOpen, setIsDiscardOpen] = useState(false);
 	const [isPreviewOpen, setIsPreviewOpen] = useState(false);
 	const format = isHtml ? "html" : "rich";
@@ -223,8 +227,7 @@ export default function FormCampaign({
 	const rootRef = useRef(null);
 	const subjectSelectionRef = useRef(null);
 	const authorRef = useRef(null);
-	const previewOpenerRef = useRef(null);
-	const testOpenerRef = useRef(null);
+	const dialogOpenerRef = useRef(null);
 	const scrollsRef = useRef({});
 
 	async function persist() {
@@ -343,10 +346,19 @@ export default function FormCampaign({
 		});
 	}
 
-	// opener: what gets the focus back once the test's dialog closes.
+	function returnDialogFocus(event) {
+		event.preventDefault();
+		dialogOpenerRef.current?.focus();
+	}
+
+	function openName(opener) {
+		dialogOpenerRef.current = opener;
+		setIsNameOpen(true);
+	}
+
 	function openTest(opener) {
 		if (!hasPlan) return paywall.open("test");
-		testOpenerRef.current = opener;
+		dialogOpenerRef.current = opener;
 		setIsTestOpen(true);
 	}
 
@@ -357,9 +369,11 @@ export default function FormCampaign({
 		return sendTestCampaign(campaign._id, values);
 	}
 
-	function runAction(action) {
+	function duplicate() {
 		startWorking(async () => {
-			const result = await action(campaign._id);
+			if (isUploading) return void toast.error(UPLOADING_MESSAGE);
+			if (!(await persist())) return;
+			const result = await duplicateCampaign(campaign._id);
 			if (result?.error) toast.error(result.error);
 		});
 	}
@@ -392,9 +406,8 @@ export default function FormCampaign({
 		if (start >= 0) target.setSelectionRange(start, start + words.length);
 	}
 
-	// opener: what gets the focus back once the preview closes.
 	function openPreview(opener) {
-		previewOpenerRef.current = opener;
+		dialogOpenerRef.current = opener;
 		setIsPreviewOpen(true);
 	}
 
@@ -508,7 +521,8 @@ export default function FormCampaign({
 			isTestDisabled={isTestDisabled}
 			onTest={openTest}
 			onPreview={openPreview}
-			onDuplicate={() => runAction(duplicateCampaign)}
+			onName={campaign.status === "draft" || canSend ? openName : null}
+			onDuplicate={duplicate}
 			onDiscard={() => setIsDiscardOpen(true)}
 		/>
 	);
@@ -674,13 +688,17 @@ export default function FormCampaign({
 				<BarAction action={action} status={renderStatus()} onEdit={editField} side="top" className="w-full" />
 			</div>
 
+			<DialogCampaignName
+				id={campaign._id}
+				internalName={campaign.internalName}
+				isOpen={isNameOpen}
+				onOpenChange={setIsNameOpen}
+				onCloseAutoFocus={returnDialogFocus}
+			/>
 			<DialogPreviewEmail
 				isOpen={isPreviewOpen}
 				onOpenChange={setIsPreviewOpen}
-				onCloseAutoFocus={(event) => {
-					event.preventDefault();
-					previewOpenerRef.current?.focus();
-				}}
+				onCloseAutoFocus={returnDialogFocus}
 				html={previewHtml}
 				sender={newsletter}
 				subject={deferredValues.subject}
@@ -692,10 +710,7 @@ export default function FormCampaign({
 			<DialogSendTest
 				isOpen={isTestOpen}
 				onOpenChange={setIsTestOpen}
-				onCloseAutoFocus={(event) => {
-					event.preventDefault();
-					testOpenerRef.current?.focus();
-				}}
+				onCloseAutoFocus={returnDialogFocus}
 				newsletterId={newsletter._id}
 				defaultRecipients={testRecipients}
 				description="Sends this draft as it is now, with [Test] before its subject."
@@ -709,7 +724,7 @@ export default function FormCampaign({
 			<DialogSegment {...sections.dialog} newsletterId={newsletter._id} />
 			<DialogDiscardCampaign
 				id={campaign._id}
-				subject={values.subject}
+				name={getCampaignName({ internalName: campaign.internalName, subject: values.subject })}
 				scheduledAt={scheduledAt}
 				timeZone={campaign.timeZone ?? newsletter.timeZone ?? null}
 				isOpen={isDiscardOpen}
@@ -808,9 +823,8 @@ function ButtonInsertTag({ contactFields, onInsert }) {
 	);
 }
 
-// The test and the preview from any step. A dialog opened from here keeps the focus the menu would give back to its
-// button as it closes; the test and the preview hand it to that button once they close, as the item that opened them is gone.
-function MenuMore({ isWorking, isTestDisabled, onTest, onPreview, onDuplicate, onDiscard }) {
+// The menu item is gone once the dialog opens. Let the dialog take focus and return it to the menu button on close.
+function MenuMore({ isWorking, isTestDisabled, onTest, onPreview, onName, onDuplicate, onDiscard }) {
 	const triggerRef = useRef(null);
 	const isOpeningDialogRef = useRef(false);
 
@@ -842,6 +856,12 @@ function MenuMore({ isWorking, isTestDisabled, onTest, onPreview, onDuplicate, o
 					Preview
 				</DropdownMenuItem>
 				<DropdownMenuSeparator />
+				{onName && (
+					<DropdownMenuItem onSelect={() => openDialog(() => onName(triggerRef.current))}>
+						<Pencil />
+						Set internal name
+					</DropdownMenuItem>
+				)}
 				<DropdownMenuItem onSelect={onDuplicate}>
 					<Copy />
 					Duplicate

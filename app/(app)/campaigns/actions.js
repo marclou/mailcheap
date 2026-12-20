@@ -52,6 +52,15 @@ export async function loadDraft(id) {
 	return { subject, previewText, content, format, revision };
 }
 
+// A name change leaves the draft's content and its shared editing revision alone.
+export async function setCampaignInternalName(id, internalName) {
+	const { failure } = await runDashboardAction("update_campaign", { id: String(id), internalName });
+	if (failure) return toFormError(failure);
+	refresh(id);
+	revalidatePath("/");
+	return { ok: true };
+}
+
 // Who the draft goes to: a segment's ID, null for every active contact or undefined to keep its own, even a deleted one,
 // and the IDs of the segments it leaves out. The page counts its audience again.
 export async function setCampaignAudience(id, { segmentId, exceptSegmentIds = [] } = {}) {

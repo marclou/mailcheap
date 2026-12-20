@@ -108,7 +108,7 @@ export default function MenuReport({ id, subject, pageUrl, isPinned, isWebOnly, 
 				</DropdownMenuContent>
 			</DropdownMenu>
 			{canDiscardHold && (
-				<DialogDiscardCampaign id={id} subject={subject} isHeld isOpen={isDiscardOpen} onOpenChange={setIsDiscardOpen} redirectTo="/campaigns" />
+				<DialogDiscardCampaign id={id} name={subject || "Untitled"} isHeld isOpen={isDiscardOpen} onOpenChange={setIsDiscardOpen} redirectTo="/campaigns" />
 			)}
 			{preview && (
 				<DialogPreviewEmail isOpen={isPreviewOpen} onOpenChange={setIsPreviewOpen} onCloseAutoFocus={returnFocus} {...preview} />

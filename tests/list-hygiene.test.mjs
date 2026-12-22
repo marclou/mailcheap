@@ -143,6 +143,45 @@ test("spam domains stop at once when that list is on, and come back when the lis
 	assert.equal((await contact("bot@spammy.example")).status, "active");
 });
 
+test("its scans of every account's contacts read a secondary, so they don't hold up the app on the primary", async () => {
+	await addContacts([["bot@spammy.example"], ["reader@company.example"]]);
+	const { checkDomain } = dns({});
+	const exec = mongoose.Aggregate.prototype.exec;
+	const scans = [];
+	mongoose.Aggregate.prototype.exec = function (...args) {
+		if (this.model()?.modelName === "Contact") scans.push(this.options.readPreference);
+		return exec.apply(this, args);
+	};
+	try {
+		assert.equal((await run({ lists: { spam: new Set(["spammy.example"]) }, checkDomain })).stopped.spamDomain, 1);
+		assert.equal((await run({ lists: { spam: new Set(["other-spam.example"]) }, checkDomain })).restored.spamDomain, 1);
+	} finally {
+		mongoose.Aggregate.prototype.exec = exec;
+	}
+	assert.ok(scans.length >= 4, `listed, found, delisted and found again: ${scans.length}`);
+	assert.deepEqual(new Set(scans.map((read) => `${read?.mode} ${read?.maxStalenessSeconds}`)), new Set(["secondaryPreferred 90"]));
+});
+
+test("a reader on a spam domain who opens between the scan and the stop isn't stopped", async () => {
+	await addContacts([["bot@spammy.example"], ["reader@spammy.example"]]);
+	const { checkDomain } = dns({});
+	const exec = mongoose.Aggregate.prototype.exec;
+	mongoose.Aggregate.prototype.exec = async function (...args) {
+		const rows = await exec.apply(this, args);
+		if (rows.some?.(({ email }) => email === "reader@spammy.example")) {
+			await m.Contact.updateOne({ email: "reader@spammy.example" }, { $set: { lastOpenAt: new Date() } }).setOptions({ crossAccount: true });
+		}
+		return rows;
+	};
+	try {
+		assert.equal((await run({ lists: { spam: new Set(["spammy.example"]) }, checkDomain })).stopped.spamDomain, 1);
+	} finally {
+		mongoose.Aggregate.prototype.exec = exec;
+	}
+	assert.equal((await contact("bot@spammy.example")).status, "bounced");
+	assert.equal((await contact("reader@spammy.example")).status, "active");
+});
+
 test("a spam domain never stops a contact who opened, clicked, or read on the platform they came from", async () => {
 	const { accountId } = await addContacts([["bot@spammy.example"], ["opener@spammy.example"], ["clicker@spammy.example"], ["imported@spammy.example"]]);
 	const scope = { accountId };

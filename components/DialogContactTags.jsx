@@ -5,7 +5,7 @@ import { Loader2 } from "lucide-react";
 import { updateContactDetails } from "@/app/(app)/contacts/actions";
 import InputTags from "@/components/InputTags";
 import LinkHelpTags from "@/components/LinkHelpTags";
-import { useContactOptions } from "@/components/ProviderContactOptions";
+import { useTagSuggestions } from "@/components/ProviderContactOptions";
 import { Button } from "@/components/ui/button";
 import {
 	Dialog,
@@ -37,7 +37,7 @@ export default function DialogContactTags({ contact, isOpen, onOpenChange, onClo
 }
 
 function FormContactTags({ contact, onDone }) {
-	const { tags: tagOptions } = useContactOptions();
+	const tagOptions = useTagSuggestions();
 	const [tags, setTags] = useState(contact.tags ?? []);
 	const [isSaving, startSaving] = useTransition();
 

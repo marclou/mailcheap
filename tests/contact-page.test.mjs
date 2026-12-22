@@ -360,6 +360,30 @@ describe("the contact page and its data", () => {
 		assert.equal((await read()).tags, undefined, "and can take them all off");
 	});
 
+	test("the page doesn't count the newsletter's tags each time it opens: Edit tags reads them when it opens", async () => {
+		const user = await customer("contact-page-tags@example.com");
+		const [contact] = await m.Contact.create([
+			{ accountId: user.accountId, newsletterId: user.newsletterId, email: "tagged@example.org", tags: ["vip"] },
+			{ accountId: user.accountId, newsletterId: user.newsletterId, email: "other@example.org", tags: ["vip", "beta"] },
+		]);
+		const aggregate = m.Contact.aggregate;
+		const pipelines = [];
+		m.Contact.aggregate = function (pipeline, ...rest) {
+			pipelines.push(pipeline);
+			return aggregate.call(this, pipeline, ...rest);
+		};
+		try {
+			assert.ok((await renderPage(user, String(contact._id))).includes(`href="/contacts?tag=vip"`), "their own tags still show");
+		} finally {
+			m.Contact.aggregate = aggregate;
+		}
+		assert.equal(pipelines.filter((pipeline) => pipeline.some((stage) => stage.$unwind === "$tags")).length, 0);
+		assert.deepEqual((await as(user, () => m.contacts.getContactOptions(user.newsletterId))).tags, [
+			{ name: "vip", contacts: 2 },
+			{ name: "beta", contacts: 1 },
+		]);
+	});
+
 	test("the timeline shows the latest emails first, and older ones with what came before them on request", async () => {
 		const user = await customer("contact-page-more@example.com");
 		const contact = await m.Contact.create({

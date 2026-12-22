@@ -340,6 +340,37 @@ describe("first names, tags and fields through the API", () => {
 		assert.equal(left.tags, undefined, "an emptied list is removed");
 	});
 
+	test("a newsletter's tags read only its tagged contacts, not every contact it has", async () => {
+		const user = await customer("profile-tag-reads@example.com");
+		const contact = (email, tags) => ({ accountId: user.accountId, newsletterId: user.newsletterId, email, status: "active", subscribedAt: new Date(), tags });
+		await m.Contact.insertMany([
+			contact("a@example.com", ["vip"]),
+			contact("b@example.com", ["vip", "beta"]),
+			contact("c@example.com"),
+			...Array.from({ length: 20 }, (_, index) => contact(`imported${index}@example.com`, [])),
+		]);
+		assert.equal(await m.Contact.countDocuments({ accountId: user.accountId, newsletterId: user.newsletterId, tags: { $size: 0 } }), 20);
+
+		const aggregate = m.Contact.aggregate;
+		const matches = [];
+		m.Contact.aggregate = function (pipeline, ...rest) {
+			if (pipeline.some((stage) => stage.$unwind === "$tags")) matches.push(pipeline[0].$match);
+			return aggregate.call(this, pipeline, ...rest);
+		};
+		try {
+			assert.deepEqual((await api(user.key, "GET", `/contacts/tags?newsletter=${user.newsletterId}`)).body.tags, [
+				{ name: "vip", contacts: 2 },
+				{ name: "beta", contacts: 1 },
+			]);
+		} finally {
+			m.Contact.aggregate = aggregate;
+		}
+		assert.equal(matches.length, 1);
+		await m.Contact.init();
+		const plan = [await m.Contact.find(matches[0]).explain("executionStats")].flat()[0];
+		assert.equal(plan.executionStats.totalDocsExamined, 2, "only the tagged two, from the newsletter's tags index");
+	});
+
 	test("a field a segment uses can't be deleted; deleted, its values stay on contacts and come back with it", async () => {
 		const user = await customer("profile-fields@example.com");
 		await api(user.key, "POST", "/contacts/fields", { label: "Plan", type: "text" });

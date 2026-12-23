@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import mongoose from "mongoose";
-import { anonymous, as, catchNotFound, catchRedirect, form, platformEmails, signIn, startTestApp, withEnv } from "./helpers/app.mjs";
+import { anonymous, as, catchNotFound, catchRedirect, countCollectionScans, form, platformEmails, signIn, startTestApp, withEnv } from "./helpers/app.mjs";
 
 let app;
 let auth;
@@ -173,6 +173,17 @@ test("pages need a session, and open without a plan", async () => {
 	const { account } = await as(user, () => auth.requireAccount());
 	assert.equal(String(account._id), String(user.accountId));
 	assert.equal(account.subscriptionStatus, undefined);
+});
+
+test("a signed-in request finds its session, and a sign-in its user and code, from an index rather than every one", async () => {
+	const user = await signIn("indexed@example.com");
+	const collections = ["sessions", "users", "verifications"];
+	const scans = async () => Object.fromEntries(await Promise.all(collections.map(async (name) => [name, await countCollectionScans(name)])));
+	const before = await scans();
+	await as(user, () => auth.requireAccount());
+	await signIn("indexed@example.com");
+	const after = await scans();
+	assert.deepEqual(Object.fromEntries(collections.map((name) => [name, after[name] - before[name]])), { sessions: 0, users: 0, verifications: 0 });
 });
 
 test("signing out ends the session", async () => {

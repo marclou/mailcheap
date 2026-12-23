@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
 import mongoose from "mongoose";
-import { activate, as, callApi, catchNotFound, catchRedirect, form, platformEmails, signIn, startTestApp, withEnv } from "./helpers/app.mjs";
+import { activate, as, callApi, catchNotFound, catchRedirect, countCollectionScans, form, platformEmails, signIn, startTestApp, withEnv } from "./helpers/app.mjs";
 import { domainsWithoutMail } from "./stubs/mail-domains.mjs";
 
 // Olivia owns two newsletters and invites Mia as a member and Adam as an admin of the first one. They try everything the
@@ -69,6 +69,7 @@ before(async () => {
 		signin: await import("../app/signin/actions.js"),
 		selected: await import("../lib/selected-newsletter.js"),
 		teamLib: await import("../lib/team.js"),
+		teamAccess: await import("../lib/team-access.js"),
 		campaignPage: (await import("../app/(app)/campaigns/[id]/page.js")).default,
 		contactPage: (await import("../app/(app)/contacts/[id]/page.js")).default,
 		settingsPage: (await import("../app/(app)/newsletters/page.js")).default,
@@ -235,6 +236,14 @@ describe("a member", () => {
 		assert.equal(String(forged.selected._id), ids.first, "a cookie naming another newsletter opens theirs");
 		assert.equal(await as(mia, () => m.selected.saveSelectedNewsletter(ids.second)), null);
 		mia.jar.set("newsletter", ids.first);
+	});
+
+	test("finding the newsletters shared with them reads their memberships from an index, not every team's", async () => {
+		const scans = await countCollectionScans("teammembers");
+		assert.deepEqual((await as(mia, () => m.selected.getSelectedNewsletter())).newsletters.map(({ slug }) => slug), ["field-notes"]);
+		assert.equal(await m.teamAccess.hasMemberships(String(mia.userId)), true);
+		assert.equal(await m.teamAccess.hasMemberships(String(olly.userId)), false);
+		assert.equal((await countCollectionScans("teammembers")) - scans, 0);
 	});
 
 	test("writes drafts and adds contacts", async () => {

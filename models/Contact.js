@@ -106,7 +106,9 @@ const contactSchema = new mongoose.Schema(
 
 contactSchema.plugin(accountScoped);
 contactSchema.index({ newsletterId: 1, email: 1 }, { unique: true });
-contactSchema.index({ newsletterId: 1, status: 1, createdAt: -1 });
+// The account too, as every query of a customer's contacts names it: the list's count per status then reads only the
+// index, not every contact of the newsletter.
+contactSchema.index({ newsletterId: 1, status: 1, accountId: 1, createdAt: -1 });
 // Bounces and complaints change every contact with the address in the account.
 contactSchema.index({ accountId: 1, email: 1 });
 // The contacts list shows the newest subscribers first, with or without newsletter and status filters.
@@ -122,8 +124,8 @@ contactSchema.index({ newsletterId: 1, status: 1, lastOpenAt: -1 });
 contactSchema.index({ newsletterId: 1, status: 1, ...AUDIENCE_SORT });
 // A tag's contacts, newest first, for the list's tag filter and segments on tags, and the newsletter's tags.
 contactSchema.index({ newsletterId: 1, tags: 1, subscribedAt: -1, _id: -1 });
-// The same for a source, and the newsletter's sources.
-contactSchema.index({ newsletterId: 1, source: 1, subscribedAt: -1, _id: -1 });
+// The same for a source, and the newsletter's sources, which it counts from the index alone, the account in it too.
+contactSchema.index({ newsletterId: 1, source: 1, accountId: 1, subscribedAt: -1, _id: -1 });
 // The list cleanup totals in newsletter settings.
 contactSchema.index({ newsletterId: 1, lastChanceAt: 1 }, { partialFilterExpression: { lastChanceAt: { $exists: true } } });
 // The signup emails waiting for a newsletter's review, the oldest first (lib/signup-holds.js): few contacts have one.

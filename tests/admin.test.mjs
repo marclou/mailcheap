@@ -3,7 +3,7 @@ import { after, before, test } from "node:test";
 import mongoose from "mongoose";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { activate, as, catchNotFound, form, signIn, startTestApp, withEnv } from "./helpers/app.mjs";
+import { activate, as, catchNotFound, countDocsExamined, form, signIn, startTestApp, withEnv } from "./helpers/app.mjs";
 
 const DAY_MS = 86_400_000;
 
@@ -161,6 +161,34 @@ test("email stats count customers' emails of the last 30 days, never test emails
 	assert.equal(stats.days.length, 30);
 	assert.deepEqual(stats.days.at(-1), { day: now.toISOString().slice(0, 10), sent: 10 });
 	assert.equal(stats.days.reduce((sum, { sent }) => sum + sent, 0), 10);
+});
+
+test("email stats read a secondary, and count every email ever from the index alone", async () => {
+	const exec = mongoose.Query.prototype.exec;
+	const aggregateExec = mongoose.Aggregate.prototype.exec;
+	const reads = [];
+	const counts = [];
+	mongoose.Query.prototype.exec = async function (...args) {
+		const result = await exec.apply(this, args);
+		if (this.model?.modelName === "Message") {
+			reads.push(this.getOptions().readPreference?.mode);
+			counts.push(this.getFilter());
+		}
+		return result;
+	};
+	mongoose.Aggregate.prototype.exec = function (...args) {
+		if (this.model()?.modelName === "Message") reads.push(this.options.readPreference?.mode);
+		return aggregateExec.apply(this, args);
+	};
+	try {
+		assert.equal((await m.stats.getEmailStats({ now: new Date() })).total, 11);
+	} finally {
+		mongoose.Query.prototype.exec = exec;
+		mongoose.Aggregate.prototype.exec = aggregateExec;
+	}
+	assert.deepEqual(reads, ["secondaryPreferred", "secondaryPreferred", "secondaryPreferred"]);
+	const ever = counts.find(({ kind }) => kind === undefined);
+	assert.equal(await countDocsExamined("messages", [{ $match: ever }, { $group: { _id: 1, n: { $sum: 1 } } }]), 0);
 });
 
 test("recent campaigns are customers', upcoming first, with their owner and numbers; drafts and the admins' stay out", async () => {

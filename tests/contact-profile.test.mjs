@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
+import mongoose from "mongoose";
 import { renderIssueBody } from "../lib/archive-content.js";
 import {
 	checkFieldDefinition,
@@ -19,7 +20,8 @@ import { fillMergeTags, fillSampleName, fillSubject, findBrokenMergeTags, firstN
 import { getPresendChecks } from "../lib/presend-checks.js";
 import { checkSegmentRules, compileSegment, describeSegment } from "../lib/segments.js";
 import { buildRecipientEmail } from "../lib/sending-rules.js";
-import { activate, as, callApi, catchRedirect, form, signIn, startTestApp } from "./helpers/app.mjs";
+import { CONTACT_STATUSES } from "../models/Contact.js";
+import { activate, as, callApi, catchRedirect, countDocsExamined, form, signIn, startTestApp } from "./helpers/app.mjs";
 
 process.env.BETTER_AUTH_SECRET = "test-session-secret-with-at-least-32-characters";
 process.env.APP_URL = "https://mail.example.com";
@@ -369,6 +371,48 @@ describe("first names, tags and fields through the API", () => {
 		await m.Contact.init();
 		const plan = [await m.Contact.find(matches[0]).explain("executionStats")].flat()[0];
 		assert.equal(plan.executionStats.totalDocsExamined, 2, "only the tagged two, from the newsletter's tags index");
+	});
+
+	test("the list's count per status and the newsletter's sources read only its indexes, not its contacts", async () => {
+		const user = await customer("profile-counts@example.com");
+		const contact = (email, status, source) => ({ accountId: user.accountId, newsletterId: user.newsletterId, email, status, source, subscribedAt: new Date() });
+		await m.Contact.insertMany([
+			...Array.from({ length: 6 }, (_, index) => contact(`active${index}@example.com`, "active", "import")),
+			contact("left@example.com", "unsubscribed", "website"),
+			contact("pending@example.com", "pending", "website"),
+		]);
+		await m.Contact.init();
+
+		const exec = mongoose.Query.prototype.exec;
+		const aggregate = m.Contact.aggregate;
+		const counts = [];
+		const groups = [];
+		mongoose.Query.prototype.exec = async function (...args) {
+			const result = await exec.apply(this, args);
+			if (this.model?.modelName === "Contact" && this.op === "countDocuments") counts.push(this.getFilter());
+			return result;
+		};
+		m.Contact.aggregate = function (pipeline, ...rest) {
+			if (pipeline.some((stage) => stage.$group?._id === "$source")) groups.push(pipeline);
+			return aggregate.call(this, pipeline, ...rest);
+		};
+		try {
+			const listed = (await api(user.key, "GET", `/contacts?newsletter=${user.newsletterId}`)).body;
+			assert.deepEqual([listed.counts.active, listed.counts.unsubscribed, listed.counts.pending], [6, 1, 1]);
+			assert.deepEqual((await api(user.key, "GET", `/contacts/sources?newsletter=${user.newsletterId}`)).body.sources, [
+				{ name: "import", contacts: 6 },
+				{ name: "website", contacts: 2 },
+			]);
+		} finally {
+			mongoose.Query.prototype.exec = exec;
+			m.Contact.aggregate = aggregate;
+		}
+		assert.equal(counts.length, CONTACT_STATUSES.length);
+		assert.equal(groups.length, 1);
+		for (const filter of counts) {
+			assert.equal(await countDocsExamined("contacts", [{ $match: filter }, { $group: { _id: 1, n: { $sum: 1 } } }]), 0, JSON.stringify(filter.status));
+		}
+		assert.equal(await countDocsExamined("contacts", groups[0]), 0, "the sources");
 	});
 
 	test("a field a segment uses can't be deleted; deleted, its values stay on contacts and come back with it", async () => {

@@ -169,6 +169,18 @@ export async function startTestApp(env = {}) {
 	return { stop };
 }
 
+// How many times MongoDB read a whole collection to answer a query, since the test's server started.
+export async function countCollectionScans(name) {
+	const [stats] = await mongoose.connection.db.collection(name).aggregate([{ $collStats: { queryExecStats: {} } }]).toArray();
+	return stats.queryExecStats.collectionScans.total;
+}
+
+// The documents MongoDB reads to run a pipeline, not counting what an index answers alone.
+export async function countDocsExamined(name, pipeline) {
+	const plan = JSON.stringify(await mongoose.connection.db.collection(name).aggregate(pipeline).explain("executionStats"));
+	return [...plan.matchAll(/"totalDocsExamined":(\d+)/g)].reduce((sum, [, count]) => sum + Number(count), 0);
+}
+
 // Runs code with some environment variables changed, and puts them back after.
 export async function withEnv(values, run) {
 	const previous = Object.fromEntries(Object.keys(values).map((name) => [name, process.env[name]]));

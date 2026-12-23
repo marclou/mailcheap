@@ -9,6 +9,7 @@ import {
 	as,
 	callApi,
 	catchRedirect,
+	countCollectionScans,
 	form,
 	pointWebsiteDomain,
 	signIn,
@@ -173,6 +174,13 @@ describe("setting up", () => {
 		const email = await sendTest(user);
 		assert.match(email.html, /https:\/\/news\.site-owner\.dev\/c\//);
 		assert.match(email.headers["List-Unsubscribe"], /^<https:\/\/news\.site-owner\.dev\/api\/unsubscribe\?token=/);
+	});
+
+	test("a request on a website domain finds its newsletter from the index, not by reading every newsletter", async () => {
+		const scans = await countCollectionScans("newsletters");
+		assert.deepEqual(await m.hostRouting.resolveArchiveHost("news.site-owner.dev"), { isArchiveHost: true, slug: "site-notes" });
+		assert.deepEqual(await m.hostRouting.resolveArchiveHost("news.nobody-here.dev"), { isArchiveHost: true, slug: null });
+		assert.equal((await countCollectionScans("newsletters")) - scans, 0);
 	});
 
 	test("a CNAME left pointing at MailCheap isn't enough to claim someone's domain: each account needs its own TXT record", async () => {

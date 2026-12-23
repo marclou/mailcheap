@@ -33,4 +33,9 @@ teamMemberSchema.index({ accountId: 1, newsletterId: 1, createdAt: 1 });
 teamMemberSchema.index({ userId: 1 }, { partialFilterExpression: { userId: { $type: "objectId" } } });
 teamMemberSchema.index({ tokenHash: 1 }, { unique: true, partialFilterExpression: { tokenHash: { $type: "string" } } });
 
+// A user's memberships, for the userId index: MongoDB only uses a partial index for a query that states its filter.
+export function byUser(userId) {
+	return { $type: "objectId", $eq: new mongoose.Types.ObjectId(String(userId)) };
+}
+
 export default mongoose.models.TeamMember || mongoose.model("TeamMember", teamMemberSchema);

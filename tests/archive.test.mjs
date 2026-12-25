@@ -11,6 +11,7 @@ test("app-domain archive paths move to the newsletter's shared subdomain", () =>
 		["/archive/weekly/p/my-issue", "?ref=x", "https://weekly.mailcheapmail.com/p/my-issue?ref=x"],
 		["/archive/monthly/authors/jane-doe", "", "https://monthly.mailcheapmail.com/authors/jane-doe"],
 		["/archive/monthly/sitemap", "", "https://monthly.mailcheapmail.com/sitemap.xml"],
+		["/archive/monthly/rss", "?ref=x", "https://monthly.mailcheapmail.com/rss.xml?ref=x"],
 		["/archive/monthly/robots", "", "https://monthly.mailcheapmail.com/robots.txt"],
 	];
 	for (const [pathname, search, expected] of cases) assert.equal(getArchiveHostUrl(pathname, search, shared), expected, pathname);
@@ -41,6 +42,7 @@ test("archive links use the newsletter's host", () => {
 	assert.equal(own.host, "news.example.com");
 	assert.equal(own.index, "https://news.example.com/");
 	assert.equal(own.siteIndex, "https://news.example.com/");
+	assert.equal(own.rss, "https://news.example.com/rss.xml");
 	assert.equal(own.post("issue-1"), "https://news.example.com/p/issue-1");
 	assert.equal(own.absolutePost("issue-1"), "https://news.example.com/p/issue-1");
 	assert.equal(own.author("jane-doe"), "https://news.example.com/authors/jane-doe");
@@ -52,6 +54,7 @@ test("archive links use the newsletter's host", () => {
 	assert.equal(app.post("issue-2"), "/archive/monthly/p/issue-2");
 	assert.equal(app.author("jane-doe"), "/archive/monthly/authors/jane-doe");
 	assert.equal(app.siteIndex, "https://app.test/archive/monthly");
+	assert.equal(app.rss, "https://app.test/archive/monthly/rss");
 	assert.equal(app.absolutePost("issue-2"), "https://app.test/archive/monthly/p/issue-2", "emails need the full URL");
 	assert.equal(app.absoluteAuthor("jane-doe"), "https://app.test/archive/monthly/authors/jane-doe");
 });

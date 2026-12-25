@@ -2,6 +2,7 @@
 
 import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import { Check, ChevronDown, Plus, Search, Tag } from "lucide-react";
+import InputTags from "@/components/InputTags";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { MAX_TAG_LENGTH } from "@/lib/contact-fields";
 import { formatNumber } from "@/lib/format";
@@ -19,27 +20,9 @@ export default function PickerTag({ value, onChange, tags = [], onSearch, placeh
 	const [isOpen, setIsOpen] = useState(false);
 	const [search, setSearch] = useState("");
 	const [activeIndex, setActiveIndex] = useState(0);
-	const [remote, setRemote] = useState(null);
-	const searchServer = useEffectEvent((text) => onSearch(text));
-	const isRemote = Boolean(onSearch) && tags.length >= MAX_LISTED_TAGS;
-	const query = cleanSearch(search);
-	const found = isRemote && query ? (remote?.query === query ? remote.tags : filterTags(tags, query)) : filterTags(tags, query);
+	const { found, isLoading, query } = useTagSearch(tags, search, onSearch);
 	const options = listTagOptions(found, search);
-	const isLoading = isRemote && Boolean(query) && remote?.query !== query;
 	const active = options[activeIndex];
-
-	useEffect(() => {
-		if (!isRemote || !query) return;
-		let isCurrent = true;
-		const timer = setTimeout(async () => {
-			const result = await searchServer(query);
-			if (isCurrent) setRemote({ query, tags: result?.tags ?? [] });
-		}, SEARCH_DELAY_MS);
-		return () => {
-			isCurrent = false;
-			clearTimeout(timer);
-		};
-	}, [isRemote, query]);
 
 	useEffect(() => {
 		listRef.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" });
@@ -155,4 +138,45 @@ export default function PickerTag({ value, onChange, tags = [], onSearch, placeh
 			</PopoverContent>
 		</Popover>
 	);
+}
+
+// In a form with a Save button, the draft also holds the text that hasn't become a chip yet.
+export function PickerTagInline({ value, onChange, tags = [], onSearch, inputValue, ...props }) {
+	const { found } = useTagSearch(tags, inputValue, onSearch);
+	return (
+		<InputTags
+			{...props}
+			inputValue={inputValue}
+			value={value ? [value] : []}
+			onChange={(picked) => onChange(picked[0] ?? "")}
+			suggestions={found}
+			max={1}
+			label="Tag"
+			suggestionsLabel="Your tags"
+		/>
+	);
+}
+
+function useTagSearch(tags, search, onSearch) {
+	const [remote, setRemote] = useState(null);
+	const searchServer = useEffectEvent((text) => onSearch(text));
+	const isRemote = Boolean(onSearch) && tags.length >= MAX_LISTED_TAGS;
+	const query = cleanSearch(search);
+	const found = isRemote && query ? (remote?.query === query ? remote.tags : filterTags(tags, query)) : filterTags(tags, query);
+	const isLoading = isRemote && Boolean(query) && remote?.query !== query;
+
+	useEffect(() => {
+		if (!isRemote || !query) return;
+		let isCurrent = true;
+		const timer = setTimeout(async () => {
+			const result = await searchServer(query);
+			if (isCurrent) setRemote({ query, tags: result?.tags ?? [] });
+		}, SEARCH_DELAY_MS);
+		return () => {
+			isCurrent = false;
+			clearTimeout(timer);
+		};
+	}, [isRemote, query]);
+
+	return { found, isLoading, query };
 }

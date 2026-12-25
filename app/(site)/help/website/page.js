@@ -2,6 +2,7 @@ import Link from "next/link";
 import ArticleHelp from "@/components/ArticleHelp";
 import FigureHelp from "@/components/FigureHelp";
 import LinkApp from "@/components/LinkApp";
+import { RSS_ISSUE_LIMIT } from "@/lib/archive-issues";
 import { INDEXED_WEBSITE } from "@/lib/archive-seo";
 import { isBotIdEnabled } from "@/lib/bot-check";
 import { LIMITS, getArchiveCnameTarget, getSharedDomain, isCloud } from "@/lib/config";
@@ -153,6 +154,21 @@ export default function WebsitePage() {
 				their emails unless you put it on the web too. Its share picture comes from the page, never from an email-only section.
 			</p>
 
+			<h2 id="rss">RSS feed</h2>
+			<p>
+				Readers can follow your newsletter in an RSS reader as soon as your website goes live. Paste the website address into the
+				reader, or copy the RSS link at the bottom of any page. On a newsletter domain the link ends in <code>/rss.xml</code>.
+			</p>
+			<p>
+				The feed lists the {RSS_ISSUE_LIMIT} most recent issues on your home page, newest first. Each links to the full issue and
+				shows its web title, date and description when you have one. Following by RSS leaves the reader off your email list.
+			</p>
+			<FigureHelp
+				src="/help/website/rss.webp"
+				alt="The RSS link beside the copyright at the bottom of the Field notes website."
+				caption="Copy the RSS link into your feed reader"
+			/>
+
 			<h2 id="edit-page">Changing a page after it&apos;s out</h2>
 			<p>
 				Edit web page, at the top of a sent issue&apos;s page or in its <strong>⋯</strong> menu in your{" "}
@@ -180,7 +196,7 @@ export default function WebsitePage() {
 			<p>
 				Remove from website, in an issue&apos;s <strong>⋯</strong> menu on the <LinkApp href="/campaigns">Campaigns page</LinkApp>, on
 				its own page or in its web page&apos;s editor, takes it off your website: its page stops working, and it leaves the home
-				page and the sitemap. This can&apos;t be undone.
+				page, the sitemap and the RSS feed. RSS readers may keep copies they already downloaded. This can&apos;t be undone.
 			</p>
 			<p>
 				An issue you also sent by email stays in your campaigns with its report, as email only, and the Read online link in its
@@ -313,9 +329,15 @@ export default function WebsitePage() {
 				each page it should open on, like in your site&apos;s footer: popups and slide-ins only work with the script.
 			</p>
 			<p>
-				A form&apos;s tag goes to everyone who signs up with it, like <code>blog</code> or <code>guide</code>, so a{" "}
-				<Link href={getHelpHref("contacts", "segments")}>segment</Link> can pick them. Its name is for you: readers never see it.
+				In <strong>Tag</strong>, start typing to find a tag your contacts already have, or type a new one and click Save.
+				Everyone who signs up with this form gets the tag, so you can group them in a{" "}
+				<Link href={getHelpHref("contacts", "segments")}>segment</Link>. Leave it empty to skip tagging. Readers never see the form&apos;s name.
 			</p>
+			<FigureHelp
+				src="/help/website/form-tag.webp"
+				alt="The Tag field on a signup form shows matching tags under Your tags, with the number of contacts who have each one."
+				caption="Finding a tag for new signups"
+			/>
 			<p>
 				The card&apos;s headline and line of text start as
 				your newsletter&apos;s name and description, and follow them until you write your own. Clear one to hide it. Turn on First

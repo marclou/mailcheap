@@ -39,6 +39,15 @@ test("issues point search engines at the archive's domain", () => {
 	assert.deepEqual(metadata.icons, { icon: "/logos/field-notes.webp" });
 });
 
+test("the home, issue and author pages advertise the same feed alongside their canonical URLs", () => {
+	const feed = (site) => [getHomeSeo(site, APP), getIssueSeo(site, issue, APP), getAuthorSeo(site, APP)]
+		.map(({ metadata }) => metadata.alternates.types["application/rss+xml"]);
+	assert.deepEqual(feed(newsletter), Array(3).fill(`${APP}/archive/field-notes/rss`));
+	process.env.SHARED_DOMAIN = "shared.example.com";
+	assert.deepEqual(feed(newsletter), Array(3).fill("https://field-notes.shared.example.com/rss.xml"));
+	assert.deepEqual(feed({ ...newsletter, archiveHost: "news.example.com" }), Array(3).fill("https://news.example.com/rss.xml"));
+});
+
 test("share images are the issue's own picture, or a generated card", () => {
 	assert.deepEqual(getShareImage(newsletter, issue, APP), {
 		url: "https://images.example.com/thumb.png",

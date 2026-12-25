@@ -303,6 +303,36 @@ describe("signups from forms on other sites", () => {
 		assert.match(html, /For the AI agent that builds your site, like Cursor, Claude Code, Codex or Lovable/);
 	});
 
+	test("a second signup form offers tags from its newsletter's contacts alone", async () => {
+		const user = await customer("embed-tags@example.com");
+		const { accountId, newsletterId } = user;
+		const path = await as(user, () => catchRedirect(m.newsletters.createSignupForm(newsletterId)));
+		const formId = path.split("/").at(-1);
+		await m.Contact.create([
+			{ accountId, newsletterId, email: "one@example.com", tags: ["blog"] },
+			{ accountId, newsletterId, email: "two@example.com", tags: ["blog"] },
+			{ accountId, newsletterId: NEWSLETTER_ID, email: "three@example.com", tags: ["other-list"] },
+		]);
+
+		const page = await as(user, () => m.formPage.default({ params: Promise.resolve({ formId }) }));
+		const html = renderToStaticMarkup(createElement(m.TooltipProvider, null, page));
+		assert.match(html, /role="combobox"[^>]*placeholder="Optional"[^>]*aria-label="Tag"/);
+		assert.match(html, /role="option"[^>]*title="2 contacts"[^>]*>.*>blog</);
+		assert.doesNotMatch(html, /other-list/);
+	});
+
+	test("the save bar and submission see the same tag before and after Enter", async () => {
+		const { toSignupFormInput } = await import("../components/FormEmbed.jsx");
+		const newsletter = { name: "Field notes" };
+		const draft = { ...toSignupFormSettings({}), headline: newsletter.name, subheadline: "", tag: "", tagText: "" };
+		const input = (changes) => toSignupFormInput({ ...draft, ...changes }, newsletter);
+		assert.equal(input().tag, null);
+		assert.deepEqual(input({ tagText: "   " }), input());
+		const typed = input({ tagText: "  Blog   Readers " });
+		assert.equal(typed.tag, "blog readers");
+		assert.deepEqual(typed, input({ tag: "blog readers" }));
+	});
+
 	test("the framed form answers in JSON, follows confirmed opt-in and sends the confirmation email", async () => {
 		const user = await customer("embed-framed@example.com", { requireConfirmation: "on" });
 		const response = await post(user.newsletterId, { email: "framed@example.org", token: token(user.newsletterId, "https://site.example") });

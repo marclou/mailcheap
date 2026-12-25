@@ -108,6 +108,7 @@ export async function proxy(request) {
 		if (!archiveSlug) return new NextResponse("Not found", { status: 404 });
 		if (pathname === "/") return rewriteTo(request, `/archive/${archiveSlug}`);
 		if (pathname === "/sitemap.xml") return rewriteTo(request, `/archive/${archiveSlug}/sitemap`);
+		if (pathname === "/rss.xml" || pathname === "/feed.xml") return rewriteTo(request, `/archive/${archiveSlug}/rss`);
 		if (pathname === "/robots.txt") return rewriteTo(request, `/archive/${archiveSlug}/robots`);
 		const issueSlug = ISSUE_PATH_PATTERN.exec(pathname)?.[1];
 		if (issueSlug) return rewriteTo(request, `/archive/${archiveSlug}/p/${issueSlug}`);

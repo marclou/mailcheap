@@ -3,13 +3,14 @@ import { after, before, describe, test } from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createConfirmToken } from "../lib/confirmation.js";
+import { RSS_ISSUE_LIMIT } from "../lib/archive-issues.js";
 import { INDEXED_WEBSITE } from "../lib/archive-seo.js";
 import { getNewsletterDraft } from "../lib/newsletter-form.js";
 import { READER_TEXT_DEFAULTS, READER_TEXT_LIMITS, fillReaders, getReaderTexts, joinSentences } from "../lib/reader-texts.js";
 import { getSignupForm } from "../lib/signup-form.js";
 import { renderDonePage, renderFormPage } from "../lib/signup-form-page.js";
 import { createUnsubscribeToken } from "../lib/unsubscribe.js";
-import { activate, addAuthor, anonymous, as, callApi, catchNotFound, catchRedirect, confirmFromPage, form, signIn, signupForm, startTestApp } from "./helpers/app.mjs";
+import { activate, addAuthor, anonymous, as, callApi, catchNotFound, catchRedirect, confirmFromPage, form, signIn, signupForm, startTestApp, withEnv } from "./helpers/app.mjs";
 import { revalidatedPaths } from "./stubs/next-cache.mjs";
 import { runWithRequest } from "./stubs/next-headers.mjs";
 import { flushAfter } from "./stubs/next-server.mjs";
@@ -19,8 +20,8 @@ import { flushAfter } from "./stubs/next-server.mjs";
 // and the confirm and unsubscribe links keep working there. The first send puts it online. Newsletters saved before
 // keep their setting.
 const SHARED_DOMAIN = "mailcheapmail.com";
-const HIDDEN = { home: false, issue: false, sitemap: 404, robots: 404 };
-const LIVE = { home: true, issue: true, sitemap: 200, robots: 200 };
+const HIDDEN = { home: false, issue: false, sitemap: 404, robots: 404, rss: 404 };
+const LIVE = { home: true, issue: true, sitemap: 200, robots: 200, rss: 200 };
 let app;
 let m;
 
@@ -85,6 +86,7 @@ async function visitWebsite(slug, post) {
 		issue: !(await catchNotFound(m.issuePage(params({ post })))),
 		sitemap: (await get(m.sitemapRoute, "sitemap")).status,
 		robots: (await get(m.robotsRoute, "robots")).status,
+		rss: (await get(m.rssRoute, "rss")).status,
 	};
 }
 
@@ -165,6 +167,8 @@ before(async () => {
 		archiveData: await import("../lib/archive-data.js"),
 		issuePage: (await import("../app/archive/[slug]/p/[post]/page.js")).default,
 		sitemapRoute: await import("../app/archive/[slug]/sitemap/route.js"),
+		rssRoute: await import("../app/archive/[slug]/rss/route.js"),
+		FooterArchive: (await import("../components/FooterArchive.jsx")).default,
 		robotsRoute: await import("../app/archive/[slug]/robots/route.js"),
 		confirmPage: (await import("../app/confirm/page.js")).default,
 		unsubscribeRoute: await import("../app/api/unsubscribe/route.js"),
@@ -262,6 +266,99 @@ describe("the first issue", () => {
 		assert.match(await renderSettings(user, m.settingsOverview), new RegExp(`Live · live-notes\\.${SHARED_DOMAIN.replaceAll(".", "\\.")}<`));
 		const pending = await m.Contact.create({ accountId: user.accountId, newsletterId: newsletter.id, email: "later@example.org", status: "pending" });
 		assert.equal(await confirmPageArchiveUrl(createConfirmToken({ contactId: pending._id, newsletterId: newsletter.id })), `${address}/`);
+	});
+});
+
+describe("RSS", () => {
+	function feed(slug, ip = "192.0.2.1") {
+		const request = new Request("https://example.com/feed.xml", { headers: { "x-forwarded-for": ip } });
+		return m.rssRoute.GET(request, { params: Promise.resolve({ slug }) });
+	}
+
+	test("both paths lead to one feed on either host, with the public page's words and a stable ID", async () => {
+		const { accountId } = await customer("rss-owner@example.com");
+		const slug = "rss-notes";
+		const site = await m.Newsletter.create({ accountId, slug, name: "News & notes", fromEmail: "notes@example.com", archiveEnabled: true });
+		const startedAt = new Date("2026-03-01T10:00:00Z");
+		const issue = await m.Campaign.create({
+			accountId, newsletterId: site._id, archiveSlug: "rss-first", status: "sending", startedAt,
+			internalName: "Private label", subject: "Inbox title", previewText: "Inbox preview", html: "<p>Body</p>",
+			web: { title: "Hi {{first_name|there}} & <friends>\u0001 🌱", description: "<img src=x> A & B ]]>", editedAt: new Date() },
+		});
+		const response = await feed(slug);
+		assert.equal(response.status, 200);
+		assert.equal(response.headers.get("content-type"), "application/rss+xml; charset=utf-8");
+		assert.match(response.headers.get("cache-control"), /s-maxage=300/);
+		assert.equal(response.headers.get("x-robots-tag"), "noindex");
+		const xml = await response.text();
+		assert.ok(xml.startsWith('<?xml version="1.0" encoding="UTF-8"?>\n<rss version="2.0"'));
+		assert.ok(xml.includes("<description>News &amp; notes</description>"));
+		assert.ok(xml.includes(`<atom:link href="https://${slug}.${SHARED_DOMAIN}/rss.xml" rel="self"`));
+		assert.ok(xml.includes("<title>Hi there &amp; &lt;friends&gt; 🌱</title>"));
+		assert.ok(xml.includes("<description>&amp;lt;img src=x&amp;gt; A &amp;amp; B ]]&amp;gt;</description>"));
+		assert.ok(xml.includes(`<pubDate>${startedAt.toUTCString()}</pubDate>`));
+		assert.doesNotMatch(xml, /Private label|Inbox|Body|<img|notes@example|\{\{/);
+		const guid = `<guid isPermaLink="false">mailcheap:${issue._id}</guid>`;
+		assert.ok(xml.includes(guid));
+
+		const own = "news.rss.example.com";
+		await m.Newsletter.updateOne({ accountId, _id: site._id }, { $set: { archiveHost: own } });
+		await m.Campaign.updateOne({ accountId, _id: issue._id }, { $set: { archiveSlug: "rss-renamed" } });
+		for (const host of [own, `${slug}.${SHARED_DOMAIN}`]) {
+			for (const path of ["/rss.xml", "/feed.xml"]) {
+				const result = await m.proxy(new m.NextRequest(`https://${host}${path}`, { headers: { host } }));
+				assert.equal(new URL(result.headers.get("x-middleware-rewrite")).pathname, `/archive/${slug}/rss`);
+			}
+		}
+		const moved = await (await feed(slug)).text();
+		assert.ok(moved.includes(guid));
+		assert.ok(moved.includes(`<link>https://${own}/p/rss-renamed</link>`));
+		assert.ok(moved.includes(`href="https://${own}/rss.xml"`));
+		const footer = renderToStaticMarkup(createElement(m.FooterArchive, await findInLayout(slug, m.FooterArchive)));
+		assert.ok(footer.includes(`href="https://${own}/rss.xml"`));
+		await m.Account.updateOne({ _id: accountId }, { $set: { subscriptionStatus: "canceled" } });
+		assert.equal((await feed(slug)).status, 404);
+	});
+
+	test("only the latest listed issues appear, in order, even on a self-hosted site without a domain", async () => {
+		const { accountId } = await customer("rss-listed@example.com");
+		const slug = "rss-listed";
+		const site = await m.Newsletter.create({ accountId, slug, name: "Listed", fromEmail: "listed@example.com", archiveEnabled: true });
+		const scope = { accountId, newsletterId: site._id };
+		const hidden = [
+			{ status: "draft" }, { status: "scheduled" }, { publishTo: "email" },
+			{ status: "paused", pauseCode: "content_review" }, { status: "paused", pauseCode: "content_rejected" },
+			{ status: "paused", pauseCode: "sender_review" }, { archiveListed: false },
+		];
+		await m.Campaign.insertMany(hidden.map((fields, i) => ({
+			...scope, status: "sent", archiveSlug: `rss-hidden-${i}`, subject: "Hidden", ...fields,
+		})));
+		const empty = await feed(slug);
+		assert.equal(empty.status, 200, "an unlisted issue puts the website online");
+		assert.doesNotMatch(await empty.text(), /<item>/);
+		const issues = Array.from({ length: RSS_ISSUE_LIMIT + 1 }, (_, i) => ({
+			...scope, status: "sent", publishTo: "web", archiveSlug: `rss-listed-${i}`, subject: `Issue ${i}`,
+			archivePinned: i === 0, sentAt: new Date(Date.UTC(2026, 0, i + 1)),
+		}));
+		await m.Campaign.insertMany(issues);
+		await withEnv({ MAILCHEAP_CLOUD: "false", SHARED_DOMAIN: "" }, async () => {
+			const xml = await (await feed(slug)).text();
+			assert.ok(xml.includes(`<link>http://localhost:3000/archive/${slug}</link>`));
+			assert.ok(xml.includes(`href="http://localhost:3000/archive/${slug}/rss"`));
+			const links = Array.from(xml.matchAll(/<item>\s*<title>[^<]+<\/title>\s*<link>([^<]+)<\/link>/g), (match) => match[1]);
+			assert.deepEqual(links, issues.slice(1).reverse().map(({ archiveSlug }) => `http://localhost:3000/archive/${slug}/p/${archiveSlug}`));
+		});
+		await m.Newsletter.updateOne({ accountId, _id: site._id }, { $set: { archiveEnabled: false } });
+		assert.equal((await feed(slug)).status, 404);
+	});
+
+	test("repeated requests from one address get an uncached retry response", async () => {
+		const request = () => feed("invalid_slug", "192.0.2.2");
+		for (let i = 0; i < 120; i++) assert.equal((await request()).status, 404);
+		const limited = await request();
+		assert.equal(limited.status, 429);
+		assert.equal(limited.headers.get("cache-control"), "no-store");
+		assert.equal(limited.headers.get("retry-after"), "60");
 	});
 });
 

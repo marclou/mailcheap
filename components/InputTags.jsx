@@ -9,9 +9,13 @@ import { cn } from "@/lib/utils";
 // Tags as chips: Enter, a comma or Tab adds what's typed, Backspace in the empty field takes the last one off. Under it,
 // the tags the newsletter's contacts already have: a click adds one, and so do the arrow keys then Enter.
 // suggestions: [{ name, contacts }], the most used first.
+// A form that can save before blur or Enter controls the text too, with inputValue and onInputChange.
 export default function InputTags({
+	id,
 	value,
 	onChange,
+	inputValue,
+	onInputChange,
 	suggestions = [],
 	maxSuggestions = 12,
 	max = MAX_TAGS,
@@ -21,10 +25,14 @@ export default function InputTags({
 	autoFocus,
 }) {
 	const listId = useId();
-	const [text, setText] = useState("");
+	const [ownText, setOwnText] = useState("");
+	const text = inputValue ?? ownText;
+	const setText = onInputChange ?? setOwnText;
 	const [activeIndex, setActiveIndex] = useState(-1);
 	const isFull = value.length >= max;
-	const shown = isFull ? [] : pickSuggestions(suggestions, value, text).slice(0, maxSuggestions);
+	// The single-tag picker supplies its matches, including the exact tag so it can still be clicked.
+	const choices = max === 1 ? suggestions : pickSuggestions(suggestions, value, text);
+	const shown = isFull ? [] : choices.slice(0, maxSuggestions);
 	const active = shown[activeIndex];
 
 	// Several at once when a comma splits what's typed or pasted.
@@ -83,6 +91,7 @@ export default function InputTags({
 					</span>
 				))}
 				<input
+					id={id}
 					role="combobox"
 					aria-expanded={shown.length > 0}
 					aria-controls={shown.length > 0 ? listId : undefined}

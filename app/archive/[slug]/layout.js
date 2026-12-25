@@ -17,7 +17,7 @@ export default async function ArchiveLayout({ children, params }) {
 	if (!newsletter) notFound();
 
 	const readers = await countReaders(newsletter);
-	const { index, host } = getArchiveUrls(newsletter);
+	const { index, host, rss } = getArchiveUrls(newsletter);
 	const domains = { sharedDomain: getSharedDomain(), appHost: getAppHost() };
 	const analytics = getWebsiteAnalytics(newsletter, { host, ...domains });
 	const ownDomain = getOwnDomain(newsletter, domains);
@@ -32,7 +32,7 @@ export default async function ArchiveLayout({ children, params }) {
 			<div className="flex min-h-dvh flex-col">
 				<HeaderArchive newsletter={newsletter} indexHref={index} />
 				<main className="flex-1">{children}</main>
-				<FooterArchive newsletter={newsletter} indexHref={index} />
+				<FooterArchive newsletter={newsletter} indexHref={index} rssHref={rss} />
 			</div>
 		</ProviderSubscribe>
 	);

@@ -1,3 +1,4 @@
+import { Rss } from "lucide-react";
 import AvatarNewsletter from "@/components/AvatarNewsletter";
 import BadgeDate from "@/components/BadgeDate";
 import LinksSocial from "@/components/LinksSocial";
@@ -83,9 +84,13 @@ export default function PreviewWebsite({ theme, mode, newsletter, draft, view = 
 					</div>
 					<LinksSocial links={draft.socialLinks} className="-ml-2.5 @lg:-mr-2.5 @lg:ml-0" />
 				</div>
-				<p className="px-5 pb-8 text-xs text-muted-foreground tabular-nums">
-					© {new Date().getFullYear()} {newsletter.name}
-				</p>
+				<div className="flex flex-wrap items-center gap-x-4 px-5 pb-8 text-xs text-muted-foreground">
+					<p className="tabular-nums">© {new Date().getFullYear()} {newsletter.name}</p>
+					<span className="inline-flex items-center gap-1.5 font-medium">
+						<Rss className="size-3.5" aria-hidden="true" />
+						RSS
+					</span>
+				</div>
 			</footer>
 		</ScopeTheme>
 	);

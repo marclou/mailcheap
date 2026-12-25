@@ -1,8 +1,9 @@
 "use client";
 
-import { useDeferredValue, useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { useDeferredValue, useEffect, useId, useMemo, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { Loader2, Trash2 } from "lucide-react";
+import { searchTags } from "@/app/(app)/automations/actions";
 import { deleteSignupForm, saveSignupFormDesign } from "@/app/(app)/newsletters/actions";
 import BarSave from "@/components/BarSave";
 import BlockCode from "@/components/BlockCode";
@@ -10,6 +11,7 @@ import BlockPrompt from "@/components/BlockPrompt";
 import { Segmented } from "@/components/FieldsTheme";
 import { Field, Section } from "@/components/FormNewsletter";
 import LinkHelp from "@/components/LinkHelp";
+import { PickerTagInline } from "@/components/PickerTag";
 import { Button } from "@/components/ui/button";
 import {
 	Dialog,
@@ -25,7 +27,7 @@ import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
-import { MAX_TAG_LENGTH } from "@/lib/contact-fields";
+import { cleanTag } from "@/lib/contact-fields";
 import { firstNameTag } from "@/lib/merge-tags";
 import { FORM_SECTION, getSectionPath } from "@/lib/newsletter-sections";
 import {
@@ -48,14 +50,16 @@ import { cn } from "@/lib/utils";
 // A signup form's page: the form owners paste on their own site (lib/signup-form.js), previewed in its frame as a
 // reader sees it, where and when it shows, its text and tag, and the code to paste. Saved with the bar like the other
 // settings. form: from getSignupForm, with the switch and the sites every form follows, which the forms list sets.
-export default function FormEmbed({ newsletter, form, appUrl }) {
+export default function FormEmbed({ newsletter, form, tags, appUrl }) {
+	const tagId = useId();
 	const paywall = usePaywall();
 	const hasPlan = paywall?.hasPlan ?? true;
 	const [saved, setSaved] = useState(() => toDraft(form, newsletter));
 	const [draft, setDraft] = useState(saved);
 	const [savedAt, setSavedAt] = useState(null);
 	const [isSaving, startSaving] = useTransition();
-	const settings = { ...toSignupFormDesign(toInput(draft, newsletter)), enabled: form.enabled, allowedDomains: form.allowedDomains };
+	const input = toSignupFormInput(draft, newsletter);
+	const settings = { ...toSignupFormDesign(input), enabled: form.enabled, allowedDomains: form.allowedDomains };
 	const code = getEmbedCode({ appUrl, formId: form.id, settings, theme: newsletter.theme, newsletter });
 	const prompt = getAgentPrompt({ appUrl, formId: form.id, newsletter, settings, code, isOn: form.enabled, hasPlan });
 	const isFloating = isFloatingForm(settings);
@@ -67,7 +71,7 @@ export default function FormEmbed({ newsletter, form, appUrl }) {
 	function save(event) {
 		event.preventDefault();
 		startSaving(async () => {
-			const result = await saveSignupFormDesign(newsletter._id, form.id, toInput(draft, newsletter));
+			const result = await saveSignupFormDesign(newsletter._id, form.id, input);
 			if (result?.error) return void toast.error(result.error);
 			const next = toDraft(result.form, newsletter);
 			setSaved(next);
@@ -122,8 +126,17 @@ export default function FormEmbed({ newsletter, form, appUrl }) {
 						</span>
 					</Field>
 				)}
-				<Field label="Tag">
-					<Input value={draft.tag} maxLength={MAX_TAG_LENGTH} placeholder="Optional" onChange={(event) => set("tag", event.target.value)} />
+				<Field label="Tag" htmlFor={tagId}>
+					<PickerTagInline
+						id={tagId}
+						value={draft.tag}
+						onChange={(tag) => set("tag", tag)}
+						inputValue={draft.tagText}
+						onInputChange={(text) => set("tagText", text)}
+						tags={tags}
+						onSearch={(search) => searchTags(newsletter._id, search)}
+						placeholder="Optional"
+					/>
 				</Field>
 			</Section>
 			<Section title="Preview" stagger={2}>
@@ -192,7 +205,7 @@ export default function FormEmbed({ newsletter, form, appUrl }) {
 				</div>
 			)}
 			<BarSave
-				isDirty={JSON.stringify(toInput(draft, newsletter)) !== JSON.stringify(toInput(saved, newsletter))}
+				isDirty={JSON.stringify(input) !== JSON.stringify(toSignupFormInput(saved, newsletter))}
 				isSaving={isSaving}
 				savedAt={savedAt}
 				onDiscard={discard}
@@ -365,11 +378,11 @@ function CodeSignupForm({ code, prompt, isFloating }) {
 // The headline's fields start from what the card shows, so the newsletter's name and description are there to edit.
 function toDraft(form, newsletter) {
 	const settings = toSignupFormDesign(form);
-	return { ...settings, ...getSignupFormHeading(settings, newsletter), tag: settings.tag ?? "" };
+	return { ...settings, ...getSignupFormHeading(settings, newsletter), tag: settings.tag ?? "", tagText: "" };
 }
 
 // Left as the newsletter's name or description, the headline keeps following them, through a rename too.
-function toInput(draft, newsletter) {
+export function toSignupFormInput(draft, newsletter) {
 	const headline = draft.headline.trim();
 	const subheadline = draft.subheadline.trim();
 	return {
@@ -382,7 +395,7 @@ function toInput(draft, newsletter) {
 		askFirstName: draft.askFirstName,
 		buttonText: draft.buttonText.trim(),
 		placeholder: draft.placeholder.trim(),
-		tag: draft.tag.trim() || null,
+		tag: cleanTag(draft.tag || draft.tagText),
 	};
 }
 

@@ -6,15 +6,17 @@ import { ScopeTheme } from "@/components/PreviewTheme";
 import { CardConfirmEmail, StatusSubscribed } from "@/components/StatusSubscribe";
 import { getReaderTexts, getTextUnderForm, hasPendingHint } from "@/lib/reader-texts";
 import { cn } from "@/lib/utils";
+import { readWebsiteFirstName } from "@/lib/website-signup";
 
 // The Website editor's preview of the website's home page (app/archive/[slug]), with the draft's description, social
-// links and signup texts before they're saved, in the site's own blocks and order: header, hero, issues, footer. Its
+// links, signup texts and first name field before they're saved, in the site's own blocks and order: header, hero, issues, footer. Its
 // layout follows the preview's width, as the site's follows the screen's. view: the signup form (home), what it turns
 // into once someone signs up (subscribed) or while they still have to confirm (pending). readers: shown from
 // MIN_READERS_SHOWN, as on the site. issues: the latest ones the site lists, each with its picture in light and dark;
 // without any, samples. mode: light or dark, as theme's appearance or the editor's picker gives it.
 export default function PreviewWebsite({ theme, mode, newsletter, draft, view = "home", readers = 0, issues = [] }) {
 	const texts = getReaderTexts(draft.texts);
+	const asksFirstName = readWebsiteFirstName(draft) !== "off";
 	const description = draft.description.trim();
 	const [latest, ...rest] = issues.length > 0 ? issues : SAMPLE_ISSUES;
 	const shownMode = mode ?? theme.mode;
@@ -43,9 +45,16 @@ export default function PreviewWebsite({ theme, mode, newsletter, draft, view = 
 						) : view === "pending" ? (
 							<CardConfirmEmail email="you@example.com" texts={texts} hasHint={hasPendingHint(draft.texts)} />
 						) : (
-							<div className="flex items-center gap-1.5 rounded-xl bg-background p-1.5 shadow-border">
-								<span className="min-w-0 flex-1 truncate px-2.5 text-left text-sm text-muted-foreground">you@example.com</span>
-								<ButtonMock className="h-8 min-w-20 px-4 text-sm">{texts.subscribe}</ButtonMock>
+							<div className="flex flex-col gap-2">
+								{asksFirstName && (
+									<div className="flex h-11 items-center rounded-xl bg-background p-1.5 shadow-border">
+										<span className="min-w-0 flex-1 truncate px-2.5 text-left text-sm text-muted-foreground">{texts.firstName}</span>
+									</div>
+								)}
+								<div className="flex items-center gap-1.5 rounded-xl bg-background p-1.5 shadow-border">
+									<span className="min-w-0 flex-1 truncate px-2.5 text-left text-sm text-muted-foreground">you@example.com</span>
+									<ButtonMock className="h-8 min-w-20 px-4 text-sm">{texts.subscribe}</ButtonMock>
+								</div>
 							</div>
 						)}
 					</div>

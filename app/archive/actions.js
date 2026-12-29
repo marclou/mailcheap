@@ -5,6 +5,7 @@ import { after } from "next/server";
 import { sendAlert } from "@/lib/alerts";
 import { readBotCheck } from "@/lib/bot-check";
 import { isSendingEnabled } from "@/lib/config";
+import { cleanFirstName } from "@/lib/contact-fields";
 import { getSignupProblem, upsertContact } from "@/lib/contacts";
 import { readCountry } from "@/lib/countries";
 import { connectDb } from "@/lib/db";
@@ -18,6 +19,7 @@ import { MAX_FORM_AGE_MS, MIN_FILL_MS, createSubscribeToken, readSubscribeToken 
 import { queueSignupEmail } from "@/lib/signup-holds";
 import { getSignupInboxProblem, markFormSignup } from "@/lib/signups";
 import { normalizeEmail } from "@/lib/validation";
+import { readWebsiteFirstName } from "@/lib/website-signup";
 
 const PER_IP = { name: "subscribe-ip", limit: 5, window: "10 m" };
 // The form asks for a token each time someone starts filling it in, so a visitor asks for a few at most.
@@ -68,6 +70,10 @@ export async function subscribe(_state, formData) {
 	const found = await findSignupNewsletterWithScale({ slug, archiveEnabled: true });
 	if (!found) return { error: NOT_TAKING_SIGNUPS };
 	const { newsletter, signupScale } = found;
+	// Only a form that showed the field can miss it: a page opened before its owner asked for names still signs people up.
+	const asksFirstName = readWebsiteFirstName(newsletter);
+	const firstName = asksFirstName === "off" ? "" : cleanFirstName(formData.get("firstName"));
+	if (asksFirstName === "required" && !firstName && formData.has("firstName")) return { error: "Enter your first name" };
 
 	const perNewsletter = { ...PER_NEWSLETTER, limit: PER_NEWSLETTER.limit * signupScale };
 	if (await isRateLimited({ ...perNewsletter, key: newsletter.slug })) {
@@ -91,6 +97,7 @@ export async function subscribe(_state, formData) {
 		email,
 		source: "website",
 		resubscribe: true,
+		profile: { ...(firstName && { firstName }) },
 		country: readCountry(requestHeaders),
 	});
 	const contact = created ? await markFormSignup(newsletter, upserted) : upserted;

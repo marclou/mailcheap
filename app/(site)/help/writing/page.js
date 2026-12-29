@@ -432,7 +432,8 @@ export default function WritingPage() {
 				caption="A test email, sent as one of your contacts"
 			/>
 			<p>
-				Nobody else gets it, and its unsubscribe link unsubscribes nobody. Every test is checked like a send: content that can&apos;t go
+				Nobody else gets it, and its unsubscribe link unsubscribes nobody. Its Read online link opens the issue&apos;s page once
+				the issue is on your website; until then, it says the page isn&apos;t online yet. Every test is checked like a send: content that can&apos;t go
 				out is refused. Until MailCheap has <Link href={getHelpHref("sending", "newsletter-review")}>approved who sends your newsletter</Link>,
 				tests go only to your own email and to people who joined its <Link href={getHelpHref("team")}>team</Link>. Without a plan you can
 				send {TESTS_PER_FREE_ACCOUNT_PER_DAY} a day

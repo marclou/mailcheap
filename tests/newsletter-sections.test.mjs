@@ -32,6 +32,8 @@ function fullForm(section) {
 		metaPixel: " 123456789012345 ",
 		customCode: '<script async src="https://static.example.com/101234567.js"></script>\n',
 		"texts.subscribe": " Suscribirme ",
+		"texts.firstName": "Nombre",
+		websiteFirstName: "optional",
 		"texts.join": "",
 		"texts.free": "",
 		"texts.subscribed": "¡Ya estás dentro!",
@@ -82,6 +84,7 @@ test("a section's page sends its own fields only, so saving it leaves the other 
 		socialLinks: ["https://x.com/jane", "https://youtube.com/@jane"],
 		texts: {
 			subscribe: "Suscribirme",
+			firstName: "Nombre",
 			join: null,
 			free: null,
 			subscribed: "¡Ya estás dentro!",
@@ -89,6 +92,7 @@ test("a section's page sends its own fields only, so saving it leaves the other 
 			pending: null,
 			pendingText: null,
 		},
+		websiteFirstName: "optional",
 	});
 	assert.deepEqual(readSettingsForm(fullForm("website-settings")), {
 		archiveEnabled: true,

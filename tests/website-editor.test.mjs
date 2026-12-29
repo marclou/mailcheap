@@ -148,6 +148,13 @@ describe("the Website editor", () => {
 });
 
 describe("the preview", () => {
+	test("shows the first name field once the website asks for one", () => {
+		assert.doesNotMatch(preview({}), /First name/);
+		assert.doesNotMatch(preview({ draft: { websiteFirstName: "off", texts: { firstName: "Prénom" } } }), /Prénom/);
+		assert.match(preview({ draft: { websiteFirstName: "optional" } }), /First name<\/span>.*you@example\.com/);
+		assert.match(preview({ draft: { websiteFirstName: "required", texts: { firstName: "Prénom" } } }), /Prénom/);
+	});
+
 	test("shows the draft as the website would: its description, social links and signup texts", () => {
 		const html = preview({
 			draft: {

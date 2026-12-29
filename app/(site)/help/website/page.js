@@ -251,6 +251,10 @@ export default function WebsitePage() {
 					its own, on its page in <LinkApp href="/newsletters/form">Signup forms</LinkApp>.
 				</li>
 				<li>
+					<strong>First name</strong>: the first name field, when your website asks for one.{" "}
+					<a href="#first-name">Asking for first names</a>
+				</li>
+				<li>
 					<strong>Reader count</strong>: under the home page&apos;s form and at the top of the popup, once you have{" "}
 					{formatNumber(MIN_READERS_SHOWN)} readers. <code>{READERS_TAG}</code> becomes their number, as in &ldquo;
 					{READER_TEXT_DEFAULTS.join}&rdquo;.
@@ -276,6 +280,24 @@ export default function WebsitePage() {
 				An empty field keeps MailCheap&apos;s text, which it shows in grey. The confirmation and welcome emails are yours to write
 				too, in <LinkApp href="/newsletters/signups">Confirm signups</LinkApp> and{" "}
 				<LinkApp href="/newsletters/welcome">Welcome email</LinkApp>. AI assistants and the API set the texts with update_newsletter.
+			</p>
+
+			<h2 id="first-name">Asking for first names</h2>
+			<p>
+				Your website asks for an email address alone. To get names too, open its{" "}
+				<LinkApp href="/newsletters/website/editor">editor</LinkApp> and set First name to Optional, which readers can leave empty,
+				or Required. The field shows above the email on your home page, at the end of your issues and in the popup, and what it
+				says is yours to write.
+			</p>
+			<FigureHelp
+				src="/help/website/first-name.webp"
+				alt="The website editor with First name set to Required, and the field above the email in the preview of the home page."
+				caption="A first name field on your website"
+			/>
+			<p>
+				Each name is saved on the contact, for <code>{"{{first_name|there}}"}</code> to greet them by. A contact who already has one
+				keeps it when they sign up again. Forms on your own site have their own First name switch.{" "}
+				<Link href={getHelpHref("writing", "first-name")}>Names and fields in your emails</Link>
 			</p>
 
 			<h2 id="form-on-your-site">A signup form on your own site</h2>

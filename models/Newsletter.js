@@ -4,6 +4,7 @@ import { contentReviewSchema } from "../lib/content-review-schema.js";
 import { READER_TEXT_KEYS } from "../lib/reader-texts.js";
 import { SENDER_REVIEW_STATUSES } from "../lib/sender-review-codes.js";
 import { SUMMARY_FREQUENCIES } from "../lib/summary.js";
+import { WEBSITE_FIRST_NAME_CHOICES } from "../lib/website-signup.js";
 
 // The review of who sends it (lib/sender-review.js): where it's at, what the admins read of it (summary, reasons and the
 // questions it suggests), the questions an admin asked its owner and their answers, and the decision. contacts: the
@@ -125,6 +126,8 @@ const newsletterSchema = new mongoose.Schema(
 		customCode: { type: String },
 		// What readers read as they sign up, in its owner's words; null is MailCheap's (lib/reader-texts.js).
 		texts: Object.fromEntries(READER_TEXT_KEYS.map((key) => [key, { type: String, trim: true }])),
+		// Whether its website's signup forms ask for a first name (lib/website-signup.js), off while unset.
+		websiteFirstName: { type: String, enum: WEBSITE_FIRST_NAME_CHOICES },
 		// New signups get an email with a link and only join once they click it (confirmed opt-in).
 		requireConfirmation: { type: Boolean, default: false },
 		// Its form signups' welcome and confirmation emails wait for an admin since at, after bounced of the last sent did

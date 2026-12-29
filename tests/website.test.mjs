@@ -646,9 +646,74 @@ describe("custom code", () => {
 
 // What readers read as they sign up, in the owner's words and language (lib/reader-texts.js): on the website and on
 // every signup form, MailCheap's where the owner wrote none.
+describe("first names on the website's forms", () => {
+	let ip = 0;
+	const signUp = (slug, fields) =>
+		runWithRequest({ headers: { "x-forwarded-for": `203.0.113.${++ip}` } }, () => m.archive.subscribe(null, signupForm({ newsletter: slug, ...fields })));
+
+	test("are off until its owner asks for them, from the editor, the REST API or MCP", async () => {
+		const user = await customer("website-names-settings@example.com");
+		const created = await createNewsletter(user, { name: "Plain notes" });
+		assert.equal(created.websiteFirstName, "off");
+		await m.Newsletter.updateOne({ accountId: user.accountId, _id: created.id }, { $unset: { websiteFirstName: 1 } });
+		const read = async () => (await callApi("GET", `/api/v1/newsletters/${created.id}`, { key: user.key })).body;
+		assert.equal((await read()).websiteFirstName, "off", "newsletters from before the setting");
+
+		const patched = await callApi("PATCH", `/api/v1/newsletters/${created.id}`, { key: user.key, body: { websiteFirstName: "optional" } });
+		assert.equal(patched.body.websiteFirstName, "optional", JSON.stringify(patched.body));
+		const refused = await callApi("PATCH", `/api/v1/newsletters/${created.id}`, { key: user.key, body: { websiteFirstName: "always" } });
+		assert.equal(refused.status, 400);
+		const viaMcp = await callTool(user.key, "update_newsletter", { id: created.id, websiteFirstName: "required" });
+		assert.equal(viaMcp.structuredContent.websiteFirstName, "required");
+
+		const save = (fields) => as(user, () => m.newsletters.saveNewsletter(null, form({ id: created.id, section: "website", ...fields })));
+		assert.equal((await save({ description: "An editor opened before the setting" })).ok, true);
+		assert.equal((await read()).websiteFirstName, "required", "leaves it as it was");
+		assert.equal((await save({ websiteFirstName: "off", "texts.subscribe": "", "texts.firstName": "Prénom" })).ok, true);
+		const off = await read();
+		assert.deepEqual([off.websiteFirstName, off.texts.firstName], ["off", "Prénom"], "off keeps the field's words for later");
+		const editor = await renderEditor(user);
+		assert.match(editor, /type="hidden" name="texts\.firstName" value="Prénom"/);
+	});
+
+	test("save the name readers type, above the email, and never rename someone", async () => {
+		const user = await customer("website-names@example.com");
+		const newsletter = await createNewsletter(user, { name: "Named notes" });
+		await sendFirstIssue(user, newsletter);
+		const { slug } = newsletter;
+		const ask = (websiteFirstName) => m.Newsletter.updateOne({ accountId: user.accountId, _id: newsletter.id }, { $set: { websiteFirstName } });
+		const nameOf = async (email) => (await m.Contact.findOne({ accountId: user.accountId, email }).lean())?.firstName;
+		const fieldOf = async () => {
+			const pitch = (await findInLayout(slug, m.ProviderSubscribe)).newsletter;
+			return renderToStaticMarkup(createElement(m.PitchSubscribe, { newsletter: pitch, readers: 0 })).match(/<input[^>]*name="firstName"[^>]*>/)?.[0];
+		};
+
+		assert.equal(await fieldOf(), undefined, "no field by default");
+		assert.equal((await signUp(slug, { email: "off@example.org", firstName: "Ann" })).ok, true);
+		assert.equal(await nameOf("off@example.org"), undefined, "a name nobody asked for isn't kept");
+
+		await ask("optional");
+		assert.match(await fieldOf(), /placeholder="First name"/);
+		assert.doesNotMatch(await fieldOf(), /required/);
+		assert.equal((await signUp(slug, { email: "ann@example.org", firstName: "  Ann\n " })).ok, true);
+		assert.equal(await nameOf("ann@example.org"), "Ann");
+		assert.equal((await signUp(slug, { email: "empty@example.org", firstName: "" })).ok, true);
+		assert.equal(await nameOf("empty@example.org"), undefined);
+		await signUp(slug, { email: "ann@example.org", firstName: "Mallory" });
+		assert.equal(await nameOf("ann@example.org"), "Ann");
+
+		await ask("required");
+		assert.match(await fieldOf(), /required/);
+		assert.deepEqual(await signUp(slug, { email: "blank@example.org", firstName: "  " }), { error: "Enter your first name" });
+		assert.equal(await m.Contact.countDocuments({ accountId: user.accountId, email: "blank@example.org" }), 0);
+		assert.equal((await signUp(slug, { email: "stale@example.org" })).ok, true, "a page opened before the field was there");
+	});
+});
+
 describe("signup texts", () => {
 	const SPANISH = {
 		subscribe: "Suscribirme",
+		firstName: "Nombre",
 		join: "Únete a {readers} lectores",
 		free: "Gratis, date de baja cuando quieras.",
 		subscribed: "¡Ya estás dentro!",

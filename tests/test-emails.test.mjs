@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
+import { renderToStaticMarkup } from "react-dom/server";
 import { MAX_TEST_RECIPIENTS, OUTSIDE_TEST_ADDRESSES_PER_DAY, describeTestRecipients, readTestRecipients } from "../lib/test-email-rules.js";
 import { activate, addAuthor, as, callApi, catchRedirect, form, platformEmails, signIn, startTestApp } from "./helpers/app.mjs";
+import { runWithRequest } from "./stubs/next-headers.mjs";
 import { state as ses, sent as sesEmails } from "./stubs/ses.mjs";
 
 // Test emails (lib/test-recipients.js): to the sender's own address or the ones they saved, or up to 5 they type, read
@@ -39,8 +41,13 @@ describe("sending tests", () => {
 			apiKeys: await import("../app/(app)/api-keys/actions.js"),
 			team: await import("../app/(app)/newsletters/team/actions.js"),
 			join: await import("../app/join/actions.js"),
+			testLinkPage: (await import("../app/test-link/[id]/page.js")).default,
+			proxy: (await import("../proxy.js")).proxy,
+			NextRequest: (await import("next/server.js")).NextRequest,
+			Campaign: (await import("../models/Campaign.js")).default,
 			Account: (await import("../models/Account.js")).default,
 			Contact: (await import("../models/Contact.js")).default,
+			Newsletter: (await import("../models/Newsletter.js")).default,
 			Message: (await import("../models/Message.js")).default,
 			TeamMember: (await import("../models/TeamMember.js")).default,
 		};
@@ -119,6 +126,44 @@ describe("sending tests", () => {
 		assert.equal(sesEmails.at(-1).to, "proof@example.org");
 		const message = await m.Message.findOne({ accountId: owner.accountId, _id: api.body.messageId }).lean();
 		assert.deepEqual([message.kind, message.email], ["test", "editor@example.org"], "the first address's email");
+	});
+
+	test("Read online says the issue isn't online yet, and opens its page once it is", async () => {
+		const readOnline = (email) => /^Read online: (\S+)/.exec(email.text)?.[1];
+		const user = await customer("rita@example.com", { archiveEnabled: "on" });
+		const id = await draft(user, { subject: "The big issue", body: "<p>Hello</p>" });
+		const link = readOnline((await sendTest(user, undefined, id)).emails[0]);
+		assert.equal(new URL(link).pathname, `/test-link/${id}`);
+
+		const { host, pathname } = new URL(link);
+		for (const name of [host, "mailcheap.test", "rita.mailcheapmail.com"]) {
+			const passed = await m.proxy(new m.NextRequest(`https://${name}${pathname}`, { headers: { host: name } }));
+			assert.equal(passed.headers.get("x-middleware-next"), "1", `${name}: open without a session`);
+		}
+
+		const open = (value, name = host) =>
+			runWithRequest({ headers: { host: name } }, () => m.testLinkPage({ params: Promise.resolve({ id: value }) }));
+		const notice = renderToStaticMarkup(await open(id));
+		assert.match(notice, /isn&#x27;t online yet/);
+		assert.doesNotMatch(notice, /The big issue|Hello/, "nothing of the draft");
+		assert.match(renderToStaticMarkup(await open("nope")), /isn&#x27;t online yet/);
+
+		const update = (set) => m.Campaign.updateOne({ accountId: user.accountId, _id: id }, { $set: set });
+		await update({ status: "paused", pauseCode: "content_review", archiveSlug: "the-big-issue" });
+		assert.match(renderToStaticMarkup(await open(id)), /isn&#x27;t online yet/, "held by the content check");
+		await update({ status: "sent", pauseCode: null, sentAt: new Date() });
+		assert.match(await catchRedirect(open(id)), /\/p\/the-big-issue$/);
+		const { slug } = await m.Newsletter.findOne({ accountId: user.accountId }).lean();
+		assert.match(await catchRedirect(open(id, `${slug}.mailcheapmail.com`)), /\/p\/the-big-issue$/, "on its own host");
+		assert.match(renderToStaticMarkup(await open(id, "someone-else.mailcheapmail.com")), /isn&#x27;t online yet/, "not on another newsletter's");
+		await m.Account.updateOne({ _id: user.accountId }, { $set: { status: "paused" } });
+		assert.match(renderToStaticMarkup(await open(id)), /isn&#x27;t online yet/, "a blocked account's link leads nowhere");
+		await m.Account.updateOne({ _id: user.accountId }, { $set: { status: "active" } });
+		assert.match(readOnline((await sendTest(user, undefined, id)).emails[0]), /\/p\/the-big-issue$/, "a test sent after it's out opens its page");
+
+		const emailOnly = await draft(user, { subject: "Inbox only", body: "<p>Hello</p>" });
+		await m.Campaign.updateOne({ accountId: user.accountId, _id: emailOnly }, { $set: { publishTo: "email" } });
+		assert.equal(readOnline((await sendTest(user, undefined, emailOnly)).emails[0]), undefined, "an email-only issue has no such link");
 	});
 
 	test("refuses more than 5 addresses, or one that isn't an address, before anything goes out", async () => {

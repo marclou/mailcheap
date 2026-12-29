@@ -21,9 +21,10 @@ import { resolveTheme } from "@/lib/themes";
 import { toast } from "@/lib/toast";
 import { useCollapsedSidebar } from "@/lib/use-collapsed-sidebar";
 import { cn } from "@/lib/utils";
+import { WEBSITE_FIRST_NAME_OPTIONS } from "@/lib/website-signup";
 
 // The website's editor, Website's own mode over the whole page: what readers read on the site, the description, the
-// publication's social links and the signup texts, beside a live preview of its home page, laid out like Design's
+// publication's social links, the signup texts and the first name field, beside a live preview of its home page, laid out like Design's
 // customizer. A field about signing up shows the form as it turns out in the preview. The default author and the theme
 // are a link away, on Sender and Design. address: the site's while it's live. readers and issues: what the site shows
 // of them (components/PreviewWebsite.jsx).
@@ -57,7 +58,10 @@ export default function FormWebsiteEditor({
 	const mode = isAuto ? (pickedMode ?? theme.mode) : theme.appearance;
 	const socialLinks = useMemo(() => toLinks(draft.socialLinks), [draft.socialLinks]);
 	const previewDraft = useDeferredValue(
-		useMemo(() => ({ description: draft.description, socialLinks, texts: draft.texts }), [draft.description, socialLinks, draft.texts])
+		useMemo(
+			() => ({ description: draft.description, socialLinks, texts: draft.texts, websiteFirstName: draft.websiteFirstName }),
+			[draft.description, socialLinks, draft.texts, draft.websiteFirstName]
+		)
 	);
 
 	function set(key, value) {
@@ -155,6 +159,16 @@ export default function FormWebsiteEditor({
 						</Group>
 						<Group label="Subscribe button" onFocus={() => show("home")}>
 							{textInput("subscribe", "Subscribe button")}
+						</Group>
+						<Group label="First name" onFocus={() => show("home")}>
+							<div className="flex flex-col gap-2">
+								<PickerFirstName value={draft.websiteFirstName} onChange={(value) => set("websiteFirstName", value)} />
+								{draft.websiteFirstName === "off" ? (
+									<input type="hidden" name="texts.firstName" value={draft.texts.firstName} />
+								) : (
+									textInput("firstName", "First name field")
+								)}
+							</div>
 						</Group>
 						<Group
 							label="Reader count"
@@ -313,6 +327,30 @@ function LinkRow({ href, media, title, details }) {
 				className="size-4 shrink-0 text-muted-foreground/60 transition-[translate,color] duration-150 ease-out group-hover:translate-x-0.5 group-hover:text-foreground"
 			/>
 		</Link>
+	);
+}
+
+// Whether the website's forms ask for a first name: radio inputs, so the form sends the choice and the arrow keys move it.
+function PickerFirstName({ value, onChange }) {
+	return (
+		<div role="radiogroup" aria-label="Ask for a first name" className="flex gap-1 rounded-xl bg-muted p-1">
+			{WEBSITE_FIRST_NAME_OPTIONS.map((option) => (
+				<label
+					key={option.value}
+					className="grid h-8 flex-1 cursor-pointer place-items-center rounded-lg px-3 text-sm font-medium text-muted-foreground transition-[color,background-color,box-shadow,scale] duration-150 ease-out hover:text-foreground active:scale-[0.96] has-checked:bg-background has-checked:text-foreground has-checked:shadow-border has-focus-visible:ring-3 has-focus-visible:ring-ring/50"
+				>
+					<input
+						type="radio"
+						name="websiteFirstName"
+						value={option.value}
+						checked={value === option.value}
+						onChange={() => onChange(option.value)}
+						className="sr-only"
+					/>
+					{option.label}
+				</label>
+			))}
+		</div>
 	);
 }
 

@@ -32,6 +32,7 @@ before(async () => {
 		decisions: await import("../lib/content-review-decisions.js"),
 		reference: await import("../lib/docs/reference.js"),
 		registry: await import("../lib/actions/registry.js"),
+		siteExtensions: (await import("@/lib/site-extensions")).siteExtensions,
 		Automation: (await import("../models/Automation.js")).default,
 		AutomationRun: (await import("../models/AutomationRun.js")).default,
 		Account: (await import("../models/Account.js")).default,
@@ -915,6 +916,30 @@ describe("new contacts in steps", () => {
 		const started = await loadAutomation(user, automation.id);
 		assert.equal(started.firstSend.allowed, 40);
 		assert.ok(started.firstSend.accountSince, "the check reads the account's other new contacts with its own");
+	});
+
+	test("a hold its check places says whether the emails that led to it are its own", async () => {
+		const original = m.siteExtensions.sendCheck;
+		try {
+			for (const [email, isOwn, expected] of [
+				["steps-own-hold@example.com", true, /^Few read them, from the automation “[^”]+”$/],
+				["steps-other-hold@example.com", false, /^Few read them, read at a check of the automation “[^”]+”$/],
+			]) {
+				const user = await customer(email);
+				const automation = await liveAutomation(user);
+				await newContactEmails(user, { count: 1000, automation });
+				await addPeople(user, automation, 1, "waits");
+				await run(user, automation.id);
+				const { firstSend } = await loadAutomation(user, automation.id);
+				m.siteExtensions.sendCheck = { judgeAutomation: async () => ({ hold: "account", reason: "Few read them", isOwn, checkAt: null }) };
+				const stopped = await run(user, automation.id, new Date(firstSend.checkAt.getTime() + MINUTE_MS));
+				assert.equal(stopped.sent ?? 0, 0);
+				assert.match((await m.Account.findById(user.accountId).lean()).sendingHold.reason, expected);
+				m.siteExtensions.sendCheck = original;
+			}
+		} finally {
+			m.siteExtensions.sendCheck = original;
+		}
 	});
 
 	test("an account whose sending waits for a person holds its automations, but for people who just signed up; released, they go on", async () => {

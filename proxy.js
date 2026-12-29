@@ -33,6 +33,7 @@ const PUBLIC_PATHS = [
 	/^\/unsubscribe$/,
 	/^\/confirm$/,
 	/^\/keep$/,
+	/^\/test-link\/[^/]+$/,
 	/^\/o\//,
 	/^\/c\//,
 	/^\/p\//,
@@ -84,6 +85,7 @@ const ARCHIVE_HOST_PATHS = [
 	/^\/api\/website-code$/,
 	/^\/confirm$/,
 	/^\/keep$/,
+	/^\/test-link\/[^/]+$/,
 	/^\/o\//,
 	/^\/c\//,
 ];

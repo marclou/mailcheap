@@ -17,7 +17,8 @@ import { findSignupNewsletterWithScale } from "@/lib/public-newsletters";
 import { getClientIp, isRateLimited } from "@/lib/rate-limit";
 import { MAX_FORM_AGE_MS, MIN_FILL_MS, createSubscribeToken, readSubscribeToken } from "@/lib/signup-form-token";
 import { queueSignupEmail } from "@/lib/signup-holds";
-import { getSignupInboxProblem, markFormSignup } from "@/lib/signups";
+import { readSignedAgent } from "@/lib/signed-agents";
+import { confirmReturningSignup, getSignupInboxProblem, markFormSignup } from "@/lib/signups";
 import { normalizeEmail } from "@/lib/validation";
 import { readWebsiteFirstName } from "@/lib/website-signup";
 
@@ -56,7 +57,10 @@ export async function subscribe(_state, formData) {
 	const formToken = readSubscribeToken(formData.get("token"), { slug });
 	if (!formToken || formToken.age > MAX_FORM_AGE_MS) return { error: RELOAD };
 	if (formToken.age < MIN_FILL_MS) return { error: "One second, then try again." };
-	const bot = await readBotCheck("signup");
+	// The signature is for the newsletter's host. Off Vercel, where Host can be anything, BotID is off and the agent only
+	// adds a confirmation.
+	const agent = await readSignedAgent(requestHeaders, { authority: requestHeaders.get("host") });
+	const bot = await readBotCheck("signup", { agent });
 	if (bot.isBot) return { error: "Couldn't sign you up. Try again in a minute." };
 	if (await isRateLimited({ ...PER_IP, key: getClientIp(requestHeaders) })) return { error: TOO_MANY };
 	const emailProblem = await getSignupProblem(email);
@@ -93,7 +97,7 @@ export async function subscribe(_state, formData) {
 	if (inboxProblem) return { error: inboxProblem };
 
 	const { contact: upserted, created } = await upsertContact({
-		newsletter,
+		newsletter: agent ? await confirmReturningSignup(newsletter, email) : newsletter,
 		email,
 		source: "website",
 		resubscribe: true,

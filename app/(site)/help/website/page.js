@@ -235,7 +235,7 @@ export default function WebsitePage() {
 				gmial.com, spam traps, domains that can&apos;t receive email and addresses known to bounce are refused at the form, with a
 				suggestion when the address looks misspelled. So that a script can&apos;t sign up strangers, the form has a field only bots
 				fill in, waits a moment after someone starts filling it in and takes signups only from your website&apos;s own pages
-				{hasBotCheck && ", sent by a real browser"}.
+				{hasBotCheck && ", sent by a real browser or by Grok Bot, which signs what it sends"}.
 			</p>
 
 			<h2 id="texts">Signup texts</h2>

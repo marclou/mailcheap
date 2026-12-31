@@ -15,6 +15,7 @@ import { findDomainsWithoutMail } from "@/lib/mail-domains";
 import { isExpiredOAuthQuery, readOAuthQueryField } from "@/lib/oauth-rules";
 import { countLeft, getClientIp, isRateLimited } from "@/lib/rate-limit";
 import { rememberNewsletter } from "@/lib/selected-newsletter";
+import { isNetworkLimited, readSignedAgent } from "@/lib/signed-agents";
 import { acceptInvitation, findInvitation, isSameInbox } from "@/lib/team";
 import { normalizeEmail, toSafeNextPath } from "@/lib/validation";
 
@@ -37,16 +38,18 @@ const WRONG_CODE_MESSAGE = "This code is wrong or expired";
 export async function sendSigninCode(_state, formData) {
 	const email = normalizeEmail(formData.get("email"));
 	if (!email) return { error: "Enter a valid email" };
+	const requestHeaders = await headers();
+	const agent = await readSignedAgent(requestHeaders);
 	// The same answer as a failed send, so a script learns nothing from it.
-	if (await isBotRequest("sign-in code request")) return { error: CODE_FAILED_MESSAGE };
+	if (await isBotRequest("sign-in code request", { agent })) return { error: CODE_FAILED_MESSAGE };
 
-	const ip = getClientIp(await headers());
+	const network = { ip: getClientIp(requestHeaders), agent };
 	// Counted per inbox: every dot and +tag of a Gmail address reaches the same one (lib/email-aliases.js).
 	const inbox = getCanonicalEmail(email) ?? email;
-	if ((await isRateLimited({ ...CODES_PER_IP, key: ip })) || (await isRateLimited({ ...CODES_PER_EMAIL, key: inbox }))) {
+	if ((await isNetworkLimited(CODES_PER_IP, network)) || (await isRateLimited({ ...CODES_PER_EMAIL, key: inbox }))) {
 		return { error: "Too many codes. Try again in 15 minutes." };
 	}
-	if ((await isRateLimited({ ...DAILY_CODES_PER_IP, key: ip })) || (await isRateLimited({ ...DAILY_CODES_PER_EMAIL, key: inbox }))) {
+	if ((await isNetworkLimited(DAILY_CODES_PER_IP, network)) || (await isRateLimited({ ...DAILY_CODES_PER_EMAIL, key: inbox }))) {
 		return { error: "Too many codes today. Try again tomorrow." };
 	}
 	if (!isEmailAllowed(email)) return { error: SIGNIN_NOT_ALLOWED_MESSAGE };
@@ -87,7 +90,7 @@ export async function verifySigninCode(_state, formData) {
 	if (!CODE_PATTERN.test(code)) return { email, error: "Enter the 6-digit code" };
 
 	const requestHeaders = await headers();
-	if (await isRateLimited({ ...CHECKS_PER_IP, key: getClientIp(requestHeaders) })) {
+	if (await isNetworkLimited(CHECKS_PER_IP, { ip: getClientIp(requestHeaders), agent: await readSignedAgent(requestHeaders) })) {
 		return { email, error: "Too many tries. Try again in 15 minutes." };
 	}
 	if (!isEmailAllowed(email)) return { email, error: SIGNIN_NOT_ALLOWED_MESSAGE };

@@ -143,7 +143,7 @@ export default function DeliverabilityPage() {
 				it&apos;s unblocked, even if you delete them and add them again. Before then, they only come back by signing up again and
 				confirming by email. After that, bring them back one at a time, with their word.{" "}
 				{isCloud() &&
-					`Within ${formatCount(REACTIVATION_REVIEW.days, "day")} of an unblock, bringing ${REACTIVATION_REVIEW.contacts} or more contacts back to active puts your sends in review before they go out.`}
+					`Within ${formatCount(REACTIVATION_REVIEW.days, "day")} of an unblock, bringing ${REACTIVATION_REVIEW.contacts} or more contacts back to active puts your sends in review before they go out. People who signed up since and confirmed don't count.`}
 			</p>
 			{isCloud() && (
 				<p>

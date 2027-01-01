@@ -96,6 +96,7 @@ before(async () => {
 		Alert: (await import("../models/Alert.js")).default,
 		Contact: (await import("../models/Contact.js")).default,
 		DeletedContact: (await import("../models/DeletedContact.js")).default,
+		Newsletter: (await import("../models/Newsletter.js")).default,
 	};
 	admin = await signIn("admin@example.com");
 });
@@ -244,4 +245,75 @@ describe("after an unblock", () => {
 		assert.ok(sendingHold?.at, "in review");
 		assert.match(sendingHold.reason, /contacts brought back to active/);
 	});
+
+	// An account unblocked 2 days ago, one contact short of the review: made dormant by its team, then active again.
+	async function almostHeld(email, extra) {
+		const rows = Array.from({ length: REACTIVATION_REVIEW.contacts - 1 }, (_, index) => [`reader${index}`, "active"]);
+		const user = await customer(email, [...rows, ...extra]);
+		await m.Account.updateOne({ _id: user.accountId }, { $set: { unblockedAt: new Date(Date.now() - 2 * DAY) } });
+		const status = { filter: { status: "active" }, status: "dormant" };
+		assert.equal((await bulk(user, status)).body.changed, rows.length);
+		assert.equal((await bulk(user, { all: true, status: "active" })).body.changed, rows.length);
+		assert.equal(await isHeld(user), false, "one short");
+		return user;
+	}
+
+	async function isHeld(user) {
+		return Boolean((await m.Account.findById(user.accountId).lean()).sendingHold?.at);
+	}
+
+	async function confirmByApi(user, name) {
+		const { status, body } = await patch(user, name, { status: "active", consent: true });
+		assert.deepEqual([status, body.status], [200, "active"], JSON.stringify(body));
+	}
+
+	const before = { createdAt: new Date(Date.now() - 60 * DAY) };
+
+	test("new signups confirmed through the API don't count, however many", async () => {
+		const names = Array.from({ length: REACTIVATION_REVIEW.contacts + 1 }, (_, index) => `new${index}`);
+		const user = await customer("own-opt-in@example.com", names.map((name) => [name, "pending"]));
+		await m.Account.updateOne({ _id: user.accountId }, { $set: { unblockedAt: new Date(Date.now() - 2 * DAY) } });
+		for (const name of names) await confirmByApi(user, name);
+		assert.equal(await m.Contact.countDocuments({ accountId: user.accountId, status: "active" }), names.length);
+		assert.equal(await isHeld(user), false);
+	});
+
+	test("a new signup doesn't tip the count, one who was pending before the unblock does", async () => {
+		const user = await almostHeld("old-pending@example.com", [["new", "pending"], ["old", "pending", before]]);
+		await confirmByApi(user, "new");
+		assert.equal(await isHeld(user), false);
+		await confirmByApi(user, "old");
+		assert.equal(await isHeld(user), true);
+	});
+
+	for (const from of ["dormant", "unsubscribed"]) {
+		test(`a contact who went from ${from} to pending still counts`, async () => {
+			const user = await almostHeld(`${from}-return@example.com`, [["returning", from]]);
+			await m.Newsletter.updateOne({ accountId: user.accountId, _id: user.newsletterId }, { $set: { requireConfirmation: true } });
+			const again = await callApi("POST", "/api/v1/contacts", { key: user.key, body: { newsletter: user.slug, email: "returning@example.org", resubscribe: true } });
+			assert.equal(again.body.status, "pending", JSON.stringify(again.body));
+			await confirmByApi(user, "returning");
+			assert.equal(await isHeld(user), true);
+		});
+	}
+
+	test("a contact a block took off, deleted and added again, counts once an admin lets it back", async () => {
+		const user = await almostHeld("released@example.com", [["cleaned", "pending", { blockCleanupAt: new Date(Date.now() - 3 * DAY) }]]);
+		assert.equal((await patch(user, "cleaned", { status: "active", consent: true })).status, 409, "still waits");
+		await m.cleanup.releaseBlockCleanup(user.accountId);
+		await confirmByApi(user, "cleaned");
+		const contact = await findContact(user, "cleaned");
+		assert.deepEqual([contact.blockCleanupAt, contact.statusChanges.at(-1).blockCleanup], [undefined, true]);
+		assert.equal(await isHeld(user), true);
+	});
+
+	for (const [when, days, held] of [["since the unblock", 0, false], ["before the block", 10, true]]) {
+		test(`an account an admin trusted ${when} ${held ? "is still" : "isn't"} held`, async () => {
+			const user = await almostHeld(`trusted${days}@example.com`, [["old", "pending", before]]);
+			const sendingTrust = { at: new Date(Date.now() - days * DAY), by: "admin@example.com" };
+			await m.Account.updateOne({ _id: user.accountId }, { $set: { sendingTrust } });
+			await confirmByApi(user, "old");
+			assert.equal(await isHeld(user), held);
+		});
+	}
 });

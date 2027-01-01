@@ -70,7 +70,7 @@ const contactSchema = new mongoose.Schema(
 		blockCleanupAt: { type: Date },
 		// Every change of its status, whatever made it (lib/status-changes.js), oldest first. Changes by hand or through the
 		// API and MCP keep who made them and whether they came with the person's consent; a signup again keeps its source,
-		// and the list hygiene its reason.
+		// and the list hygiene its reason. blockCleanup: made active after a block took it off, since that clears blockCleanupAt.
 		statusChanges: {
 			type: [
 				{
@@ -85,6 +85,7 @@ const contactSchema = new mongoose.Schema(
 					consent: { type: Boolean },
 					source: { type: String },
 					reason: { type: String },
+					blockCleanup: { type: Boolean },
 				},
 			],
 			default: undefined,

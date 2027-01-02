@@ -100,6 +100,14 @@ const campaignSchema = new mongoose.Schema(
 			restHours: { type: Number },
 		},
 		source: { type: String, default: "dashboard" },
+		// A post brought over from another platform (lib/beehiiv-import.js): its id there, the slug its page had, which
+		// still leads to it on the newsletter's website, and when it went out, the date its page keeps.
+		imported: {
+			platform: { type: String },
+			postId: { type: String },
+			slug: { type: String },
+			publishedAt: { type: Date },
+		},
 		scheduledAt: { type: Date },
 		// When a delivery of its scheduled send's job started it (lib/scheduling.js): another one meanwhile waits.
 		scheduleClaimedAt: { type: Date },
@@ -183,6 +191,8 @@ campaignSchema.plugin(accountScoped);
 campaignSchema.index({ newsletterId: 1, createdAt: -1 });
 campaignSchema.index({ accountId: 1, status: 1 });
 campaignSchema.index({ newsletterId: 1, startedAt: -1 });
+campaignSchema.index({ newsletterId: 1, "imported.slug": 1 }, { partialFilterExpression: { "imported.slug": { $exists: true } } });
+campaignSchema.index({ newsletterId: 1, "imported.postId": 1 }, { partialFilterExpression: { "imported.postId": { $exists: true } } });
 // Every account's sends paused for one reason, like the ones the email provider holds, without reading every campaign.
 campaignSchema.index({ pauseCode: 1 }, { partialFilterExpression: { status: "paused" } });
 // Unique across accounts: /p/<slug> on the app's domain finds an issue by its slug alone.

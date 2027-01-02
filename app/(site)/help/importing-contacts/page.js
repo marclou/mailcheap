@@ -3,6 +3,7 @@ import Link from "next/link";
 import ArticleHelp from "@/components/ArticleHelp";
 import FigureHelp from "@/components/FigureHelp";
 import LinkApp from "@/components/LinkApp";
+import { BEEHIIV_KEYS_URL, BEEHIIV_POSTS_PER_HOUR } from "@/lib/beehiiv-rules";
 import { FIRST_SEND, isCloud } from "@/lib/config";
 import { MAX_CONTACT_FIELDS } from "@/lib/contact-fields";
 import { MAX_IMPORT_ROWS } from "@/lib/csv-import";
@@ -18,10 +19,47 @@ export default function ImportingContactsPage() {
 	const guides = isCloud() ? siteExtensions.importGuides : [];
 	return (
 		<ArticleHelp slug="importing-contacts">
+			<h2 id="from-beehiiv">Straight from beehiiv</h2>
+			<p>
+				Your subscribers and your posts can come over from beehiiv with an API key, without exporting anything. Create one in
+				beehiiv, in Settings, then{" "}
+				<a href={BEEHIIV_KEYS_URL} target="_blank" rel="noopener">
+					API
+				</a>
+				, with read only access. Then, on the <LinkApp href="/contacts">Contacts page</LinkApp>, click Add contacts, pick Import a
+				list, then Import from beehiiv, and paste it.{isCloud() && " Importing needs a plan."}
+			</p>
+			<FigureHelp
+				src="/help/importing-contacts/beehiiv.webp"
+				alt="Import from beehiiv: the publication, its subscribers and posts ticked, tags for everyone and the consent box."
+				caption="Choosing what to bring from beehiiv"
+			/>
+			<ul>
+				<li>
+					<strong>Subscribers</strong> come with their status, tags, custom fields, signup date, and opens and clicks, through{" "}
+					<Link href="#left-out">the same checks</Link> as a file. People who unsubscribed stay unsubscribed, and nobody gets an email.
+				</li>
+				<li>
+					<strong>Posts</strong> go on your{" "}
+					<Link href={getHelpHref("website")}>newsletter&apos;s website</Link>, with their date and pictures, and keep the end of their
+					address, like /p/my-post: once your domain points to MailCheap, the links people shared still work. Links between your
+					posts lead to the new ones. Posts sent by email only, for paying readers, scheduled or still drafts stay on beehiiv.
+				</li>
+			</ul>
+			<p>
+				It all runs in the background, and the Contacts page shows how far it is. Each post goes through the same check as an issue
+				before it&apos;s public, up to {BEEHIIV_POSTS_PER_HOUR} an hour{isCloud() && ", once MailCheap has reviewed your newsletter"}.
+				Importing again only brings what&apos;s new.
+			</p>
+			<p>
+				MailCheap keeps the key encrypted while the import runs, then deletes it. You can delete it in beehiiv once it&apos;s done.
+				On a team, the owner and admins can import from beehiiv. Through the API or an AI assistant, import_from_beehiiv does the same.
+			</p>
+
 			<h2 id="export">Export from your current platform</h2>
 			<p>
 				Substack, beehiiv, Mailchimp, Kit, Buttondown and most other platforms export subscribers as a CSV file. Then, on the{" "}
-				<LinkApp href="/contacts">Contacts page</LinkApp>, click Add contacts, pick Import a CSV and choose the file, or drop it
+				<LinkApp href="/contacts">Contacts page</LinkApp>, click Add contacts, pick Import a list and choose the file, or drop it
 				anywhere on the page.
 				{isCloud() && " Importing needs a plan."}
 			</p>
@@ -38,7 +76,7 @@ export default function ImportingContactsPage() {
 				</p>
 			)}
 			<p>
-				From beehiiv: open Settings, then{" "}
+				For a beehiiv file: open Settings, then{" "}
 				<a href="https://app.beehiiv.com/settings/publication/export_data" target="_blank" rel="noopener">
 					Export data
 				</a>

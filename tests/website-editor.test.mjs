@@ -17,6 +17,7 @@ before(async () => {
 		newsletters: await import("../app/(app)/newsletters/actions.js"),
 		websitePage: (await import("../app/(app)/newsletters/website/page.js")).default,
 		editorPage: (await import("../app/(app)/newsletters/website/editor/page.js")).default,
+		generalPage: (await import("../app/(app)/newsletters/general/page.js")).default,
 		FormWebsiteEditor: (await import("../components/FormWebsiteEditor.jsx")).default,
 		PreviewWebsite: (await import("../components/PreviewWebsite.jsx")).default,
 		TooltipProvider: (await import("../components/ui/tooltip.jsx")).TooltipProvider,
@@ -96,6 +97,23 @@ describe("the Website editor", () => {
 			["Notes on building small things.", ["https://x.com/example"], "Suscribirme"],
 			"what the editor saved stays"
 		);
+	});
+
+	test("the description is on General too: each page saves the same one, and one open since before leaves it", async () => {
+		const user = await customer("website-description@example.com");
+		const save = (fields) => as(user, () => m.newsletters.saveNewsletter(null, form({ id: user.newsletterId, ...fields })));
+		const general = { section: "general", name: "Field notes", slug: "website-description" };
+		assert.equal((await save({ ...general, description: "One idea a week." })).ok, true);
+		assert.equal((await stored(user)).description, "One idea a week.");
+		const html = renderPage(await as(user, () => m.generalPage()));
+		assert.match(html, /<textarea[^>]*name="description"[^>]*>One idea a week\.<\/textarea>/);
+		assert.match(renderPage(await as(user, () => m.editorPage())), /<textarea[^>]*name="description"[^>]*>One idea a week\.<\/textarea>/);
+
+		assert.equal((await save(general)).ok, true);
+		assert.equal((await stored(user)).description, "One idea a week.", "a page without the field doesn't blank it");
+		assert.equal((await save({ ...general, description: "" })).ok, true);
+		assert.equal((await stored(user)).description, "");
+		assert.match((await save({ ...general, description: "x".repeat(201) })).error, /description/);
 	});
 
 	test("the Website page publishes the site and holds its domain and analytics, and Edit website opens the editor", async () => {

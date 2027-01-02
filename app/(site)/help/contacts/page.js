@@ -353,12 +353,12 @@ export default function ContactsPage() {
 			</p>
 			<FigureHelp
 				src="/help/contacts/add-contacts.webp"
-				alt="The Add contacts window: Import a CSV, With the API, Signup forms and By hand, each with what it's for."
+				alt="The Add contacts window: Import a list, With the API, Signup forms and By hand, each with what it's for."
 				caption="Adding contacts"
 			/>
 			<ul>
 				<li>
-					<strong>Import a CSV</strong> brings in a whole list, like an export from beehiiv, Substack or Mailchimp.{" "}
+					<strong>Import a list</strong> brings in everyone at once, straight from beehiiv or from a CSV file.{" "}
 					<Link href={getHelpHref("importing-contacts")}>Importing contacts</Link>
 				</li>
 				<li>

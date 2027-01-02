@@ -3,11 +3,13 @@
 import { useMemo, useState, useTransition } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
-import { ChevronDown, FileUp, Loader2, Upload } from "lucide-react";
+import { ChevronDown, ChevronRight, FileUp, Loader2, Upload } from "lucide-react";
 import Papa from "papaparse";
 import { createContactField, importContacts } from "@/app/(app)/contacts/actions";
 import BadgeStatus from "@/components/BadgeStatus";
 import { notifyFinished } from "@/components/CardImports";
+import FormImportBeehiiv from "@/components/FormImportBeehiiv";
+import IconBrand from "@/components/IconBrand";
 import InputTags from "@/components/InputTags";
 import ListImportGuides from "@/components/ListImportGuides";
 import { useContactOptions } from "@/components/ProviderContactOptions";
@@ -61,6 +63,7 @@ const PREVIEW_ROWS = 6;
 // column goes, then its rows go to MailCheap in chunks and are imported in the background, which the contacts page
 // follows (CardImports). Closing the dialog while the rows are sent doesn't stop them. A CSV dropped on the dialog, or
 // anywhere on the page, is read like one picked; without a plan, the page drop opens the paywall, like the button.
+// A beehiiv list can also come straight from beehiiv, with its API key (FormImportBeehiiv), for the owner and admins.
 // guides: how to export the file from other platforms, under the drop zone (siteExtensions.importGuides). isOpen and
 // onOpenChange: for a page that opens it from elsewhere, like the Contacts page's Add contacts, without its own button;
 // onCloseAutoFocus then says where the focus goes back.
@@ -81,6 +84,7 @@ export default function DialogImportContacts({
 	const [file, setFile] = useState(null);
 	const [parsed, setParsed] = useState(null);
 	const [plan, setPlan] = useState([]);
+	const [isFromBeehiiv, setIsFromBeehiiv] = useState(false);
 	const canCreateFields = useHasRole("admin");
 	const [mode, setMode] = useState("file");
 	const [importTags, setImportTags] = useState([]);
@@ -112,6 +116,7 @@ export default function DialogImportContacts({
 		setFile(null);
 		setParsed(null);
 		setPlan([]);
+		setIsFromBeehiiv(false);
 		setMode("file");
 		setImportTags([]);
 		setHasConsent(false);
@@ -119,6 +124,7 @@ export default function DialogImportContacts({
 	}
 
 	const isSending = sending !== null;
+	const isBeehiivShown = isFromBeehiiv && !parsed && !isSending;
 	const { isDragging, dropProps } = useFileDrop({ accept: CSV_ACCEPT, onFile: takeFile, onReject: rejectFile });
 	const isPageDragging = usePageFileDrop({
 		accept: CSV_ACCEPT,
@@ -153,6 +159,7 @@ export default function DialogImportContacts({
 				if (data.length > MAX_IMPORT_ROWS) {
 					return void toast.error(`An import takes ${formatNumber(MAX_IMPORT_ROWS)} rows at most: split the file in parts`);
 				}
+				setIsFromBeehiiv(false);
 				setFile(selected);
 				setParsed({ rows: data });
 				// The account's fields are shared by its newsletters: a team's members map columns to them, and leave the others out.
@@ -227,6 +234,7 @@ export default function DialogImportContacts({
 						onFile={takeFile}
 						className="py-10"
 					/>
+					{canCreateFields && <ButtonBeehiiv onClick={() => setIsFromBeehiiv(true)} />}
 					<ListImportGuides guides={guides} />
 				</div>
 			);
@@ -285,16 +293,28 @@ export default function DialogImportContacts({
 						</div>
 					)}
 					<DialogHeader>
-						<DialogTitle>Import contacts</DialogTitle>
+						<DialogTitle>{isBeehiivShown ? "Import from beehiiv" : "Import contacts"}</DialogTitle>
 						<DialogDescription>
 							Into <span className="font-medium text-foreground">{newsletter?.name}</span>.{" "}
-							{parsed
-								? "Check the first contacts and where each column goes."
-								: "A CSV with an email column: exports from beehiiv, Substack, Mailchimp, Kit and others work as they are."}
+							{!isBeehiivShown &&
+								(parsed
+									? "Check the first contacts and where each column goes."
+									: "A CSV with an email column: exports from beehiiv, Substack, Mailchimp, Kit and others work as they are.")}
 						</DialogDescription>
 					</DialogHeader>
 
-					<div className="-mx-4 min-h-0 overflow-y-auto px-4 pb-1">{renderBody()}</div>
+					{isBeehiivShown ? (
+						<FormImportBeehiiv
+							newsletter={newsletter}
+							onBack={() => setIsFromBeehiiv(false)}
+							onStarted={() => {
+								setIsOpen(false);
+								reset();
+							}}
+						/>
+					) : (
+						<div className="-mx-4 min-h-0 overflow-y-auto px-4 pb-1">{renderBody()}</div>
+					)}
 
 					{(isSending || parsed) && (
 						<DialogFooter>
@@ -312,6 +332,23 @@ export default function DialogImportContacts({
 				</DialogContent>
 			</Dialog>
 		</>
+	);
+}
+
+function ButtonBeehiiv({ onClick }) {
+	return (
+		<button
+			type="button"
+			onClick={onClick}
+			className="group flex items-center gap-3 rounded-xl px-3.5 py-3 text-left outline-none shadow-border transition-[box-shadow,scale] duration-150 ease-out hover:shadow-border-hover focus-visible:ring-3 focus-visible:ring-ring/50 active:scale-[0.99]"
+		>
+			<IconBrand brand="beehiiv" className="size-8" />
+			<span className="flex min-w-0 flex-1 flex-col">
+				<span className="text-sm font-medium">Import from beehiiv</span>
+				<span className="text-xs text-muted-foreground">Subscribers and posts, with an API key</span>
+			</span>
+			<ChevronRight className="size-4 text-muted-foreground transition-transform duration-150 group-hover:translate-x-0.5" aria-hidden="true" />
+		</button>
 	);
 }
 

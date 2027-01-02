@@ -16,6 +16,10 @@ export function redirect(url) {
 	throw new RedirectError(url);
 }
 
+export function permanentRedirect(url) {
+	throw new RedirectError(url);
+}
+
 export function notFound() {
 	throw new NotFoundError();
 }

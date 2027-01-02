@@ -33,7 +33,7 @@ export default function CardAddContacts({ newsletter, curl, importGuides }) {
 			<div className="grid @4xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
 				<ColumnWay
 					title="Import your list"
-					description="Import a CSV from beehiiv, Substack or Mailchimp."
+					description="Straight from beehiiv, or a CSV from any other app."
 				>
 					<ul
 						aria-hidden="true"

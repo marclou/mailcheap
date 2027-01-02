@@ -33,6 +33,7 @@ test("a new newsletter starts in the browser's first language MailCheap has", ()
 	assert.equal(guessLanguage("de;q=0.2,es;q=0.9"), "es", "by weight");
 	assert.equal(guessLanguage("fa;q=0,it"), "it", "weight 0 is a no");
 	assert.equal(guessLanguage("iw"), "he");
+	assert.equal(guessLanguage("el-GR,el;q=0.9,en;q=0.8"), "el");
 	assert.equal(guessLanguage("zh-TW,ja;q=0.5"), "ja", "traditional Chinese isn't simplified Chinese");
 	assert.equal(guessLanguage("zh-Hans-CN"), "zh");
 	assert.equal(guessLanguage(["pt-BR", "en"]), "pt");
@@ -45,6 +46,7 @@ test("the picker finds a language by its name in English or its own", () => {
 	assert.deepEqual(searchLanguages("hebr").map(({ code }) => code), ["he"]);
 	assert.deepEqual(searchLanguages("עבר").map(({ code }) => code), ["he"]);
 	assert.deepEqual(searchLanguages("farsi").map(({ code }) => code), ["fa"]);
+	assert.deepEqual(searchLanguages("ελλην").map(({ code }) => code), ["el"]);
 	assert.deepEqual(searchLanguages("français").map(({ code }) => code), ["fr"]);
 	assert.equal(searchLanguages("  ").length, LANGUAGES.length);
 	assert.deepEqual(searchLanguages("klingon"), []);
@@ -60,6 +62,15 @@ test("an English newsletter's email is as it was, with or without a language sav
 	assert.ok(before.html.includes("You're receiving this because you subscribed to Field notes. <a "));
 	assert.match(before.html, />Read online<\/a>/);
 	assert.match(before.html, />By Dana<\/span>/);
+});
+
+test("a Greek newsletter's email has its footer in Greek", () => {
+	assert.ok(getConfirmationContent({ name: "Field notes", language: "el", description: "Τι νέα;" }).html.includes("Τι νέα;</p>"), "a question keeps its mark alone");
+	const email = renderEmail({ markdown: "Γεια", newsletter: { ...newsletter, language: "el" }, webUrl: "https://example.com/1", author: { name: "Dana" } });
+	assert.match(email.html, /<html lang="el">/);
+	assert.ok(email.html.includes("Λαμβάνετε αυτό το email επειδή έχετε εγγραφεί στο Field notes. <a "));
+	assert.match(email.html, />Απεγγραφή<\/a>/);
+	assert.match(email.html, />Διαβάστε το online<\/a>/);
 });
 
 test("a Hebrew newsletter's email has its footer in Hebrew, right to left, with the same unsubscribe link and address", () => {

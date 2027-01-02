@@ -3,6 +3,8 @@ import { after, before, describe, test } from "node:test";
 import mongoose from "mongoose";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { renderFormPage } from "../lib/signup-form-page.js";
+import { toSignupFormSettings } from "../lib/signup-form.js";
 import { activate, as, callApi, catchRedirect, form, signIn, startTestApp, withEnv } from "./helpers/app.mjs";
 import { sent } from "./stubs/ses.mjs";
 
@@ -72,6 +74,38 @@ describe("where emails sit", () => {
 		const owner = await customer("align-owner@example.com");
 		const stranger = await customer("align-stranger@example.com");
 		assert.ok((await as(stranger, () => m.newsletters.saveTheme(owner.newsletterId, { emailAlign: "left" }))).error);
+		assert.deepEqual(await storedTheme(owner), { preset: "mailcheap" });
+	});
+});
+
+describe("the headings' color", () => {
+	test("is saved from the Design page and the API, and emails, the website and signup forms follow it", async () => {
+		const user = await customer("heading-notes@example.com");
+		const values = { preset: "garden", lightColors: { text: "#102030", heading: "#B8321F" }, darkColors: { heading: null } };
+		const saved = await as(user, () => m.newsletters.saveTheme(user.newsletterId, values));
+		assert.equal(saved.theme.lightColors.heading, "#b8321f");
+		assert.deepEqual(await storedTheme(user), { preset: "garden", lightColors: { text: "#102030", heading: "#b8321f" } });
+		assert.match((await sendTest(user)).html, /^\.body h1, \.body h2, \.body h3 \{[^}]*color: #b8321f;/m);
+		assert.match(renderWebsite(await storedTheme(user)).style, /--theme-heading:#b8321f/);
+		const look = { newsletter: { name: "Notes", theme: await storedTheme(user) }, settings: toSignupFormSettings({ layout: "card", headline: "Join" }), endpoint: "/f" };
+		assert.match(renderFormPage(look), /\.mc-title\{margin:0;color:#b8321f;/);
+
+		const { key } = await as(user, () => m.apiKeys.createApiKey(null, form({ name: "Agent", level: "full" })));
+		const patch = (theme) => callApi("PATCH", `/api/v1/newsletters/${user.newsletterId}`, { key, body: { theme } });
+		assert.equal((await patch({ lightColors: { heading: "red;}" } })).status, 400);
+		const followed = await patch({ lightColors: { heading: null } });
+		assert.equal(followed.status, 200);
+		assert.equal(followed.body.theme.lightColors.heading, null, "the text's again");
+		assert.deepEqual(await storedTheme(user), { preset: "garden", lightColors: { text: "#102030" } });
+
+		const themes = await callApi("GET", "/api/v1/themes", { key });
+		assert.ok(themes.body.presets.every((preset) => !("heading" in preset.lightColors)));
+	});
+
+	test("only its own account changes it", async () => {
+		const owner = await customer("heading-owner@example.com");
+		const stranger = await customer("heading-stranger@example.com");
+		assert.ok((await as(stranger, () => m.newsletters.saveTheme(owner.newsletterId, { lightColors: { heading: "#b8321f" } }))).error);
 		assert.deepEqual(await storedTheme(owner), { preset: "mailcheap" });
 	});
 });

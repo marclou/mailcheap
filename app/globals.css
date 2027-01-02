@@ -689,8 +689,9 @@ html:has([data-campaign-steps], [data-automation-canvas], [data-website-editor])
 }
 
 /* Newsletter themes (lib/themes.js) set --theme-* on their archive's pages and in the dashboard's previews. Unset, a
-   font var() leaves the inherited font, and the other fallbacks are the dashboard's own type. */
+   font or color var() leaves the inherited one, and the other fallbacks are the dashboard's own type. */
 @utility font-theme-heading {
+  color: var(--theme-heading);
   font-family: var(--theme-font-heading);
   font-weight: var(--theme-heading-weight, 600);
   letter-spacing: var(--theme-heading-tracking, -0.025em);
@@ -705,6 +706,10 @@ html:has([data-campaign-steps], [data-automation-canvas], [data-website-editor])
 [data-callout][data-color="theme"],
 [data-box-swatch="theme"] {
   --box-background: var(--primary);
+}
+[data-callout][data-color="soft"],
+[data-box-swatch="soft"] {
+  --box-background: color-mix(in srgb, var(--background), var(--primary) 18%);
 }
 [data-callout][data-color="yellow"],
 [data-box-swatch="yellow"] {
@@ -736,7 +741,7 @@ html:has([data-campaign-steps], [data-automation-canvas], [data-website-editor])
     margin-top: 0;
   }
   & :where(h1, h2, h3, h4) {
-    color: var(--foreground);
+    color: var(--theme-heading, var(--foreground));
     font-family: var(--theme-font-heading);
     font-weight: var(--theme-heading-weight, 600);
     letter-spacing: var(--theme-heading-tracking, -0.02em);
@@ -758,6 +763,9 @@ html:has([data-campaign-steps], [data-automation-canvas], [data-website-editor])
   & :where(b, strong) {
     color: var(--foreground);
     font-weight: 600;
+  }
+  & :where(h1, h2, h3, h4) :where(b, strong) {
+    color: inherit;
   }
   & a {
     color: var(--theme-link, var(--foreground));
@@ -847,6 +855,7 @@ html:has([data-campaign-steps], [data-automation-canvas], [data-website-editor])
   /* A box in the theme's color is a button's: what's in it takes its text color, and its buttons the colors swapped. */
   & [data-callout][data-color="theme"] {
     --foreground: var(--primary-foreground);
+    --theme-heading: currentColor;
     --theme-link: currentColor;
     --theme-link-decoration: color-mix(in oklab, currentColor 45%, transparent);
     --muted-foreground: color-mix(in oklab, var(--primary-foreground) 80%, transparent);
@@ -857,6 +866,10 @@ html:has([data-campaign-steps], [data-automation-canvas], [data-website-editor])
   &.tiptap [data-callout][data-color="theme"] [data-button] > span {
     background: var(--primary-foreground);
     color: var(--primary);
+  }
+  /* The accent can be too faint to read on a tint of itself. */
+  & [data-callout][data-color="soft"] {
+    --theme-link: var(--foreground);
   }
   /* In the editor, a box's blocks are in its node view's content (components/BlockCallout.jsx). */
   & [data-callout] > :first-child,

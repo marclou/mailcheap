@@ -41,7 +41,7 @@ import {
 } from "@/lib/newsletter-form";
 import { OWN_DOMAIN_ID } from "@/lib/newsletter-sections";
 import { getSlugFormatProblem } from "@/lib/newsletter-settings";
-import { ADD_DOMAIN_PATH, DOMAINS_PATH } from "@/lib/newsletters";
+import { ADD_DOMAIN_PATH, DOMAINS_PATH, MAX_DESCRIPTION_LENGTH } from "@/lib/newsletters";
 import { REVIEW_REPLY } from "@/lib/review-reply";
 import { DEFAULT_SHARED_LOCAL_PART, getSharedAddress } from "@/lib/sender-rules";
 import { slugify } from "@/lib/slug";
@@ -239,6 +239,17 @@ function SectionGeneral({ draft, setDraft, set, newsletter, sharedDomain, appUrl
 						/>
 					</span>
 				)}
+			</Field>
+			<Field label="Description">
+				<Textarea
+					name="description"
+					value={draft.description}
+					rows={2}
+					maxLength={MAX_DESCRIPTION_LENGTH}
+					placeholder="One idea about building things, every Sunday."
+					className="resize-none"
+					onChange={(event) => set("description", event.target.value)}
+				/>
 			</Field>
 			<Field label="Image" hint="Square logo, 128×128 or larger">
 				<InputImage

@@ -67,9 +67,13 @@ test("a section's page sends its own fields only, so saving it leaves the other 
 	assert.deepEqual(readSettingsForm(fullForm("general")), {
 		name: "Field notes",
 		slug: "field-notes",
+		description: "One idea a week.",
 		imageUrl: "https://cdn.example.com/logo.png",
 		language: "he",
 	});
+	const openSinceBefore = fullForm("general");
+	openSinceBefore.delete("description");
+	assert.equal("description" in readSettingsForm(openSinceBefore), false, "a page without the field leaves it as it was");
 	assert.deepEqual(readSettingsForm(fullForm("sender")), {
 		fromName: "Jane",
 		fromEmail: "jane@example.com",
@@ -135,7 +139,7 @@ test("a switch only counts on its own page: off there, untouched elsewhere", () 
 
 	const general = fullForm("general");
 	for (const key of ["archiveEnabled", "requireConfirmation", "cleanupEnabled", "welcomeEnabled"]) general.delete(key);
-	assert.deepEqual(Object.keys(readSettingsForm(general)), ["name", "slug", "imageUrl", "language"]);
+	assert.deepEqual(Object.keys(readSettingsForm(general)), ["name", "slug", "description", "imageUrl", "language"]);
 });
 
 test("a collapsed email section sends nothing of it, so what it saved stays", () => {

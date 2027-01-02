@@ -44,11 +44,16 @@ export default function DesignPage() {
 					<Link href={getHelpHref("design", "dark-mode")}>Dark mode</Link>
 				</li>
 				<li>
-					<strong>Colors</strong>: the page, the text and the accent, for buttons and links, in light and in dark. On Auto, the
-					light and the dark ones show together, and the website and the email show the mode of the ones you change. The sun and
-					the moon above them switch it too, without changing anything. Every other shade comes from these three. An accent
-					changed in one mode only, like your brand&apos;s color, follows into the other, a little lighter or darker where its page
-					needs it. When the accent is too light to read as text, links keep the text color and the accent underlines them.
+					<strong>Colors</strong>: the page, the text, the headings and the accent, for buttons and links, in light and in dark. On
+					Auto, the light and the dark ones show together, and the website and the email show the mode of the ones you change. The
+					sun and the moon above them switch it too, without changing anything. Every other shade comes from the page, the text and
+					the accent. An accent or a headings&apos; color changed in one mode only, like your brand&apos;s, follows into the other,
+					a little lighter or darker where its page needs it. When the accent is too light to read as text, links keep the text
+					color and the accent underlines them.
+				</li>
+				<li>
+					<strong>Headings</strong>, in Colors: the headings in your emails, on your website and on your signup forms. They keep
+					the text&apos;s color until you pick one. To take it back, delete the code under the color and press <kbd>Enter</kbd>.
 				</li>
 				<li>
 					<strong>Fonts</strong>: one for headings and one for text, out of {THEME_FONTS.length}:{" "}
@@ -77,6 +82,11 @@ export default function DesignPage() {
 					width either way, and your website stays as it is.
 				</li>
 			</ul>
+			<FigureHelp
+				src="/help/design/customize.webp"
+				alt="A theme's customizer, with a green headings color in its light and dark colors, and an email beside it with its headings in that green."
+				caption="Headings in a brand's color"
+			/>
 			<p>
 				Save with the bar at the bottom, or discard. Reset takes the theme back to how it comes. Applying another theme starts from
 				that one: your changes to the one before go. Both keep your appearance.

@@ -123,9 +123,9 @@ test("the API gives the values in effect and what was changed", () => {
 		name: "Sunset",
 		customized: ["fonts"],
 		appearance: "auto",
-		colors: { background: "#fff3ec", text: "#2b1a1e", accent: "#ff5a36" },
-		lightColors: { background: "#fff3ec", text: "#2b1a1e", accent: "#ff5a36" },
-		darkColors: { background: "#1b1115", text: "#f7e6e1", accent: "#ff7a57" },
+		colors: { background: "#fff3ec", text: "#2b1a1e", accent: "#ff5a36", heading: null },
+		lightColors: { background: "#fff3ec", text: "#2b1a1e", accent: "#ff5a36", heading: null },
+		darkColors: { background: "#1b1115", text: "#f7e6e1", accent: "#ff7a57", heading: null },
 		fonts: { heading: "syne", body: "manrope" },
 		headingWeight: 700,
 		radius: "full",
@@ -276,6 +276,56 @@ test("an accent changed in one mode alone follows into the other, made to stand 
 	assert.ok(getContrast(fromDark.modes.light.colors.accent, fromDark.modes.light.colors.background) >= 3, "darkened for the light page");
 });
 
+test("headings take the text's color until they're given one, and go back to it", () => {
+	const plain = resolveTheme({ preset: "garden", lightColors: { text: "#102030" } });
+	assert.equal(plain.modes.light.heading, "#102030");
+	assert.equal(plain.modes.dark.heading, "#e1eae3");
+	assert.equal(plain.hasHeadingColor, false);
+	assert.doesNotMatch(getThemeStyleSheet(plain), /--theme-heading:/);
+
+	const branded = { preset: "garden", lightColors: { heading: "#B8321F" } };
+	assert.deepEqual(normalizeTheme(branded), { preset: "garden", lightColors: { heading: "#b8321f" } });
+	assert.equal(isCustomized(branded), true);
+	assert.match(getThemeStyleSheet(resolveTheme(branded)), /^(?:@font-face\{[^}]*\})*body\{[^}]*--theme-heading:#b8321f;/);
+	assert.equal(getEmailTheme(resolveTheme(branded)).heading, "#b8321f");
+	assert.equal(getEmailTheme(resolveTheme(branded)).text, getEmailTheme(resolveTheme({ preset: "garden" })).text, "the text keeps its own");
+	assert.deepEqual(mergeTheme(branded, { lightColors: { heading: null } }), { preset: "garden" });
+	assert.deepEqual(mergeTheme(branded, { lightColors: { text: "#000000" } }), { preset: "garden", lightColors: { text: "#000000", heading: "#b8321f" } });
+	assert.deepEqual(mergeTheme(branded, { preset: "swiss" }), { preset: "swiss" }, "another preset starts over");
+	assert.deepEqual(normalizeTheme({ preset: "garden", lightColors: { heading: "#1f2a22" } }), { preset: "garden" }, "the text's color is no change");
+	const { lightColors, darkColors } = getThemeOutput({ preset: "garden" });
+	assert.deepEqual([lightColors.heading, darkColors.heading], [null, null]);
+	const resent = mergeTheme({ preset: "garden" }, { lightColors: { ...lightColors, text: "#102030" } });
+	assert.equal(resolveTheme(resent).modes.light.heading, "#102030", "colors read and sent back with a new text leave headings following it");
+	assert.deepEqual(normalizeTheme({ preset: "garden", lightColors: { text: "#000000", heading: "#000000" } }), { preset: "garden", lightColors: { text: "#000000" } });
+});
+
+test("a headings' color set in one mode alone follows into the other, where it stands out on the page", () => {
+	const navy = resolveTheme({ preset: "garden", lightColors: { heading: "#1d3557" } });
+	assert.notEqual(navy.modes.dark.heading, "#1d3557", "too dark for Garden's dark page");
+	assert.ok(getContrast(navy.modes.dark.heading, navy.modes.dark.colors.background) >= 4.5);
+	const fromDark = resolveTheme({ preset: "midnight", darkColors: { heading: "#ffe600" } });
+	assert.ok(getContrast(fromDark.modes.light.heading, fromDark.modes.light.colors.background) >= 4.5);
+	const both = { preset: "garden", lightColors: { heading: "#1d3557" }, darkColors: { heading: "#e1eae3" } };
+	assert.deepEqual(normalizeTheme(both), both, "the text's color in one mode is a choice when the other's is its own");
+	assert.equal(resolveTheme(both).modes.dark.heading, "#e1eae3");
+});
+
+test("MailCheap's own colors stay the page's when only its headings get a color, and link previews keep their address", () => {
+	const theme = { preset: "mailcheap", lightColors: { heading: "#d92b16" } };
+	const resolved = resolveTheme(theme);
+	assert.equal(resolved.isAdaptive, true);
+	assert.equal(getThemeStyleSheet(resolved), `body{--theme-heading:#d92b16}.dark body{--theme-heading:${resolved.modes.dark.heading}}`);
+	assert.equal(getEmailTheme(resolved).heading, "#d92b16");
+	assert.equal(getEmailTheme(resolved).text, getEmailTheme(resolveTheme(null)).text);
+	assert.equal(getEmailTheme(resolved).dark.heading, resolved.modes.dark.heading);
+	assert.equal(getShareCardUrl({ slug: "notes", theme }, null, "https://app.test"), "https://app.test/archive/notes/og");
+	assert.equal(
+		getShareCardUrl({ slug: "notes", theme: { preset: "garden", lightColors: { heading: "#d92b16" } } }, null, "https://app.test"),
+		getShareCardUrl({ slug: "notes", theme: { preset: "garden" } }, null, "https://app.test")
+	);
+});
+
 test("a website's stylesheet has the light palette, then what changes in dark mode", () => {
 	const garden = getThemeStyleSheet(resolveTheme({ preset: "garden" }));
 	assert.match(garden, /body\{--background:#eef1e8;--foreground:#1f2a22;/);
@@ -296,7 +346,7 @@ test("a stored theme can't put CSS or markup of its own in a page: only hex colo
 	const hostile = {
 		preset: "garden",
 		lightColors: { background: "red;}body{display:none" },
-		darkColors: { accent: "#fff}</style><script>alert(1)</script>" },
+		darkColors: { accent: "#fff}</style><script>alert(1)</script>", heading: "#fff;}body{display:none" },
 		colors: { text: "url(https://example.com/x)" },
 		fonts: { heading: "x;}body{" },
 		radius: "none;}",

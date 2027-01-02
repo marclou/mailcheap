@@ -34,7 +34,7 @@ test("Add contacts has every way, in order: an import, the API, the form for the
 	assert.deepEqual(
 		ways.map(({ title, action }) => [title, action]),
 		[
-			["Import a CSV", "import"],
+			["Import a list", "import"],
 			["With the API", "api"],
 			["FORM_SECTION.label", "getSectionPath(FORM_SECTION.id)"],
 			["By hand", "add"],
@@ -154,14 +154,14 @@ describe("the Contacts page", () => {
 		assert.match(text, /Click Fields at the top of the Contacts page, or Contact fields in its ⋯ menu on a phone\./);
 		assert.match(text, /Segments, at the top of the Contacts page, opens yours,/);
 		assert.match(text, /Click Add contacts, at the top of the Contacts page, and pick how people join your list:/);
-		const ways = ["Import a CSV brings in", "With the API shows", "Signup forms opens", "By hand adds one person"].map((way) => text.indexOf(way));
+		const ways = ["Import a list brings in", "With the API shows", "Signup forms opens", "By hand adds one person"].map((way) => text.indexOf(way));
 		assert.ok(ways.every((index, at) => index > (ways[at - 1] ?? 0)), "in Add contacts' order");
 		assert.match(text, /Export, in the ⋯ menu at the top of the Contacts page, downloads the contacts that match your filters/);
 		assert.match(text, /They join at once, without a confirmation email, and get your welcome email if it&#x27;s on\./);
 		assert.doesNotMatch(text, /Add contact is also a button|Once your list has \d+ contacts/);
 
 		const importing = renderToStaticMarkup(createElement(m.importingPage.default)).replace(/<[^>]+>/g, "");
-		assert.match(importing, /click Add contacts, pick Import a CSV and choose the file, or drop it\s+anywhere on the page\./);
+		assert.match(importing, /click Add contacts, pick Import a list and choose the file, or drop it\s+anywhere on the page\./);
 		const website = renderToStaticMarkup(createElement(m.websitePage.default)).replace(/<[^>]+>/g, "");
 		assert.match(website, /By hand or from a file: Add contacts, at the top of the\s+Contacts page, lists every way to add them\./);
 	});

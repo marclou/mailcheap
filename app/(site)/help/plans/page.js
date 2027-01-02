@@ -62,6 +62,16 @@ export default function PlansPage() {
 				5 to 10 business days. Chat with us anytime meanwhile. Later, a block pauses your plan&apos;s billing instead, as below.
 			</p>
 
+			<h2 id="invoices">Invoices and VAT number</h2>
+			<p>
+				When you pay for a plan, Stripe asks for your billing address. For a company, tick I&apos;m purchasing as a business and add
+				its name and VAT number, or your country&apos;s own tax ID. Your invoices show them from the first one.
+			</p>
+			<p>
+				To add or change them later, use Manage billing on the <LinkApp href="/billing">billing page</LinkApp>. Your next invoices
+				show the change.
+			</p>
+
 			<h2 id="emails">What counts as an email</h2>
 			<p>
 				Every email MailCheap sends for you: issues, <Link href={getHelpHref("automations")}>automation</Link> emails, last-chance
@@ -138,7 +148,8 @@ export default function PlansPage() {
 			<p>
 				Change your plan anytime with Change plan, on your plan on the <LinkApp href="/billing">billing page</LinkApp>: Stripe shows
 				what you&apos;ll pay before you confirm, in US dollars. If your list is over a plan&apos;s subscribers, that page names the
-				smallest plan that fits. Manage billing, on the same page, opens Stripe&apos;s portal for your card and invoices.
+				smallest plan that fits. Manage billing, on the same page, opens Stripe&apos;s portal for your card, billing address, tax ID and
+				invoices.
 			</p>
 			<p>
 				To cancel your plan, use <LinkApp href="/billing/cancel">Cancel plan</LinkApp> on the billing page. It shows what

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AlertTriangle, Check, ChevronDown, Loader2, X } from "lucide-react";
 import { getImports } from "@/app/(app)/contacts/actions";
@@ -18,22 +19,23 @@ const DISMISSED_EVENT = "mailcheap:dismissed-imports";
 
 // The newsletter's imports going on in the background, and the ones that just finished: counts as the rows go in, a
 // toast when one finishes. imports: lib/import-jobs.js toImportView, newest first; the page sends new ones on refresh.
-export default function CardImports({ newsletterId, imports: initialImports }) {
+// beehiivImport: the latest from beehiiv (lib/beehiiv-import.js toBeehiivView), whose posts have a line of their own.
+export default function CardImports({ newsletterId, imports: initialImports, beehiivImport: initialBeehiiv = null }) {
 	const router = useRouter();
-	const [state, setState] = useState({ from: initialImports, imports: initialImports });
-	if (state.from !== initialImports) setState({ from: initialImports, imports: initialImports });
-	const { imports } = state;
+	const [state, setState] = useState({ from: initialImports, imports: initialImports, beehiiv: initialBeehiiv });
+	if (state.from !== initialImports) setState({ from: initialImports, imports: initialImports, beehiiv: initialBeehiiv });
+	const { imports, beehiiv } = state;
 	const dismissedValue = useSyncExternalStore(subscribeDismissed, readDismissedValue, () => "[]");
 	const dismissed = useMemo(() => parseDismissed(dismissedValue), [dismissedValue]);
 	const statuses = useRef(new Map(initialImports.map((item) => [item.importId, item.status])));
-	const isRunning = imports.some((item) => item.status === "processing");
+	const isRunning = beehiiv?.status === "processing" || imports.some((item) => item.status === "processing");
 
 	useEffect(() => {
 		if (!isRunning) return;
 		let isCancelled = false;
 		const timer = setInterval(async () => {
 			const result = await getImports(newsletterId);
-			if (!isCancelled && Array.isArray(result?.imports)) setState((current) => ({ ...current, imports: result.imports }));
+			if (!isCancelled && Array.isArray(result?.imports)) setState((current) => ({ ...current, imports: result.imports, beehiiv: result.beehiiv }));
 		}, POLL_MS);
 		return () => {
 			isCancelled = true;
@@ -61,13 +63,16 @@ export default function CardImports({ newsletterId, imports: initialImports }) {
 		window.dispatchEvent(new Event(DISMISSED_EVENT));
 	}
 
-	const shown = imports.filter((item) => item.status === "processing" || (isRecent(item) && !dismissed.includes(item.importId)));
-	if (shown.length === 0) return null;
+	const isShown = (item) => item.status === "processing" || (isRecent(item) && !dismissed.includes(item.importId));
+	const shown = imports.filter(isShown);
+	const hasPosts = Boolean(beehiiv) && isShown(beehiiv) && hasPostsToShow(beehiiv);
+	if (shown.length === 0 && !hasPosts) return null;
 	return (
 		<div className="flex flex-col gap-2">
 			{shown.map((item) => (
 				<RowImport key={item.importId} item={item} onDismiss={() => dismiss(item.importId)} />
 			))}
+			{hasPosts && <RowPosts item={beehiiv} onDismiss={() => dismiss(beehiiv.importId)} />}
 		</div>
 	);
 }
@@ -77,7 +82,7 @@ function RowImport({ item, onDismiss }) {
 	const dropped = Object.entries(item.dropped).filter(([, count]) => count > 0);
 	const droppedTotal = dropped.reduce((sum, [, count]) => sum + count, 0);
 	const isRunning = item.status === "processing";
-	const name = item.fileName || "contacts";
+	const name = item.source === "beehiiv" ? `subscribers from ${item.fileName || "beehiiv"}` : item.fileName || "contacts";
 	return (
 		<div className="rounded-xl px-4 py-3 shadow-border animate-enter">
 			<div className="flex items-center gap-3">
@@ -99,25 +104,9 @@ function RowImport({ item, onDismiss }) {
 						<ChevronDown className={cn("size-3.5 transition-transform duration-200", isOpen && "rotate-180")} aria-hidden="true" />
 					</button>
 				)}
-				{!isRunning && (
-					<button
-						type="button"
-						onClick={onDismiss}
-						aria-label="Dismiss"
-						className="grid size-7 shrink-0 place-items-center rounded-md text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
-					>
-						<X className="size-4" />
-					</button>
-				)}
+				{!isRunning && <ButtonDismiss onClick={onDismiss} />}
 			</div>
-			{isRunning && (
-				<div className="mt-3 h-1 overflow-hidden rounded-full bg-muted">
-					<div
-						className="h-full rounded-full bg-foreground transition-[width] duration-500"
-						style={{ width: `${Math.max(getShare(item), 0.02) * 100}%` }}
-					/>
-				</div>
-			)}
+			{isRunning && <BarProgress share={getShare(item)} />}
 			{isOpen && (
 				<div className="mt-3 flex flex-col gap-3 border-t border-border/60 pt-3">
 					{dropped.length > 0 && (
@@ -134,6 +123,88 @@ function RowImport({ item, onDismiss }) {
 				</div>
 			)}
 		</div>
+	);
+}
+
+// Its contacts first, then its posts: until they're counted there's nothing to say of them, and an import that stopped
+// before them says so on its contacts' line.
+function hasPostsToShow({ status, contacts, posts }) {
+	if (!posts) return false;
+	if (status === "failed") return contacts?.status !== "failed";
+	return posts.total !== null || contacts?.status !== "processing";
+}
+
+function RowPosts({ item, onDismiss }) {
+	const { status, publication, posts } = item;
+	const isRunning = status === "processing";
+	const title = isRunning
+		? `Importing posts from ${publication}`
+		: status === "failed"
+			? `Import of posts from ${publication} stopped`
+			: posts.total > 0
+				? `Imported ${formatNumber(posts.published)} ${posts.published === 1 ? "post" : "posts"} from ${publication}`
+				: `No new posts from ${publication}`;
+	const detail = describePosts(item);
+	return (
+		<div className="rounded-xl px-4 py-3 shadow-border animate-enter">
+			<div className="flex items-center gap-3">
+				<IconStatus status={status} />
+				<div className="min-w-0 flex-1">
+					<p className="truncate text-sm font-medium">{title}</p>
+					{detail && <p className="text-xs text-pretty text-muted-foreground tabular-nums">{detail}</p>}
+				</div>
+				{posts.published > 0 && (
+					<Link
+						href="/campaigns"
+						className="shrink-0 rounded-md px-1.5 py-1 text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
+					>
+						See them
+					</Link>
+				)}
+				{!isRunning && <ButtonDismiss onClick={onDismiss} />}
+			</div>
+			{isRunning && !posts.isInReview && <BarProgress share={posts.total ? countPosts(posts) / posts.total : 0} />}
+		</div>
+	);
+}
+
+function countPosts({ published, held, drafts, skipped }) {
+	return published + held + drafts + skipped;
+}
+
+function describePosts({ status, error, posts }) {
+	const counts = [
+		posts.held > 0 && `${formatNumber(posts.held)} being checked`,
+		posts.drafts > 0 && `${formatNumber(posts.drafts)} kept as ${posts.drafts === 1 ? "a draft" : "drafts"}`,
+		posts.skipped > 0 && `${formatNumber(posts.skipped)} left out`,
+	];
+	if (status === "processing") {
+		if (posts.total === null) return "Finding them";
+		if (posts.isInReview) return "They go on your website once MailCheap has reviewed your newsletter";
+		counts.unshift(`${formatNumber(countPosts(posts))} of ${formatNumber(posts.total)}`);
+	}
+	if (status === "failed") counts.unshift(error);
+	return counts.filter(Boolean).join(" · ");
+}
+
+function BarProgress({ share }) {
+	return (
+		<div className="mt-3 h-1 overflow-hidden rounded-full bg-muted">
+			<div className="h-full rounded-full bg-foreground transition-[width] duration-500" style={{ width: `${Math.max(share, 0.02) * 100}%` }} />
+		</div>
+	);
+}
+
+function ButtonDismiss({ onClick }) {
+	return (
+		<button
+			type="button"
+			onClick={onClick}
+			aria-label="Dismiss"
+			className="grid size-7 shrink-0 place-items-center rounded-md text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
+		>
+			<X className="size-4" />
+		</button>
 	);
 }
 
@@ -157,6 +228,7 @@ function describeProgress(item, droppedTotal) {
 	].filter(Boolean);
 	if (item.status === "failed") return [item.error, ...(item.processed > 0 ? counts : [])].filter(Boolean).join(" · ");
 	if (item.status !== "processing") return counts.join(" · ");
+	if (isReadingList(item)) return ["Reading your list", item.created > 0 && counts[0]].filter(Boolean).join(" · ");
 	const total = item.total ?? item.received;
 	const progress =
 		item.total && item.received < item.total
@@ -165,7 +237,13 @@ function describeProgress(item, droppedTotal) {
 	return [progress, item.processed > 0 && counts[0]].filter(Boolean).join(" · ");
 }
 
+// Its rows still come from beehiiv, which doesn't say how many there are.
+function isReadingList(item) {
+	return item.source === "beehiiv" && !item.total;
+}
+
 function getShare(item) {
+	if (isReadingList(item)) return 0;
 	const total = item.total ?? item.received;
 	return total ? Math.min(1, item.processed / total) : 0;
 }

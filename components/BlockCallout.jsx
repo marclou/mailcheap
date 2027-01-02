@@ -54,7 +54,7 @@ export default function BlockCallout({ node, updateAttributes, editor, getPos, e
 					</PopoverTrigger>
 					<PopoverContent
 						align="end"
-						className="w-72 p-0"
+						className="w-80 p-0"
 						style={style}
 						onCloseAutoFocus={(event) => {
 							event.preventDefault();
@@ -63,7 +63,7 @@ export default function BlockCallout({ node, updateAttributes, editor, getPos, e
 					>
 						<div className="flex flex-col gap-2 p-3">
 							<p className="text-sm font-medium">Box color</p>
-							<div role="radiogroup" aria-label="Box color" className="grid grid-cols-6 gap-1">
+							<div role="radiogroup" aria-label="Box color" className="grid grid-cols-7 gap-1">
 								{BOX_COLORS.map((item) => (
 									<button
 										key={item}

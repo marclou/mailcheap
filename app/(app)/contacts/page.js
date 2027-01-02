@@ -13,6 +13,7 @@ import StateEmpty from "@/components/StateEmpty";
 import TableContacts, { NavPages } from "@/components/TableContacts";
 import { Skeleton } from "@/components/ui/skeleton";
 import { scoped } from "@/lib/account-scope";
+import { getBeehiivImport } from "@/lib/beehiiv-import";
 import { canAskForReview, getCleanupSignedUpBefore, hasAskedForReview } from "@/lib/block-cleanup-rules";
 import { getAppUrl, isCloud } from "@/lib/config";
 import { getFieldOptions } from "@/lib/contact-fields";
@@ -43,14 +44,15 @@ export default async function ContactsPage({ searchParams }) {
 	const page = Math.max(1, Number.parseInt(params.page, 10) || 1);
 	const fields = getFieldOptions(account);
 
-	const [{ contacts, counts, totalAll, total }, tags, sources, imports] = newsletterId
+	const [{ contacts, counts, totalAll, total }, tags, sources, imports, beehiivImport] = newsletterId
 		? await Promise.all([
 				findContactsPage(account, { newsletterId, page, ...toListQuery(filters) }),
 				listContactTags(account, newsletterId),
 				listContactSources(account, newsletterId),
 				listImports(account, { newsletterId: selected._id, limit: 3 }),
+				getBeehiivImport(account, selected._id),
 			])
-		: [NO_PAGE, [], [], []];
+		: [NO_PAGE, [], [], [], null];
 	const cleanup = newsletterId && canAskForReview(account) ? await getCleanup(account, newsletterId) : null;
 	const pageCount = Math.max(1, Math.ceil(total / CONTACTS_PAGE_SIZE));
 	// totalAll counts within the search and the filters but every status, while the card of an empty list and the export
@@ -61,7 +63,7 @@ export default async function ContactsPage({ searchParams }) {
 			? await Contact.countDocuments(scoped(account, { newsletterId: selected._id }), { limit: 1 })
 			: totalAll;
 	const hasContacts = listCount > 0;
-	const newsletter = selected && toNewsletterOption(selected);
+	const newsletter = selected && { ...toNewsletterOption(selected), hasWebsite: Boolean(selected.archiveEnabled) };
 	const importGuides = isCloud() ? siteExtensions.importGuides : [];
 	const curl = getAddContactCurl(getAppUrl(), selected?.slug);
 
@@ -87,7 +89,7 @@ export default async function ContactsPage({ searchParams }) {
 
 			<div className="flex flex-col gap-4">
 				{cleanup && <CardBlockCleanup key={newsletterId} newsletterId={newsletterId} {...cleanup} />}
-				{newsletterId && <CardImports key={newsletterId} newsletterId={newsletterId} imports={imports} />}
+				{newsletterId && <CardImports key={newsletterId} newsletterId={newsletterId} imports={imports} beehiivImport={beehiivImport} />}
 				{hasContacts && (
 					<Suspense fallback={<Skeleton className="h-9 w-full rounded-lg" />}>
 						<FilterContacts

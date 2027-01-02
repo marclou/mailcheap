@@ -20,10 +20,38 @@ export async function importContacts({ newsletterId, rows, consent, importId, du
 	return output;
 }
 
-// The newsletter's latest imports, for the card that follows them on the contacts page.
+// The newsletter's latest imports, and its posts coming over from beehiiv, for the card that follows them on the contacts
+// page.
 export async function getImports(newsletterId) {
-	const { output, failure } = await runDashboardAction("list_imports", { ...(newsletterId && { newsletter: String(newsletterId) }), limit: 3 });
+	const newsletter = newsletterId && { newsletter: String(newsletterId) };
+	const [contacts, beehiiv] = await Promise.all([
+		runDashboardAction("list_imports", { ...newsletter, limit: 3 }),
+		runDashboardAction("get_beehiiv_import", { ...newsletter }),
+	]);
+	const failure = contacts.failure ?? beehiiv.failure;
 	if (failure) return toFormError(failure);
+	return { imports: contacts.output.imports, beehiiv: beehiiv.output.import };
+}
+
+// What a beehiiv API key reaches, to pick the publication to bring over.
+export async function getBeehiivPublications(key) {
+	const { output, failure } = await runDashboardAction("list_beehiiv_publications", { beehiivKey: String(key ?? "") });
+	if (failure) return toFormError(failure);
+	return output;
+}
+
+export async function importFromBeehiiv({ newsletterId, key, publicationId, subscribers, posts, tags, consent } = {}) {
+	const { output, failure } = await runDashboardAction("import_from_beehiiv", {
+		newsletter: String(newsletterId ?? ""),
+		beehiivKey: String(key ?? ""),
+		publication: String(publicationId ?? ""),
+		subscribers: subscribers === true,
+		posts: posts === true,
+		...(Array.isArray(tags) && tags.length > 0 && { tags: readTags(tags) }),
+		consent: consent === true,
+	});
+	if (failure) return toFormError(failure);
+	revalidatePath("/contacts");
 	return output;
 }
 

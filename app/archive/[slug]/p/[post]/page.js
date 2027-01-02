@@ -1,4 +1,4 @@
-import { notFound } from "next/navigation";
+import { notFound, permanentRedirect } from "next/navigation";
 import AvatarNewsletter from "@/components/AvatarNewsletter";
 import BadgeDate from "@/components/BadgeDate";
 import BadgeViews from "@/components/BadgeViews";
@@ -12,7 +12,7 @@ import TrackView from "@/components/TrackView";
 import TriggerSubscribe from "@/components/TriggerSubscribe";
 import { loadArchiveAuthor } from "@/lib/archive-author";
 import { renderIssueBody } from "@/lib/archive-content";
-import { countReaders, getArchiveIssue, getArchiveNewsletter, listArchiveIssues, toSubscribePitch, withIndexing } from "@/lib/archive-data";
+import { countReaders, findImportedPostSlug, getArchiveIssue, getArchiveNewsletter, listArchiveIssues, toSubscribePitch, withIndexing } from "@/lib/archive-data";
 import { getArchiveUrls } from "@/lib/archive-hosts";
 import { getIssueDate } from "@/lib/archive-issues";
 import { getIssueSeo } from "@/lib/archive-seo";
@@ -33,6 +33,15 @@ async function getIssuePage(params) {
 	return { newsletter, issue, author };
 }
 
+// A link to a post from the platform the newsletter came from, where its slug was another.
+async function redirectImportedPost(params) {
+	const { slug, post } = await params;
+	const newsletter = await getArchiveNewsletter(slug);
+	const current = newsletter && (await findImportedPostSlug(newsletter, post));
+	if (!current) notFound();
+	permanentRedirect(getArchiveUrls(newsletter).post(current));
+}
+
 export async function generateMetadata({ params }) {
 	const page = await getIssuePage(params);
 	return page ? getIssueSeo(await withIndexing(page.newsletter), page.issue, undefined, page.author).metadata : {};
@@ -40,7 +49,7 @@ export async function generateMetadata({ params }) {
 
 export default async function IssuePage({ params }) {
 	const page = await getIssuePage(params);
-	if (!page) notFound();
+	if (!page) return redirectImportedPost(params);
 	const { newsletter, issue, author } = page;
 
 	const [more, readers] = await Promise.all([

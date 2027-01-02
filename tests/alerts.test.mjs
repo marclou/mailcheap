@@ -453,7 +453,7 @@ describe("what alerts", () => {
 			for (const authorization of [undefined, CRON_SECRET, `Bearer ${CRON_SECRET.slice(1)}`, `Bearer ${CRON_SECRET}x`, "Bearer someone-elses-secret-0123456789"]) {
 				assert.equal((await call(authorization)).status, 401, String(authorization));
 			}
-			const { summaries, domains, imports, billing, refunds, legacyPlans, renewals, automations, ...checks } = await (await call(`Bearer ${CRON_SECRET}`)).json();
+			const { summaries, domains, imports, beehiiv, billing, refunds, legacyPlans, renewals, automations, ...checks } = await (await call(`Bearer ${CRON_SECRET}`)).json();
 			assert.deepEqual(checks, { postshiba: { alerts: [] }, telegram: { skipped: "already announced" }, tatami: { skipped: "not configured" } });
 			assert.equal(typeof automations.late, "number", "and the automations whose job didn't come");
 			assert.equal(typeof summaries.queued, "number", "and the summary emails due this hour");
@@ -461,6 +461,7 @@ describe("what alerts", () => {
 			assert.equal(typeof imports.checked, "number", "and the imports that stalled with nobody looking");
 			assert.equal(typeof billing.paused, "number", "and the billing of blocked accounts");
 			assert.equal(typeof refunds.refunded, "number", "and the new-account refunds Marc approved that Stripe didn't finish");
+			assert.equal(typeof beehiiv.resumed, "number", "and the imports from beehiiv");
 			assert.equal(typeof legacyPlans.ended, "number", "and the plans that never started");
 			assert.equal(typeof renewals.reminded, "number", "and the reminders before a renewal owners asked for");
 

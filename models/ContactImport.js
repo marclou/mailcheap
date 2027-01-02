@@ -7,7 +7,7 @@ const counter = { type: Number, default: 0 };
 // Imports from before background jobs have no status: they ran while the browser waited, so they're done.
 export const IMPORT_STATUSES = ["processing", "done", "failed"];
 
-// One CSV import, with the customer's word that these people agreed to their emails. Its rows arrive in chunks
+// One import of a CSV, or of a beehiiv list (source), with the customer's word that these people agreed to their emails. Its rows arrive in chunks
 // (ImportChunk) that a background job processes in order (lib/import-jobs.js).
 const contactImportSchema = new mongoose.Schema(
 	{
@@ -24,6 +24,8 @@ const contactImportSchema = new mongoose.Schema(
 		// The rows the whole import sends, when the caller says (the dashboard does): it's done once they're all in.
 		total: { type: Number, min: 0 },
 		received: counter,
+		// A background job is still reading its rows from another platform (lib/beehiiv-import.js).
+		isReading: { type: Boolean },
 		chunks: counter,
 		// The chunk the job processes next, and until when a run holds it.
 		nextChunk: counter,

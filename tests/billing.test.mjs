@@ -159,6 +159,27 @@ describe("checkout", () => {
 		assert.equal(created.get("success_url"), "http://localhost:3000/billing/return?session_id={CHECKOUT_SESSION_ID}");
 	});
 
+	test("Checkout asks for a billing address and an optional tax ID, and saves them for the invoices of new and returning customers", async () => {
+		const user = await signIn("invoice-details@example.com");
+		const open = async () => {
+			await as(user, () => catchRedirect(m.billing.choosePlan(form({ plan: "starter", interval: "month" }))));
+			return calls.findLast(({ path }) => path === "/v1/checkout/sessions").body;
+		};
+		const first = await open();
+		assert.equal(first.get("billing_address_collection"), "required");
+		assert.equal(first.get("tax_id_collection[enabled]"), "true");
+		assert.equal(first.get("tax_id_collection[required]"), null, "people without a VAT number can pay");
+		assert.equal([...first.keys()].some((key) => key.startsWith("customer_update")), false, "Stripe refuses it without a customer");
+
+		await m.Account.updateOne({ _id: user.accountId }, { $set: { stripeCustomerId: "cus_returning", subscriptionStatus: "canceled" } });
+		const returning = await open();
+		assert.equal(returning.get("customer"), "cus_returning");
+		assert.equal(returning.get("customer_email"), null);
+		assert.equal(returning.get("billing_address_collection"), "required");
+		assert.equal(returning.get("tax_id_collection[enabled]"), "true");
+		assert.deepEqual([returning.get("customer_update[name]"), returning.get("customer_update[address]")], ["auto", "auto"]);
+	});
+
 	test("without attribution cookies the session's metadata is the account id alone, from the plan links and the plan picker", async () => {
 		const user = await signIn("metadata@example.com");
 		const link = new Request("http://localhost:3000/billing/checkout?plan=growth&interval=year");

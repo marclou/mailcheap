@@ -64,7 +64,7 @@ export default function DialogAddContacts({ newsletter, curl, importGuides, chil
 						<DialogTitle>Add contacts</DialogTitle>
 					</DialogHeader>
 					<div className="grid grid-cols-2 gap-2">
-						<TileWay title="Import a CSV" description="Your list from another app" onPick={() => pick("import")}>
+						<TileWay title="Import a list" description="From beehiiv or a CSV file" onPick={() => pick("import")}>
 							<span className={cn("relative", LIFT)}>
 								<span className={cn(PAGE, "grid grid-cols-3 content-start gap-x-1 gap-y-1.5 p-1.5")}>
 									{CELLS.map((cell) => (

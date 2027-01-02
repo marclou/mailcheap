@@ -176,12 +176,12 @@ export default function WritingPage() {
 			<p>
 				Type <kbd>/</kbd> and pick Box to set part of an issue apart, like a deal, a sponsor or a tip: what you write in it sits on
 				a background, gray at first. Point at a box and click the color in its corner to pick another: your theme&apos;s color, for
-				what readers shouldn&apos;t miss, or yellow, green, blue or pink. The text in it changes to stay easy to read, and Remove
+				what readers shouldn&apos;t miss, Soft, a light tint of it, or yellow, green, blue or pink. The text in it changes to stay easy to read, and Remove
 				the box, in the same menu, keeps what&apos;s in it.
 			</p>
 			<FigureHelp
 				src="/help/writing/box.webp"
-				alt="A box in the newsletter's own color with a deal in it, its color menu open on six colors, and a yellow box with a tip under it."
+				alt="A box in the newsletter's own color with a deal in it, its color menu open on seven colors, and a box in a soft tint of it with a tip under it."
 				caption="A box and its colors"
 			/>
 			<p>

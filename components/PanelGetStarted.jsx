@@ -137,7 +137,7 @@ const STEPS = {
 	},
 	subscribers: {
 		title: "Add your subscribers",
-		description: "Import a CSV, take signups on your site, or add them with the API or by hand.",
+		description: "Import your list, take signups on your site, or add them with the API or by hand.",
 		href: "/contacts",
 		action: "Add contacts",
 	},

@@ -57,6 +57,11 @@ export default function NewslettersPage() {
 					An account changes slugs {SLUG_CHANGES.limit} times {formatWindow(SLUG_CHANGES.window)} at most.
 				</li>
 				<li>
+					<strong>Description</strong>: what it&apos;s about, in a line. It&apos;s under its name on your website and on your signup
+					forms, and in the built-in confirmation email. The <LinkApp href="/newsletters/website/editor">website editor</LinkApp>{" "}
+					has it too: change it in either.
+				</li>
+				<li>
 					<strong>Image</strong>: a square logo, 128×128 pixels or larger, for your website and the pictures it shows when shared.
 				</li>
 				<li>
@@ -70,6 +75,11 @@ export default function NewslettersPage() {
 					{LANGUAGES.map(({ name }) => name).join(", ")}.
 				</li>
 			</ul>
+			<FigureHelp
+				src="/help/newsletters/general.webp"
+				alt="The General page, with the newsletter's name, slug, description, image and language, which is set to Greek."
+				caption="The General page"
+			/>
 
 			<h2 id="sender">Sender</h2>
 			<ul>

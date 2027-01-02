@@ -3,6 +3,7 @@ import BlockCode from "@/components/BlockCode";
 import ButtonAssistantListing from "@/components/ButtonAssistantListing";
 import HeaderDocs from "@/components/HeaderDocs";
 import LinkApp from "@/components/LinkApp";
+import { isSendTool } from "@/lib/actions/define-action";
 import { ACTION_GROUPS, ACTIONS } from "@/lib/actions/registry";
 import { getAppUrl } from "@/lib/config";
 import { getDocsPageMetadata } from "@/lib/docs/llms";
@@ -22,7 +23,7 @@ export default function McpPage() {
 	const mcpUrl = getMcpUrl(appUrl);
 	const connectors = getMcpConnectors(appUrl);
 	const clients = getMcpClients(appUrl);
-	const sendTools = ACTIONS.filter((action) => action.destructive && action.openWorld && SENDING_GROUPS.has(action.group));
+	const sendTools = ACTIONS.filter((action) => isSendTool(action) && SENDING_GROUPS.has(action.group));
 	const setups = connectors.length + clients.length;
 
 	return (

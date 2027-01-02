@@ -31,6 +31,14 @@ test("a theme paints the email: page, text, headings, links, boxes and footer", 
 	assert.equal(text, render(null).text, "the text version doesn't change");
 });
 
+test("headings have the theme's color for them, in light and in dark, and the text keeps its own", () => {
+	const theme = { preset: "garden", lightColors: { heading: "#b8321f" }, darkColors: { heading: "#ff9f80" } };
+	const { html } = render(theme);
+	assert.match(html, /^\.body h1, \.body h2, \.body h3 \{ line-height: 1\.3; margin: 40px 0 15px; color: #b8321f;/m);
+	assert.match(html, /^\.body h1, \.body h2, \.body h3 \{ color: #ff9f80; \}$/m);
+	assert.equal(html.replaceAll("#b8321f", "#1f2a22").replaceAll("#ff9f80", "#e1eae3"), render({ preset: "garden" }).html, "nothing else changes");
+});
+
 test("emails are written in the theme's light colors, and mail apps in dark mode get its dark ones", () => {
 	const { html } = render({ preset: "midnight" });
 	assert.match(html, /<meta name="color-scheme" content="light dark">/);

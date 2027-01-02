@@ -15,24 +15,26 @@ import {
 	SHADOW_OPTIONS,
 	SPACING_OPTIONS,
 	TEXT_DIRECTION_OPTIONS,
-	THEME_COLOR_KEYS,
 	THEME_MODES,
+	resolveTheme,
 } from "@/lib/themes";
 import { cn } from "@/lib/utils";
 
 // The customizer's controls, on a theme's full values (FormTheme's draft): who gets which colors, the colors, fonts,
 // shapes, writing direction and where emails sit. On auto, the light and the dark colors show together, each row named
 // after its mode and the one the preview shows (shownMode) marked, and editing one calls onModeEdit, for the preview to
-// show its mode. The colors of one mode for everyone go unnamed: the appearance above them says which. Alignment only
+// show its mode. The colors of one mode for everyone go unnamed: the appearance above them says which. Headings show the
+// color they follow until they're given one, and emptying its code goes back to it. Alignment only
 // shows in emails: a pick calls onEmailChange, for the preview to show one.
 export default function FieldsTheme({ values, onChange, shownMode, onModeEdit, onEmailChange }) {
 	const headingFont = getFont(values.fonts.heading);
 	const isAuto = values.appearance === "auto";
 	const modes = isAuto ? THEME_MODES : [values.appearance];
-	const lowContrastModes = modes.filter((mode) => {
-		const { text, background } = values[COLOR_GROUPS[mode]];
-		return getContrast(text, background) < 4.5;
-	});
+	const headings = Object.fromEntries(Object.entries(resolveTheme(values).modes).map(([mode, { heading }]) => [mode, heading]));
+	const isFaint = (mode, color, contrast) => getContrast(color, values[COLOR_GROUPS[mode]].background) < contrast;
+	const faintTextModes = modes.filter((mode) => isFaint(mode, values[COLOR_GROUPS[mode]].text, 4.5));
+	// Headings are large text, which WCAG asks less of. Those in a faint text's color are in its warning.
+	const faintHeadingModes = modes.filter((mode) => !faintTextModes.includes(mode) && isFaint(mode, headings[mode], 3));
 
 	function set(key, value) {
 		onChange({ ...values, [key]: value });
@@ -78,9 +80,9 @@ export default function FieldsTheme({ values, onChange, shownMode, onModeEdit, o
 				</p>
 			</Group>
 			<Group label="Colors">
-				<div className={cn("grid", isAuto ? "grid-cols-[3.25rem_repeat(3,minmax(0,1fr))]" : "grid-cols-3")}>
+				<div className={cn("grid", isAuto ? "grid-cols-[3.25rem_repeat(4,minmax(0,1fr))]" : "grid-cols-4")}>
 					<div aria-hidden="true" className="col-span-full grid grid-cols-subgrid pb-1">
-						{THEME_COLOR_KEYS.map((key) => (
+						{COLOR_KEYS.map((key) => (
 							<span key={key} className={cn("text-center text-xs text-muted-foreground", isAuto && "first:col-start-2")}>
 								{COLOR_LABELS[key]}
 							</span>
@@ -105,12 +107,13 @@ export default function FieldsTheme({ values, onChange, shownMode, onModeEdit, o
 										{label}
 									</span>
 								)}
-								{THEME_COLOR_KEYS.map((key) => (
+								{COLOR_KEYS.map((key) => (
 									<SwatchColor
 										key={key}
 										label={`${label} ${COLOR_LABELS[key].toLowerCase()}`}
-										value={values[group][key]}
+										value={key === "heading" ? headings[mode] : values[group][key]}
 										onChange={(color) => setGroup(group, key, color)}
+										onClear={key === "heading" ? () => setGroup(group, key, null) : undefined}
 										onEdit={() => onModeEdit(mode)}
 									/>
 								))}
@@ -118,13 +121,8 @@ export default function FieldsTheme({ values, onChange, shownMode, onModeEdit, o
 						);
 					})}
 				</div>
-				{lowContrastModes.length > 0 && (
-					<p className="mt-3 flex items-center gap-1.5 text-xs text-amber-600 animate-enter dark:text-amber-400">
-						<CircleAlert className="size-3.5 shrink-0" aria-hidden="true" />
-						Text and page are hard to tell apart
-						{isAuto && ` in ${lowContrastModes.map((mode) => MODES[mode].label.toLowerCase()).join(" and ")}`}
-					</p>
-				)}
+				<NoteFaint what="Text" modes={faintTextModes} isAuto={isAuto} />
+				<NoteFaint what="Headings" modes={faintHeadingModes} isAuto={isAuto} />
 			</Group>
 			<Group label="Fonts">
 				<div className="grid gap-2">
@@ -286,9 +284,21 @@ function Group({ label, action, children }) {
 	);
 }
 
+function NoteFaint({ what, modes, isAuto }) {
+	if (modes.length === 0) return null;
+	return (
+		<p className="mt-3 flex items-center gap-1.5 text-xs text-amber-600 animate-enter dark:text-amber-400">
+			<CircleAlert className="size-3.5 shrink-0" aria-hidden="true" />
+			{what} and page are hard to tell apart
+			{isAuto && ` in ${modes.map((mode) => MODES[mode].label.toLowerCase()).join(" and ")}`}
+		</p>
+	);
+}
+
 // The swatch opens the system's color picker; the code under it takes a pasted hex color. onEdit: either was pressed,
-// focused or changed. Safari doesn't focus a color input it opens.
-function SwatchColor({ label, value, onChange, onEdit }) {
+// focused or changed. Safari doesn't focus a color input it opens. onClear: the code was emptied, for a color that can
+// go unset.
+function SwatchColor({ label, value, onChange, onClear, onEdit }) {
 	const [text, setText] = useState(null);
 
 	function change(color) {
@@ -298,7 +308,8 @@ function SwatchColor({ label, value, onChange, onEdit }) {
 
 	function commit() {
 		const color = normalizeHexColor(text);
-		if (color) change(color);
+		if (color && color !== value) change(color);
+		else if (text?.trim() === "") onClear?.();
 		setText(null);
 	}
 
@@ -397,7 +408,8 @@ export function Segmented({ label, value, options, onChange, size = "default" })
 	);
 }
 
-const COLOR_LABELS = { background: "Page", text: "Text", accent: "Accent" };
+const COLOR_KEYS = ["background", "text", "heading", "accent"];
+const COLOR_LABELS = { background: "Page", text: "Text", heading: "Headings", accent: "Accent" };
 const APPEARANCES = {
 	auto: { label: "Auto", icon: SunMoon, hint: "Each reader sees light or dark, as their device is set." },
 	light: { label: "Light", icon: Sun, hint: "Everyone sees the light colors, on your website and in emails." },

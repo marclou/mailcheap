@@ -183,8 +183,9 @@ describe("every action", () => {
 		}
 	});
 
-	test("that sends is marked destructive and says sending can't be undone", () => {
-		const sends = m.registry.ACTIONS.filter((action) => action.destructive && action.openWorld && action.group === "Campaigns");
+	test("that sends is marked destructive and says sending can't be undone", async () => {
+		const { isSendTool } = await import("../lib/actions/define-action.js");
+		const sends = m.registry.ACTIONS.filter((action) => isSendTool(action) && action.group === "Campaigns");
 		assert.deepEqual(sends.map(({ name }) => name).sort(), [...SEND_TOOLS].sort());
 		for (const action of sends) {
 			assert.match(action.description, /Sending can't be undone/, action.name);

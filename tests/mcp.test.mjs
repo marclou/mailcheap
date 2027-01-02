@@ -213,11 +213,19 @@ describe("tools", () => {
 		for (const name of ["send_test_email", "add_contact", "tag_contacts", "answer_review_questions", "invite_team_member", "create_api_key"]) {
 			assert.equal(tools.get(name).annotations.destructiveHint, true, `${name} can email someone or gives access`);
 		}
-		for (const name of ["update_newsletter", "update_signup_form", "update_campaign_archive", "update_author"]) {
+		for (const name of ["update_newsletter", "update_signup_form", "delete_signup_form", "update_campaign_archive", "unpublish_campaign", "create_author", "update_author", "delete_author"]) {
 			assert.equal(tools.get(name).annotations.openWorldHint, true, `${name} changes what the public sees`);
 		}
-		assert.equal(tools.get("update_campaign").annotations.openWorldHint, false, "a draft stays in MailCheap");
+		for (const name of ["update_automation", "update_campaign", "update_segment", "update_contact", "tag_contacts"]) {
+			assert.equal(tools.get(name).annotations.openWorldHint, true, `${name} can change or start emails that go out on their own`);
+			const { rateLimit, limitDashboard } = m.registry.getAction(name);
+			assert.ok(!rateLimit || limitDashboard === false, `${name} doesn't limit the dashboard`);
+		}
+		for (const name of ["create_campaign", "create_automation", "create_segment"]) {
+			assert.equal(tools.get(name).annotations.openWorldHint, false, `${name} stays in MailCheap`);
+		}
 		assert.equal(m.registry.ACTIONS.find(({ name }) => name === "update_campaign_archive").limitDashboard, false, "the dashboard's page editor isn't limited");
+		assert.equal(m.registry.getAction("create_author").limitDashboard, false, "nor are its authors");
 	});
 
 	test("ChatGPT and Codex are OpenAI's clients, whatever their document's path, and no other host is", async () => {

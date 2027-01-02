@@ -107,6 +107,25 @@ test("customers can't claim MailCheap's domains", () => {
 	for (const domain of ["example", "-bad.com", "a..b.com", "exa mple.com"]) assert.match(getDomainProblem(domain, options), /Enter a domain/, domain);
 });
 
+test("only a self-hosted admin can add the configured parent sending domain", () => {
+	const userEmail = "admin@example.com";
+	const env = { ADMIN_EMAILS: userEmail, SELF_HOSTED_PARENT_SENDING_DOMAIN: "example.com" };
+	const options = { appHost: "newsletter.example.com", sharedDomain: null, userEmail, env };
+	const refused = "This domain can't be added";
+	assert.equal(getDomainProblem("example.com", options), null);
+	assert.equal(getDomainProblem("example.com", { ...options, env: {} }), refused);
+	assert.equal(getDomainProblem("example.com", { ...options, userEmail: "member@example.com" }), refused);
+	assert.equal(getDomainProblem("example.com", { ...options, env: { ...env, MAILCHEAP_CLOUD: "true" } }), refused);
+	assert.equal(getDomainProblem("example.com", { ...options, sharedDomain: "send.example.com" }), refused);
+	assert.equal(getDomainProblem("newsletter.example.com", options), refused);
+	assert.equal(getDomainProblem("x.newsletter.example.com", options), refused);
+	assert.equal(getDomainProblem("example.com", { ...options, appHost: "example.com" }), refused);
+	assert.equal(
+		getDomainProblem("vercel.app", { ...options, appHost: "newsletter.vercel.app", env: { ...env, SELF_HOSTED_PARENT_SENDING_DOMAIN: "vercel.app" } }),
+		refused
+	);
+});
+
 test("with the app's own domain shared, <slug>.mailcheap.ai is the shared address and the rest of mailcheap.ai stays MailCheap's", () => {
 	const sharedDomain = "mailcheap.ai";
 	const options = { sharedDomain, appHost: "mailcheap.ai" };
